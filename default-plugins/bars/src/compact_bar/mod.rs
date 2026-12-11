@@ -5,6 +5,7 @@ mod line;
 mod tab;
 pub(crate) mod tooltip;
 
+use crate::bar_prefix::BarPrefix;
 use crate::session_indicator::SessionIndicator;
 use std::cmp::{max, min};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,6 +119,7 @@ fn compact_regions(
 
 #[derive(Default)]
 struct SlotConfig {
+    prefix: BarPrefix,
     config: BTreeMap<String, String>,
     is_tooltip: bool,
     toggle_tooltip_key: Option<String>,
@@ -225,6 +227,7 @@ impl CompactBar {
         self.slots.insert(
             slot.id,
             SlotConfig {
+                prefix: BarPrefix::from_configuration(&config),
                 config,
                 is_tooltip,
                 toggle_tooltip_key,
@@ -1110,7 +1113,14 @@ impl CompactBar {
             }
 
             let compose = |hovered: Option<CompactRegion>| {
-                let tab_data = prepare_tab_data(client, hovered, cols);
+                let indicator = self.session_indicator.for_client(client.home.clone());
+                let attention_width = slot.prefix.attention_width(
+                    &indicator,
+                    client.mode_info.capabilities.arrow_fonts,
+                    cols,
+                );
+                let tab_data =
+                    prepare_tab_data(client, hovered, cols, slot.prefix, attention_width);
                 let rendered_tabs: Vec<String> =
                     tab_data.tabs.iter().map(|t| t.part.clone()).collect();
                 let active_tab_position = tab_data.active_tab_index;
@@ -1124,7 +1134,8 @@ impl CompactBar {
                     slot.toggle_tooltip_key.clone(),
                     self.tooltip_is_active,
                     hover,
-                    &self.session_indicator.for_client(client.home.clone()),
+                    &indicator,
+                    slot.prefix,
                 );
                 let (regions, segments) = compact_regions(
                     &tab_line_output.parts,
@@ -1211,9 +1222,13 @@ fn prepare_tab_data(
     client: &ClientState,
     hovered: Option<CompactRegion>,
     cols: usize,
+    prefix: BarPrefix,
+    attention_width: usize,
 ) -> TabRenderData {
-    let max_tab_width =
-        cols.saturating_sub(zellij_tile::graphemes::display_width(line::PREFIX_TEXT));
+    let max_tab_width = cols
+        .saturating_sub(prefix.minimum_width())
+        .saturating_sub(attention_width)
+        .max(1);
     let mut all_tabs = Vec::new();
     let mut active_tab_index = 0;
     let mut is_alternate_tab = false;
@@ -1502,7 +1517,7 @@ mod tests {
     }
 
     fn compose(client: &ClientState, cols: usize) -> (Vec<LinePart>, Vec<String>, usize) {
-        let tab_data = prepare_tab_data(client, None, cols);
+        let tab_data = prepare_tab_data(client, None, cols, BarPrefix::default(), 0);
         let rendered: Vec<String> = tab_data.tabs.iter().map(|t| t.part.clone()).collect();
         let active = tab_data.active_tab_index;
         let output = tab_line(
@@ -1513,6 +1528,7 @@ mod tests {
             false,
             CompactHover::default(),
             &SessionIndicator::default(),
+            BarPrefix::default(),
         );
         (output.parts, rendered, active)
     }
@@ -1526,7 +1542,7 @@ mod tests {
     fn a_compact_tab_named_with_clusters_has_its_rendered_width_as_its_length() {
         let name = format!("e\u{301}{}日本", FAMILY);
         let client = named_client(&[name.as_str()], 0, None);
-        let tab_data = prepare_tab_data(&client, None, 100);
+        let tab_data = prepare_tab_data(&client, None, 100, BarPrefix::default(), 0);
         let tab = &tab_data.tabs[0];
         assert_eq!(tab.len, rendered_width(std::slice::from_ref(tab)));
         assert!(strip_ansi(&tab.part).contains(&name));

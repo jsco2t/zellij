@@ -1,3 +1,4 @@
+use crate::bar_prefix::{BarPrefix, BRAND};
 use std::collections::BTreeMap;
 
 use crate::painting::{opaque_spacer, Ink, PaintStyle, PaintedLine};
@@ -5,8 +6,6 @@ use crate::session_indicator::SessionIndicator;
 use crate::tab_bar::{LinePart, ARROW_SEPARATOR};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
-
-pub(crate) const PREFIX_TEXT: &str = " Zellij ";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TabLineHover {
@@ -168,10 +167,13 @@ fn tab_line_prefix(
     dimmed: bool,
     breadcrumb_ancestry: &[String],
     breadcrumb_hovered: bool,
+    prefix: BarPrefix,
+    mode: InputMode,
+    mode_budget: usize,
 ) -> (Vec<LinePart>, Option<(usize, usize)>) {
-    let prefix_text = PREFIX_TEXT.to_string();
+    let prefix_text = if prefix.hide_zellij { "" } else { BRAND }.to_string();
 
-    let running_text_len = display_width(&prefix_text);
+    let mut running_text_len = display_width(&prefix_text);
     let prefix_style = if dimmed {
         dim_style()
     } else {
@@ -183,6 +185,14 @@ fn tab_line_prefix(
         len: running_text_len,
         tab_index: None,
     }];
+    if let Some((part, len)) = prefix.mode_part(mode, cols, mode_budget, dimmed) {
+        parts.push(LinePart {
+            part,
+            len,
+            tab_index: None,
+        });
+        running_text_len += len;
+    }
     let mut breadcrumb_range = None;
     if !breadcrumb_ancestry.is_empty() {
         if let Some(name) = session_name {
@@ -271,6 +281,8 @@ pub fn tab_line(
     hover: TabLineHover,
     dimmed: bool,
     breadcrumb_ancestry: &[String],
+    prefix_config: BarPrefix,
+    mode: InputMode,
 ) -> (
     Vec<LinePart>,
     Option<(usize, usize)>,
@@ -284,25 +296,57 @@ pub fn tab_line(
     } else {
         tabs_before_active.pop().unwrap()
     };
+    let attention_width =
+        prefix_config.attention_width(session_indicator, capabilities.arrow_fonts, cols);
+    let prefix_cols = cols.saturating_sub(attention_width);
+    let branding_width = if prefix_config.hide_zellij {
+        0
+    } else {
+        display_width(BRAND)
+    };
+    let hide_tabs = prefix_config.is_customized()
+        && active_tab.len + prefix_config.minimum_width() > prefix_cols;
+    let active_tab_len = if hide_tabs { 0 } else { active_tab.len };
+    let mode_budget = prefix_cols.saturating_sub(active_tab_len + branding_width);
     let (mut prefix, mut breadcrumb_range) = match hide_session_name {
-        true => tab_line_prefix(None, cols, dimmed, &[], false),
+        true => tab_line_prefix(
+            None,
+            prefix_cols,
+            dimmed,
+            &[],
+            false,
+            prefix_config,
+            mode,
+            mode_budget,
+        ),
         false => tab_line_prefix(
             session_name,
-            cols,
+            prefix_cols,
             dimmed,
             breadcrumb_ancestry,
             hover.breadcrumb,
+            prefix_config,
+            mode,
+            mode_budget,
         ),
     };
-    if get_current_title_len(&prefix) + active_tab.len > cols {
-        let (short_prefix, short_breadcrumb_range) =
-            tab_line_prefix(None, cols, dimmed, &[], false);
+    if get_current_title_len(&prefix) + active_tab_len > prefix_cols {
+        let (short_prefix, short_breadcrumb_range) = tab_line_prefix(
+            None,
+            prefix_cols,
+            dimmed,
+            &[],
+            false,
+            prefix_config,
+            mode,
+            mode_budget,
+        );
         prefix = short_prefix;
         breadcrumb_range = short_breadcrumb_range;
     }
 
     let prefix_len = get_current_title_len(&prefix);
-    let indicator_budget = cols.saturating_sub(prefix_len + active_tab.len);
+    let indicator_budget = cols.saturating_sub(prefix_len + active_tab_len);
     let mut scroll_part = active_pane_scroll
         .filter(|(position, _)| *position > 0)
         .map(|scroll| scroll_status(scroll, dimmed));
@@ -331,14 +375,17 @@ pub fn tab_line(
         None => scroll_part.take(),
     };
 
-    let hint_budget = cols.saturating_sub(prefix_len + active_tab.len);
-    if let Some(hint_part) = hint.and_then(|hint| hint_line_part(hint, hint_budget, dimmed)) {
+    let hint_budget = cols.saturating_sub(prefix_len + active_tab_len);
+    if let Some(hint_part) = hint
+        .filter(|_| !(prefix_config.is_customized() && session_indicator_text.is_some()))
+        .and_then(|hint| hint_line_part(hint, hint_budget, dimmed))
+    {
         swap_layout_indicator = Some(hint_part);
         session_indicator_text = None;
         scroll_part = None;
     }
     let indicator_len = swap_layout_indicator.as_ref().map(|s| s.len).unwrap_or(0);
-    if indicator_len > 0 && prefix_len + active_tab.len + indicator_len > cols {
+    if indicator_len > 0 && prefix_len + active_tab_len + indicator_len > cols {
         swap_layout_indicator = None;
         session_indicator_text = None;
         scroll_part = None;
@@ -346,16 +393,18 @@ pub fn tab_line(
 
     let non_tab_len = prefix_len + swap_layout_indicator.as_ref().map(|s| s.len).unwrap_or(0);
 
-    let mut tabs_to_render = vec![active_tab];
+    let mut tabs_to_render = if hide_tabs { vec![] } else { vec![active_tab] };
 
-    populate_tabs_in_tab_line(
-        &mut tabs_before_active,
-        &mut tabs_after_active,
-        &mut tabs_to_render,
-        cols.saturating_sub(non_tab_len),
-        capabilities,
-        dimmed,
-    );
+    if !hide_tabs {
+        populate_tabs_in_tab_line(
+            &mut tabs_before_active,
+            &mut tabs_after_active,
+            &mut tabs_to_render,
+            cols.saturating_sub(non_tab_len),
+            capabilities,
+            dimmed,
+        );
+    }
     prefix.append(&mut tabs_to_render);
 
     let supports_arrow_fonts = !capabilities.arrow_fonts;

@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, VecDeque};
 use tab::get_clicked_line_part;
 use zellij_tile::prelude::*;
 
+use crate::bar_prefix::BarPrefix;
+#[cfg(test)]
+use crate::bar_prefix::BRAND as PREFIX_TEXT;
 use crate::double_click::{
     apply_double_click_outcome, classify_click, double_click_outcome, ClickTarget,
     DoubleClickConfig,
@@ -18,7 +21,7 @@ use crate::tab_drag::{
     tab_parts_in_line, TabDrag, TabPart, TabSegment,
 };
 use crate::ClientSeed;
-use line::{tab_line, TabLineHover, PREFIX_TEXT};
+use line::{tab_line, TabLineHover};
 use tab::tab_style;
 
 #[derive(Debug, Default)]
@@ -93,6 +96,7 @@ pub(crate) fn line_regions(
 
 #[derive(Debug, Default)]
 struct SlotConfig {
+    prefix: BarPrefix,
     double_click: DoubleClickConfig,
 }
 
@@ -156,6 +160,7 @@ impl TabBar {
         self.slots.insert(
             slot.id,
             SlotConfig {
+                prefix: BarPrefix::from_configuration(&slot.configuration),
                 double_click: DoubleClickConfig::from_configuration(&slot.configuration),
             },
         );
@@ -569,6 +574,7 @@ impl TabBar {
     fn compose_line(
         &self,
         cols: usize,
+        slot_id: SlotId,
         client_id: ClientId,
         hovered: Option<TabBarRegion>,
     ) -> Option<ComposedLine> {
@@ -581,9 +587,26 @@ impl TabBar {
         let mut all_tabs: Vec<LinePart> = vec![];
         let mut active_tab_index = 0;
         let mut is_alternate_tab = false;
-        let max_tab_width = cols
-            .saturating_sub(1)
-            .saturating_sub(zellij_tile::graphemes::display_width(PREFIX_TEXT));
+        let prefix = self
+            .slots
+            .get(&slot_id)
+            .map(|s| s.prefix)
+            .unwrap_or_default();
+        let bar_cols = if prefix.is_customized() {
+            cols
+        } else {
+            cols.saturating_sub(1)
+        };
+        let indicator = self.session_indicator.for_client(client.home.clone());
+        let attention_width = prefix.attention_width(
+            &indicator,
+            client.mode_info.capabilities.arrow_fonts,
+            bar_cols,
+        );
+        let max_tab_width = bar_cols
+            .saturating_sub(prefix.minimum_width())
+            .saturating_sub(attention_width)
+            .max(1);
         for t in &client.tabs {
             let mut tabname = t.name.clone();
             if t.active && client.mode_info.mode == InputMode::RenameTab {
@@ -632,7 +655,7 @@ impl TabBar {
             session_name.as_deref(),
             all_tabs,
             active_tab_index,
-            cols.saturating_sub(1),
+            bar_cols,
             client.mode_info.capabilities,
             crate::session_name_hidden(&client.mode_info),
             &self.session_indicator.for_client(client.home.clone()),
@@ -645,6 +668,8 @@ impl TabBar {
             },
             dimmed,
             &breadcrumb_ancestry,
+            prefix,
+            client.mode_info.mode,
         );
         let (regions, segments) = line_regions(
             &line,
@@ -672,14 +697,14 @@ impl TabBar {
             .filter(|(hover_slot, _)| *hover_slot == slot_id)
             .map(|(_, col)| col);
         let mut hovered = hover_col.and(client.hovered);
-        let Some(mut composed) = self.compose_line(cols, client_id, hovered) else {
+        let Some(mut composed) = self.compose_line(cols, slot_id, client_id, hovered) else {
             return;
         };
         if let Some(col) = hover_col {
             let under_mouse = region_at(&composed.regions, col);
             if under_mouse != hovered {
                 hovered = under_mouse;
-                if let Some(recomposed) = self.compose_line(cols, client_id, hovered) {
+                if let Some(recomposed) = self.compose_line(cols, slot_id, client_id, hovered) {
                     composed = recomposed;
                 }
             }
@@ -968,7 +993,7 @@ mod tests {
             1,
             client_with_named_tabs(&["one", long_name.as_str(), "three"], 1),
         );
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar.compose_line(40, 0, 1, None).unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert!(total <= 39);
         assert_eq!(total, rendered_width(&composed.line));
@@ -987,7 +1012,7 @@ mod tests {
         let names = ["日本語"; 6];
         let mut bar = TabBar::default();
         bar.clients.insert(1, client_with_named_tabs(&names, 0));
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar.compose_line(40, 0, 1, None).unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert_eq!(total, rendered_width(&composed.line));
         let joined: String = composed

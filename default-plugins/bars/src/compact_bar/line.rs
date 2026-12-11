@@ -1,10 +1,9 @@
+use crate::bar_prefix::{BarPrefix, BRAND};
 use crate::compact_bar::{LinePart, TabRenderData, ARROW_SEPARATOR};
 use crate::painting::{opaque_spacer, Ink, PaintStyle, PaintedLine};
 use crate::session_indicator::{IndicatorText, SessionIndicator};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
-
-pub(crate) const PREFIX_TEXT: &str = " Zellij ";
 
 pub struct TabLineOutput {
     pub parts: Vec<LinePart>,
@@ -26,6 +25,7 @@ pub fn tab_line(
     tooltip_is_active: bool,
     hover: CompactHover,
     session_indicator: &SessionIndicator,
+    prefix: BarPrefix,
 ) -> TabLineOutput {
     let dimmed = mode_info.session_ascended == Some(true) || mode_info.session_dimmed == Some(true);
     let breadcrumb_ancestry = if mode_info.host_fullscreen == Some(true) {
@@ -35,6 +35,7 @@ pub fn tab_line(
     };
     let nested_hint = NestedSessionHint::from_mode_info(mode_info);
     let config = TabLineConfig {
+        prefix,
         session_name: crate::displayed_session_name(mode_info),
         hide_session_name: crate::session_name_hidden(mode_info),
         mode: mode_info.mode,
@@ -76,6 +77,7 @@ impl NestedSessionHint {
 
 #[derive(Debug, Clone)]
 pub struct TabLineConfig {
+    pub prefix: BarPrefix,
     pub session_name: Option<String>,
     pub hide_session_name: bool,
     pub mode: InputMode,
@@ -306,6 +308,8 @@ enum TabAction {
 }
 
 struct TabLinePrefixBuilder<'a> {
+    prefix: BarPrefix,
+    mode_budget: usize,
     cols: usize,
     dimmed: bool,
     breadcrumb_ancestry: &'a [String],
@@ -324,8 +328,12 @@ impl<'a> TabLinePrefixBuilder<'a> {
         dimmed: bool,
         breadcrumb_ancestry: &'a [String],
         hover: CompactHover,
+        prefix: BarPrefix,
+        mode_budget: usize,
     ) -> Self {
         Self {
+            prefix,
+            mode_budget,
             cols,
             dimmed,
             breadcrumb_ancestry,
@@ -337,6 +345,19 @@ impl<'a> TabLinePrefixBuilder<'a> {
         let mut parts = vec![self.create_zellij_part()];
         let mut used_len = parts.get(0).map_or(0, |p| p.len);
         let mut breadcrumb_range = None;
+        let mut mode_range = None;
+        if let Some((part, len)) =
+            self.prefix
+                .mode_part(mode, self.cols, self.mode_budget, self.dimmed)
+        {
+            mode_range = Some((used_len, used_len + len));
+            parts.push(LinePart {
+                part,
+                len,
+                tab_index: None,
+            });
+            used_len += len;
+        }
 
         if let Some(name) = session_name {
             if !self.breadcrumb_ancestry.is_empty() {
@@ -353,7 +374,6 @@ impl<'a> TabLinePrefixBuilder<'a> {
             }
         }
 
-        let mut mode_range = None;
         if let Some(mode_part) = self.create_mode_part(mode, used_len) {
             mode_range = Some((used_len, used_len + mode_part.len));
             parts.push(mode_part);
@@ -435,7 +455,7 @@ impl<'a> TabLinePrefixBuilder<'a> {
     }
 
     fn create_zellij_part(&self) -> LinePart {
-        let prefix_text = PREFIX_TEXT;
+        let prefix_text = if self.prefix.hide_zellij { "" } else { BRAND };
         let text_style = if self.dimmed {
             PaintStyle::new().fg(Ink::Base).italic()
         } else {
@@ -470,6 +490,9 @@ impl<'a> TabLinePrefixBuilder<'a> {
     }
 
     fn create_mode_part(&self, mode: InputMode, used_len: usize) -> Option<LinePart> {
+        if self.prefix.mode_indicator.is_some() {
+            return None;
+        }
         let mode_text = format!(" {} ", format!("{:?}", mode).to_uppercase());
         let mode_len = display_width(&mode_text);
 
@@ -514,7 +537,15 @@ impl RightSideElementsBuilder {
         config: &TabLineConfig,
         available_space: usize,
     ) -> (Vec<LinePart>, Option<IndicatorText>) {
-        if config.nested_hint.is_active() {
+        let customized = config.prefix.is_customized();
+        let priority_indicator = if customized {
+            config
+                .session_indicator
+                .fitting_variant(available_space, self.simplified_ui)
+        } else {
+            None
+        };
+        if config.nested_hint.is_active() && priority_indicator.is_none() {
             if let Some(hint) = self.create_nested_hint(&config.nested_hint, available_space) {
                 return (vec![hint], None);
             }
@@ -522,6 +553,29 @@ impl RightSideElementsBuilder {
         }
 
         let mut elements = Vec::new();
+
+        // In the customized bar, attention takes precedence over the tooltip shortcut.
+        if customized {
+            let indicator_text = priority_indicator;
+            let indicator_len = indicator_text
+                .as_ref()
+                .map(SessionIndicator::width_of)
+                .unwrap_or(0);
+            if let Some(ref tooltip_key) = config.toggle_tooltip_key {
+                let tooltip = self.create_tooltip_indicator(tooltip_key, config.tooltip_is_active);
+                if tooltip.len + indicator_len <= available_space {
+                    elements.push(tooltip);
+                }
+            }
+            if indicator_text.is_some() {
+                elements.push(LinePart {
+                    part: String::new(),
+                    len: indicator_len,
+                    tab_index: None,
+                });
+            }
+            return (elements, indicator_text);
+        }
 
         if let Some(ref tooltip_key) = config.toggle_tooltip_key {
             elements.push(self.create_tooltip_indicator(tooltip_key, config.tooltip_is_active));
@@ -656,18 +710,35 @@ impl TabLineBuilder {
         } else {
             &self.config.breadcrumb_ancestry
         };
-        let prefix_builder = TabLinePrefixBuilder::new(
+        let attention_width = self.config.prefix.attention_width(
+            &self.config.session_indicator,
+            self.capabilities.arrow_fonts,
             self.cols,
+        );
+        let prefix_cols = self.cols.saturating_sub(attention_width);
+        let branding_width = if self.config.prefix.hide_zellij {
+            0
+        } else {
+            display_width(BRAND)
+        };
+        let hide_tabs = self.config.prefix.is_customized()
+            && active_tab.len + self.config.prefix.minimum_width() > prefix_cols;
+        let active_tab_len = if hide_tabs { 0 } else { active_tab.len };
+        let mode_budget = prefix_cols.saturating_sub(active_tab_len + branding_width);
+        let prefix_builder = TabLinePrefixBuilder::new(
+            prefix_cols,
             self.config.dimmed,
             breadcrumb_ancestry,
             self.config.hover,
+            self.config.prefix,
+            mode_budget,
         );
 
         let mut prefix_result = prefix_builder.build(session_name, self.config.mode);
-        if calculate_total_length(&prefix_result.parts) + active_tab.len > self.cols {
+        if calculate_total_length(&prefix_result.parts) + active_tab_len > prefix_cols {
             prefix_result = prefix_builder.build(None, self.config.mode);
         }
-        if calculate_total_length(&prefix_result.parts) + active_tab.len > self.cols {
+        if calculate_total_length(&prefix_result.parts) + active_tab_len > prefix_cols {
             prefix_result = prefix_builder.build_minimal();
         }
         let mut prefix = prefix_result.parts;
@@ -675,7 +746,7 @@ impl TabLineBuilder {
         let mode_range = prefix_result.mode_range;
         let prefix_len = calculate_total_length(&prefix);
 
-        if prefix_len + active_tab.len > self.cols {
+        if prefix_len + active_tab_len > self.cols {
             return TabLineOutput {
                 parts: prefix,
                 breadcrumb_range,
@@ -684,16 +755,18 @@ impl TabLineBuilder {
             };
         }
 
-        let mut tabs_to_render = vec![active_tab];
+        let mut tabs_to_render = if hide_tabs { vec![] } else { vec![active_tab] };
         let populator = TabLinePopulator::new(
-            self.cols.saturating_sub(prefix_len),
+            self.cols.saturating_sub(prefix_len + attention_width),
             self.capabilities,
             self.config.dimmed,
         );
 
         let mut tabs_before = tabs_before_active;
         let mut tabs_after = tabs_after_active;
-        populator.populate_tabs(&mut tabs_before, &mut tabs_after, &mut tabs_to_render);
+        if !hide_tabs {
+            populator.populate_tabs(&mut tabs_before, &mut tabs_after, &mut tabs_to_render);
+        }
 
         prefix.append(&mut tabs_to_render);
 

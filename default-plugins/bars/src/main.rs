@@ -1,3 +1,4 @@
+mod bar_prefix;
 mod click_actions;
 mod compact_bar;
 mod double_click;

@@ -1,3 +1,4 @@
+mod bar_prefix;
 mod compact_bar;
 mod fixtures;
 mod harness;
