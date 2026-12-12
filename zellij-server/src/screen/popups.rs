@@ -145,7 +145,94 @@ pub fn entries_available_here(
         .collect()
 }
 
+pub fn is_contextual_help(run: &RunPluginOrAlias) -> bool {
+    run.get_run_plugin()
+        .map(|plugin| {
+            plugin.location.display() == "zellij:bars"
+                && plugin.configuration.inner().get("role").map(String::as_str)
+                    == Some("contextual-help")
+        })
+        .unwrap_or(false)
+}
+
 impl Screen {
+    pub(crate) fn contextual_help_actions(
+        &self,
+        popup_id: u32,
+        client_id: ClientId,
+        binding: &zellij_utils::data::ContextualHelpBinding,
+    ) -> Option<(Vec<Action>, InputMode)> {
+        let (current_mode, base_mode) = self.current_mode_for_client(client_id);
+        if current_mode != binding.mode {
+            return None;
+        }
+        let tab = self.get_active_tab(client_id).ok()?;
+        if !tab
+            .popup_plugin_ids_for_client(client_id)
+            .contains(&popup_id)
+        {
+            return None;
+        }
+        let pane = tab.popup_pane(popup_id)?;
+        let run = pane.invoked_with().as_ref()?.get_run_plugin()?;
+        if run.location.display() != "zellij:bars"
+            || run.configuration.inner().get("role").map(String::as_str) != Some("contextual-help")
+        {
+            return None;
+        }
+        if !self.contextual_help_origin_matches(
+            &RunPluginOrAlias::RunPlugin(run),
+            client_id,
+            tab.id,
+        ) {
+            return None;
+        }
+        self.client_keybinds
+            .get(&client_id)
+            .unwrap_or(&self.default_keybinds)
+            .iter()
+            .find(|(mode, _)| *mode == binding.mode)?
+            .1
+            .iter()
+            .find(|(key, actions)| {
+                *key == binding.key && *actions == binding.actions && !actions.is_empty()
+            })
+            .map(|(_, actions)| {
+                (
+                    actions.clone(),
+                    base_mode.unwrap_or_else(|| self.base_input_mode()),
+                )
+            })
+    }
+
+    fn contextual_help_origin_matches(
+        &self,
+        run: &RunPluginOrAlias,
+        client_id: ClientId,
+        tab_id: usize,
+    ) -> bool {
+        if !is_contextual_help(run) {
+            return true;
+        }
+        let Some(plugin) = run.get_run_plugin() else {
+            return false;
+        };
+        let configuration = plugin.configuration.inner();
+        let mode = configuration
+            .get("origin_mode")
+            .and_then(|mode| mode.parse::<InputMode>().ok());
+        let owner = configuration
+            .get("owner_client")
+            .and_then(|client| client.parse::<ClientId>().ok());
+        let position = configuration
+            .get("origin_tab")
+            .and_then(|tab| tab.parse::<usize>().ok());
+        owner == Some(client_id)
+            && mode == Some(self.current_mode_for_client(client_id).0)
+            && self.active_tab_ids.get(&client_id) == Some(&tab_id)
+            && self.tabs.get(&tab_id).map(|tab| tab.position) == position
+    }
+
     pub fn update_context_menu_enabled(&mut self, context_menu_enabled: bool) {
         self.context_menu_enabled = context_menu_enabled;
         for tab in self.tabs.values_mut() {
@@ -354,6 +441,25 @@ impl Screen {
             .get_mut(&old_tab_id)
             .map(|tab| tab.take_info_popups(client_id))
             .unwrap_or_default();
+        let (contextual, info_popups): (Vec<_>, Vec<_>) =
+            info_popups.into_iter().partition(|popup| {
+                popup
+                    .pane
+                    .invoked_with()
+                    .as_ref()
+                    .and_then(|run| run.get_run_plugin())
+                    .map(|plugin| is_contextual_help(&RunPluginOrAlias::RunPlugin(plugin)))
+                    .unwrap_or(false)
+            });
+        let contextual_ids: Vec<_> = contextual
+            .iter()
+            .filter_map(|popup| match popup.pane.pid() {
+                PaneId::Plugin(id) => Some(id),
+                PaneId::Terminal(_) => None,
+            })
+            .collect();
+        self.unload_popups(&contextual_ids);
+        closed_plugin_ids.extend(contextual_ids);
         if let Some(tab) = self.tabs.get_mut(&new_tab_id) {
             tab.adopt_popups(client_id, info_popups);
         } else {
@@ -986,7 +1092,9 @@ impl Screen {
         height: usize,
         anchor_pane: Option<PaneId>,
     ) -> Result<()> {
-        if !self.accept_mode_hints_popup(&run_plugin_or_alias, client_id) {
+        if !self.contextual_help_origin_matches(&run_plugin_or_alias, client_id, tab_id)
+            || !self.accept_mode_hints_popup(&run_plugin_or_alias, client_id)
+        {
             let _ = self
                 .bus
                 .senders

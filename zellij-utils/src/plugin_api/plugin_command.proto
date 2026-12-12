@@ -489,6 +489,7 @@ message PluginCommand {
     string register_settings_entry_payload = 226;
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
+    double set_client_timeout_payload = 229;
   }
 }
 
@@ -821,6 +822,8 @@ message DumpSessionLayoutPayload {
 message RunActionPayload {
   action.Action action = 1;
   repeated ContextItem context = 2;
+  // Mutually exclusive with action. Revalidated against the acting client's keymap.
+  optional bytes keybinding = 3;
 }
 
 message ReplacePaneWithExistingPanePayload {

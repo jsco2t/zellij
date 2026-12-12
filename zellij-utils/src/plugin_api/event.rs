@@ -1,5 +1,7 @@
 pub use super::generated_api::api::{
-    action::{Action as ProtobufAction, Position as ProtobufPosition},
+    action::{
+        Action as ProtobufAction, ActionName as ProtobufActionName, Position as ProtobufPosition,
+    },
     event::{
         context_menu_action::Action as ProtobufContextMenuActionKind,
         event::Payload as ProtobufEventPayload,
@@ -313,6 +315,12 @@ impl TryFrom<ProtobufEvent> for Event {
                     Ok(Event::Mouse(protobuf_mouse.try_into()?))
                 },
                 _ => Err("Malformed payload for the Mouse Event"),
+            },
+            Some(ProtobufEventType::ClientTimer) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::ClientTimerPayload(seconds)) => {
+                    Ok(Event::ClientTimer(seconds))
+                },
+                _ => Err("Malformed payload for the ClientTimer Event"),
             },
             Some(ProtobufEventType::Timer) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::TimerPayload(seconds)) => {
@@ -1043,6 +1051,15 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the NestedSessionEnded Event"),
             },
+            Some(ProtobufEventType::ResolvedKeybinds) => {
+                let keybinds = match protobuf_event.payload {
+                    Some(event::Payload::ResolvedKeybindsPayload(bytes)) => {
+                        super::keybinding_metadata::decode(&bytes)
+                    },
+                    _ => None,
+                };
+                Ok(Event::ResolvedKeybinds(keybinds))
+            },
             Some(ProtobufEventType::InitialKeybinds) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::InitialKeybindsPayload(p)) => {
                     Ok(Event::InitialKeybinds(keybinds_from_protobuf(p.keybinds)))
@@ -1186,6 +1203,10 @@ impl TryFrom<Event> for ProtobufEvent {
                     payload: Some(event::Payload::MouseEventPayload(protobuf_mouse_payload)),
                 })
             },
+            Event::ClientTimer(seconds) => Ok(ProtobufEvent {
+                name: ProtobufEventType::ClientTimer as i32,
+                payload: Some(event::Payload::ClientTimerPayload(seconds)),
+            }),
             Event::Timer(seconds) => Ok(ProtobufEvent {
                 name: ProtobufEventType::Timer as i32,
                 payload: Some(event::Payload::TimerPayload(seconds as f32)),
@@ -1555,7 +1576,16 @@ impl TryFrom<Event> for ProtobufEvent {
                 })
             },
             Event::ActionComplete(action, pane_id, context) => {
-                let protobuf_action = action.try_into()?;
+                // Completion uses a no-op marker, without changing the legacy
+                // action codec or legacy keybinding discovery.
+                let protobuf_action = if action == Action::NoOp {
+                    ProtobufAction {
+                        name: ProtobufActionName::NoOp as i32,
+                        optional_payload: None,
+                    }
+                } else {
+                    action.try_into()?
+                };
                 let protobuf_pane_id = pane_id.map(|id| id.try_into()).transpose()?;
                 let context_items: Vec<ProtobufContextItem> = context
                     .into_iter()
@@ -1948,6 +1978,12 @@ impl TryFrom<Event> for ProtobufEvent {
                         keys: keys.iter().map(|key| key.id()).collect(),
                     },
                 )),
+            }),
+            Event::ResolvedKeybinds(keybinds) => Ok(ProtobufEvent {
+                name: ProtobufEventType::ResolvedKeybinds as i32,
+                payload: keybinds
+                    .and_then(super::keybinding_metadata::encode)
+                    .map(event::Payload::ResolvedKeybindsPayload),
             }),
             Event::InitialKeybinds(keybinds) => {
                 let protobuf_keybinds = keybinds_to_protobuf(keybinds);
@@ -2954,6 +2990,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::Key => EventType::Key,
             ProtobufEventType::Mouse => EventType::Mouse,
             ProtobufEventType::Timer => EventType::Timer,
+            ProtobufEventType::ClientTimer => EventType::ClientTimer,
             ProtobufEventType::CopyToClipboard => EventType::CopyToClipboard,
             ProtobufEventType::SystemClipboardFailure => EventType::SystemClipboardFailure,
             ProtobufEventType::InputReceived => EventType::InputReceived,
@@ -3004,6 +3041,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::PluginConfigurationChanged => EventType::PluginConfigurationChanged,
             ProtobufEventType::HighlightClicked => EventType::HighlightClicked,
             ProtobufEventType::InitialKeybinds => EventType::InitialKeybinds,
+            ProtobufEventType::ResolvedKeybinds => EventType::ResolvedKeybinds,
             ProtobufEventType::HostTerminalThemeChanged => EventType::HostTerminalThemeChanged,
             ProtobufEventType::SoftKeyboardVisibilityChanged => {
                 EventType::SoftKeyboardVisibilityChanged
@@ -3037,6 +3075,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::Key => ProtobufEventType::Key,
             EventType::Mouse | EventType::MouseWithModifiers => ProtobufEventType::Mouse,
             EventType::Timer => ProtobufEventType::Timer,
+            EventType::ClientTimer => ProtobufEventType::ClientTimer,
             EventType::CopyToClipboard => ProtobufEventType::CopyToClipboard,
             EventType::SystemClipboardFailure => ProtobufEventType::SystemClipboardFailure,
             EventType::InputReceived => ProtobufEventType::InputReceived,
@@ -3087,6 +3126,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::PluginConfigurationChanged => ProtobufEventType::PluginConfigurationChanged,
             EventType::HighlightClicked => ProtobufEventType::HighlightClicked,
             EventType::InitialKeybinds => ProtobufEventType::InitialKeybinds,
+            EventType::ResolvedKeybinds => ProtobufEventType::ResolvedKeybinds,
             EventType::HostTerminalThemeChanged => ProtobufEventType::HostTerminalThemeChanged,
             EventType::SoftKeyboardVisibilityChanged => {
                 ProtobufEventType::SoftKeyboardVisibilityChanged
@@ -5723,4 +5763,188 @@ mod unreadable_event_tests {
             std::collections::BTreeSet::from([KeyModifier::Ctrl])
         );
     }
+}
+
+#[test]
+fn contextual_resolved_keybinds_preserve_the_target_parsers_complete_actions_and_keys() {
+    use prost::Message;
+    let config = crate::input::config::Config::from_kdl(
+        r#"
+        keybinds clear-defaults=true {
+            tmux {
+                bind "y" { Copy; SwitchToMode "Normal"; }
+                bind "a" { MessagePlugin "compact-bar" { name "first"; }; }
+                bind "b" { MessagePlugin "compact-bar" { name "second"; }; }
+                bind "S" { NewPane "stacked"; SwitchToMode "Normal"; }
+                bind "x" { NoOp; }
+            }
+        }
+    "#,
+        None,
+    )
+    .unwrap();
+    let mut bindings = config.keybinds.to_keybinds_vec();
+    bindings[0].1.push((
+        KeyWithModifier::new(crate::data::BareKey::F(20)),
+        vec![Action::NoOp],
+    ));
+    let original = Event::ResolvedKeybinds(Some(bindings));
+    let protobuf: ProtobufEvent = original.clone().try_into().unwrap();
+    let restored = event_from_protobuf_bytes(&protobuf.encode_to_vec()).unwrap();
+    // Avoid printing action arguments even when a regression fails.
+    assert!(
+        restored == original,
+        "resolved metadata must survive the actual wire path"
+    );
+}
+
+#[test]
+fn contextual_resolved_keybinds_distinguish_empty_unavailable_and_malformed_metadata() {
+    use prost::Message;
+    for original in [
+        Event::ResolvedKeybinds(Some(vec![])),
+        Event::ResolvedKeybinds(None),
+    ] {
+        let protobuf: ProtobufEvent = original.clone().try_into().unwrap();
+        let restored = event_from_protobuf_bytes(&protobuf.encode_to_vec()).unwrap();
+        assert!(
+            restored == original,
+            "empty and unavailable metadata differ"
+        );
+    }
+    let malformed = ProtobufEvent {
+        name: ProtobufEventType::ResolvedKeybinds as i32,
+        payload: Some(event::Payload::ResolvedKeybindsPayload(
+            b"malformed-fake-secret".to_vec(),
+        )),
+    };
+    assert!(
+        event_from_protobuf_bytes(&malformed.encode_to_vec()).unwrap()
+            == Event::ResolvedKeybinds(None)
+    );
+}
+
+#[test]
+fn contextual_completion_does_not_change_legacy_keymap_serialization() {
+    let legacy = vec![(
+        InputMode::Normal,
+        vec![(
+            KeyWithModifier::new(crate::data::BareKey::Char('x')),
+            vec![Action::NoOp, Action::Quit],
+        )],
+    )];
+    let decoded = keybinds_from_protobuf(keybinds_to_protobuf(legacy));
+    assert!(
+        decoded[0].1[0].1 == vec![Action::Quit],
+        "enabling completion markers must preserve legacy metadata behavior"
+    );
+    let original = Event::ActionComplete(Action::NoOp, None, BTreeMap::new());
+    let wire: ProtobufEvent = original.clone().try_into().unwrap();
+    let decoded: Event = wire.try_into().unwrap();
+    assert!(decoded == original);
+}
+
+#[test]
+fn contextual_metadata_and_clicks_preserve_parameterized_layout_constraints() {
+    use crate::data::{BareKey, ContextualHelpBinding, PluginCommand};
+    use crate::input::layout::{
+        FloatingPaneLayout, LayoutConstraint, TabLayoutInfo, TiledPaneLayout,
+    };
+    use crate::plugin_api::plugin_command::ProtobufPluginCommand;
+    let tiled = Some(vec![(
+        BTreeMap::from([(
+            LayoutConstraint::MaxPanes(3),
+            TiledPaneLayout {
+                borderless: None,
+                pane_initial_contents: Some("fake-secret-initial-contents".into()),
+                ..Default::default()
+            },
+        )]),
+        Some("fake-layout-name".into()),
+    )]);
+    let floating = Some(vec![(
+        BTreeMap::from([(
+            LayoutConstraint::ExactPanes(2),
+            vec![FloatingPaneLayout::default()],
+        )]),
+        None,
+    )]);
+    let new_tab = Action::NewTab {
+        tiled_layout: Some(TiledPaneLayout::default()),
+        floating_layouts: vec![],
+        swap_tiled_layouts: tiled.clone(),
+        swap_floating_layouts: floating.clone(),
+        tab_name: None,
+        should_change_focus_to_new_tab: true,
+        cwd: None,
+        initial_panes: None,
+        first_pane_unblock_condition: None,
+    };
+    let actions = vec![
+        new_tab.clone(),
+        Action::SkipConfirm {
+            action: Box::new(new_tab),
+        },
+        Action::OverrideLayout {
+            tabs: vec![TabLayoutInfo {
+                tab_index: 4,
+                tab_name: None,
+                tiled_layout: TiledPaneLayout::default(),
+                floating_layouts: vec![],
+                swap_tiled_layouts: tiled,
+                swap_floating_layouts: floating,
+            }],
+            retain_existing_terminal_panes: true,
+            retain_existing_plugin_panes: false,
+            apply_only_to_active_tab: true,
+        },
+    ];
+    let key = KeyWithModifier::new(BareKey::Char('n'));
+    let original = Event::ResolvedKeybinds(Some(vec![(
+        InputMode::Normal,
+        vec![(key.clone(), actions.clone())],
+    )]));
+    let wire: ProtobufEvent = original.clone().try_into().unwrap();
+    let restored: Event = wire.try_into().unwrap();
+    assert!(
+        restored == original,
+        "layout constraint maps and all layout fields must survive metadata"
+    );
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Normal,
+        key,
+        actions,
+    };
+    let wire = ProtobufPluginCommand::try_from(PluginCommand::RunKeybinding(
+        binding.clone(),
+        BTreeMap::new(),
+    ));
+    assert!(
+        wire.is_ok(),
+        "the same layout-rich binding must be clickable"
+    );
+    let restored = PluginCommand::try_from(wire.unwrap()).unwrap();
+    assert!(matches!(restored, PluginCommand::RunKeybinding(restored, _) if restored == binding));
+}
+
+#[test]
+fn contextual_client_timer_wire_preserves_precision_and_is_distinct_from_legacy_timer() {
+    use prost::Message;
+    let seconds = 0.200000000123_f64;
+    // EventType 77, new double payload 69. Legacy Timer remains type 5/float field 7.
+    let mut bytes = vec![0x08, 77, 0xa9, 0x04];
+    bytes.extend_from_slice(&seconds.to_le_bytes());
+    let protobuf = ProtobufEvent::decode(bytes.as_slice()).unwrap();
+    let native: Event = protobuf
+        .try_into()
+        .expect("client timer metadata must decode");
+    assert!(format!("{native:?}").starts_with("ClientTimer("));
+    let encoded: ProtobufEvent = native.try_into().unwrap();
+    assert_eq!(encoded.encode_to_vec(), bytes);
+    let legacy: ProtobufEvent = Event::Timer(0.2).try_into().unwrap();
+    assert_eq!(legacy.name, ProtobufEventType::Timer as i32);
+    assert!(matches!(
+        legacy.payload,
+        Some(event::Payload::TimerPayload(_))
+    ));
 }

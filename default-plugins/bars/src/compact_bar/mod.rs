@@ -122,6 +122,7 @@ struct SlotConfig {
     prefix: BarPrefix,
     config: BTreeMap<String, String>,
     is_tooltip: bool,
+    contextual_help: bool,
     toggle_tooltip_key: Option<String>,
     persist: bool,
     is_first_run: bool,
@@ -228,8 +229,10 @@ impl CompactBar {
             slot.id,
             SlotConfig {
                 prefix: BarPrefix::from_configuration(&config),
-                config,
                 is_tooltip,
+                contextual_help: slot.kind == SlotKind::Pane
+                    && config.get("contextual_help").map(String::as_str) == Some("true"),
+                config,
                 toggle_tooltip_key,
                 persist: false,
                 is_first_run: is_tooltip,
@@ -349,12 +352,27 @@ impl CompactBar {
         }
     }
 
+    pub fn set_contextual_help(&mut self, slot: SlotId, enabled: bool) {
+        if let Some(slot) = self.slots.get_mut(&slot) {
+            slot.contextual_help = enabled;
+        }
+    }
+
     pub fn ensure_toggle_keybinds(&mut self, client_id: Option<ClientId>) {
         let Some(client_id) = client_id else {
             return;
         };
+        let active_tab = self.active_tab_index_of(client_id);
+        if self.slots.iter().any(|(id, slot)| {
+            slot.contextual_help
+                && (active_tab.is_none()
+                    || self.slot_tabs.get(id).is_none()
+                    || self.slot_tabs.get(id).copied() == active_tab)
+        }) {
+            return;
+        }
         for slot in self.slots.values() {
-            if slot.is_tooltip {
+            if slot.is_tooltip || slot.contextual_help {
                 continue;
             }
             if let Some(toggle_key) = &slot.toggle_tooltip_key {
@@ -370,7 +388,7 @@ impl CompactBar {
     fn has_toggle_key(&self) -> bool {
         self.slots
             .values()
-            .any(|s| !s.is_tooltip && s.toggle_tooltip_key.is_some())
+            .any(|s| !s.is_tooltip && !s.contextual_help && s.toggle_tooltip_key.is_some())
     }
 
     fn main_slot_ids(&self) -> Vec<SlotId> {
@@ -586,6 +604,12 @@ impl CompactBar {
         new_mode: InputMode,
         base_mode: InputMode,
     ) {
+        if self.slots.iter().any(|(id, slot)| {
+            slot.contextual_help
+                && self.slot_tabs.get(id).copied() == self.active_tab_index_of(client_id)
+        }) {
+            return;
+        }
         let compact_bar_is_hidden = self
             .clients
             .get(&client_id)
@@ -1299,6 +1323,30 @@ fn bind_toggle_key_config(toggle_key: &str, client_id: ClientId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contextual_view_does_not_install_another_tabs_legacy_shortcut() {
+        let mut bar = CompactBar::default();
+        for (id, enabled) in [(1, true), (2, false)] {
+            bar.slot_added(&Slot {
+                id,
+                kind: SlotKind::Pane,
+                configuration: BTreeMap::from([
+                    ("role".to_owned(), "compact-bar".to_owned()),
+                    ("tooltip".to_owned(), "Ctrl ]".to_owned()),
+                    ("contextual_help".to_owned(), enabled.to_string()),
+                ]),
+            });
+        }
+        bar.clients.entry(1).or_default().active_tab_idx = 1;
+        bar.slot_tabs.insert(1, 0);
+        bar.slot_tabs.insert(2, 1);
+        bar.ensure_toggle_keybinds(Some(1));
+        assert!(bar.configured_toggle_keys.is_empty());
+        bar.clients.get_mut(&1).unwrap().active_tab_idx = 2;
+        bar.ensure_toggle_keybinds(Some(1));
+        assert_eq!(bar.configured_toggle_keys.len(), 1);
+    }
 
     fn part(text: &str, tab_index: Option<usize>) -> LinePart {
         LinePart {

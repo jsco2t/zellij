@@ -603,6 +603,7 @@ pub enum ScreenContext {
     UpdateContextMenuConfig,
     UpdateMousebinds,
     GetContextMenuItemActions,
+    ResolveContextualHelpBinding,
     ToggleGroupMarking,
     SessionSharingStatusChange,
     SetMouseSelectionSupport,

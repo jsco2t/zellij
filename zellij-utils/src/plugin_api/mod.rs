@@ -6,6 +6,7 @@ pub mod event;
 pub mod file;
 pub mod input_mode;
 pub mod key;
+pub(crate) mod keybinding_metadata;
 pub mod message;
 pub mod pane_frame_style;
 pub mod pipe_message;

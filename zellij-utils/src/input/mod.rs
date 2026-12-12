@@ -118,6 +118,16 @@ mod not_wasm {
                 }
             }
         }
+        // Legacy SSH terminals send Ctrl ] as the GS control byte. Keep its
+        // previous interpretation unless this mode explicitly binds the chord.
+        if raw_bytes == [0x1d] {
+            if let Some((keybinds, mode)) = keybinds_mode {
+                let ctrl_bracket = KeyWithModifier::new(BareKey::Char(']')).with_ctrl_modifier();
+                if key_is_bound(&ctrl_bracket, keybinds, mode) {
+                    return ctrl_bracket;
+                }
+            }
+        }
         let mut modifiers = BTreeSet::new();
         if termwiz_modifiers.contains(Modifiers::CTRL) {
             modifiers.insert(KeyModifier::Ctrl);
@@ -565,5 +575,68 @@ mod windows_key_tests {
             b"\x1b[13;5u".to_vec(),
             "Ctrl+Enter should get CSI u encoding"
         );
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod contextual_shortcut_tests {
+    use super::{actions::Action, cast_termwiz_key, config::Config, keybinds::Keybinds};
+    use crate::data::{BareKey, InputMode, KeyWithModifier};
+    use crate::vendored::termwiz::input::{InputEvent, InputParser};
+
+    fn parse(keybinds: &Keybinds, mode: InputMode) -> KeyWithModifier {
+        let mut parsed = vec![];
+        InputParser::new().parse(
+            &[0x1d],
+            |event| {
+                if let InputEvent::Key(event) = event {
+                    parsed.push(cast_termwiz_key(event, &[0x1d], Some((keybinds, &mode))));
+                }
+            },
+            false,
+        );
+        assert_eq!(parsed.len(), 1);
+        parsed.pop().unwrap()
+    }
+
+    #[test]
+    fn legacy_ctrl_bracket_dispatches_an_explicit_binding() {
+        let config = Config::from_kdl(
+            r#"keybinds clear-defaults=true {
+            shared { bind "Ctrl ]" { NoOp; }; }
+        }"#,
+            None,
+        )
+        .unwrap();
+        for mode in [InputMode::Normal, InputMode::Tmux, InputMode::Resize] {
+            let key = parse(&config.keybinds, mode);
+            assert_eq!(
+                key,
+                KeyWithModifier::new(BareKey::Char(']')).with_ctrl_modifier()
+            );
+            assert_eq!(
+                config.keybinds.get_actions_for_key_in_mode(&mode, &key),
+                Some(&vec![Action::NoOp])
+            );
+        }
+    }
+
+    #[test]
+    fn unbound_legacy_ctrl_bracket_keeps_the_applications_original_byte() {
+        let keys = Keybinds::default();
+        for mode in [InputMode::Normal, InputMode::Locked] {
+            let key = parse(&keys, mode);
+            assert_eq!(key, KeyWithModifier::new(BareKey::Char('\u{1d}')));
+            let actions = keys.get_actions_for_key_in_mode_or_default_action(
+                &mode,
+                &key,
+                vec![0x1d],
+                InputMode::Normal,
+                false,
+            );
+            assert!(
+                matches!(actions.as_slice(), [Action::Write { bytes, .. }] if bytes == &[0x1d])
+            );
+        }
     }
 }

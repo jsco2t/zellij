@@ -99,6 +99,8 @@ enum EventType {
     RemoteConnectionsUpdate = 73;
     Diagnostics = 74;
     PluginApiTrace = 75;
+    ResolvedKeybinds = 76;
+    ClientTimer = 77;
 }
 
 message EventNameList {
@@ -173,6 +175,9 @@ message Event {
     string remote_connections_update_payload = 65;
     api.diagnostics.DiagnosticsReport diagnostics_payload = 66;
     api.diagnostics.ApiTraceBatch plugin_api_trace_payload = 67;
+    // Native Rust metadata for matching host/plugin revisions. Missing data is unavailable.
+    bytes resolved_keybinds_payload = 68;
+    double client_timer_payload = 69;
   }
 }
 

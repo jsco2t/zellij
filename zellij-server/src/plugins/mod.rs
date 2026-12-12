@@ -558,7 +558,7 @@ pub(crate) fn plugin_thread_main(
                 });
                 let skip_cache = false;
                 let location = run_plugin_or_alias.location_string();
-                match wasm_bridge.load_plugin(
+                match wasm_bridge.load_popup(
                     &run_plugin,
                     Some(tab_index),
                     size,
@@ -1004,7 +1004,9 @@ pub(crate) fn plugin_thread_main(
                     client_id,
                     events.clone(),
                 );
-                if events.contains(&EventType::InitialKeybinds) {
+                if events.contains(&EventType::InitialKeybinds)
+                    || events.contains(&EventType::ResolvedKeybinds)
+                {
                     wasm_bridge.send_initial_keybinds_to_plugin(plugin_id, client_id);
                 }
                 if events.contains(&EventType::HostTerminalThemeChanged) {
@@ -1874,6 +1876,18 @@ fn pipe_to_all_plugins(
     }
 }
 
+fn shared_pipe_client_context(
+    source: &PipeSource,
+    target: Option<ClientId>,
+    origin: Option<ClientId>,
+) -> Option<ClientId> {
+    if matches!(source, PipeSource::Keybind) {
+        target.or(origin)
+    } else {
+        target
+    }
+}
+
 fn pipe_to_specific_plugins(
     pipe_source: PipeSource,
     plugin_url: &str,
@@ -1920,7 +1934,7 @@ fn pipe_to_specific_plugins(
             for (plugin_id, client_id) in all_plugin_ids {
                 pipe_messages.push((
                     Some(plugin_id),
-                    client_id,
+                    shared_pipe_client_context(&pipe_source, client_id, cli_client_id),
                     PipeMessage::new(pipe_source.clone(), name, payload, args, is_private),
                 ));
             }
@@ -2001,3 +2015,35 @@ mod plugin_tests;
 #[path = "./unit/shared_plugin_tests.rs"]
 #[cfg(test)]
 mod shared_plugin_tests;
+
+#[cfg(test)]
+mod contextual_pipe_identity_tests {
+    use super::*;
+    #[test]
+    fn contextual_keybind_pipe_keeps_client_identity_without_changing_broadcasts() {
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, Some(2)),
+            Some(2)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, Some(1)),
+            Some(1)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, Some(2), Some(2)),
+            Some(2)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Cli("test".into()), None, Some(2)),
+            None
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Plugin(42), None, Some(2)),
+            None
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, None),
+            None
+        );
+    }
+}

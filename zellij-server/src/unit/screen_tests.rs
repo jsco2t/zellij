@@ -768,6 +768,7 @@ impl MockScreen {
         SessionMetaData {
             senders: self.session_metadata.senders.clone(),
             default_shell: self.session_metadata.default_shell.clone(),
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -832,6 +833,7 @@ impl MockScreen {
                 should_silently_fail: true,
             },
             default_shell: None,
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -21581,4 +21583,531 @@ pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
         .collect();
     assert_eq!(names.first(), Some(&"screen"));
     assert!(names.contains(&"plugin"), "{names:?}");
+}
+
+fn contextual_help_run(
+    client_id: ClientId,
+    mode: InputMode,
+    tab_position: usize,
+) -> RunPluginOrAlias {
+    let configuration = BTreeMap::from([
+        ("role".to_string(), "contextual-help".to_string()),
+        ("owner_client".to_string(), client_id.to_string()),
+        ("origin_mode".to_string(), format!("{mode:?}")),
+        ("origin_tab".to_string(), tab_position.to_string()),
+        ("visit_token".to_string(), "1".to_string()),
+    ]);
+    RunPluginOrAlias::from_url("zellij:bars", &Some(configuration), None, None).unwrap()
+}
+
+#[test]
+fn contextual_help_click_revalidates_the_whole_current_binding_and_owner() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let client = 1;
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (to_plugin, _plugin_receiver): ChannelWithContext<PluginInstruction> =
+        channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(to_plugin));
+    new_tab(&mut screen, client, 0);
+    let tab = screen.get_active_tab(client).unwrap();
+    let tab_id = tab.id;
+    let position = tab.position;
+    let mode = screen.current_mode_for_client(client).0;
+    let key = KeyWithModifier::new(BareKey::Char('x'));
+    let actions = vec![
+        Action::Copy,
+        Action::SwitchToMode {
+            input_mode: InputMode::Normal,
+        },
+    ];
+    screen.default_keybinds = Arc::new(vec![(mode, vec![(key.clone(), actions.clone())])]);
+    screen
+        .client_keybinds
+        .insert(client, screen.default_keybinds.clone());
+    screen
+        .add_popup(
+            4321,
+            client,
+            tab_id,
+            contextual_help_run(client, mode, position),
+            crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::BottomRight),
+            crate::tab::PopupBehavior::info(),
+            30,
+            8,
+            None,
+        )
+        .unwrap();
+    let mut binding = ContextualHelpBinding { mode, key, actions };
+    assert!(
+        screen.contextual_help_actions(4321, client, &binding)
+            == Some((binding.actions.clone(), InputMode::Normal)),
+        "a current binding from the active own popup must be executable"
+    );
+    assert!(screen
+        .contextual_help_actions(4321, client + 1, &binding)
+        .is_none());
+    assert!(screen
+        .contextual_help_actions(9999, client, &binding)
+        .is_none());
+    binding.actions.pop();
+    assert!(
+        screen
+            .contextual_help_actions(4321, client, &binding)
+            .is_none(),
+        "different tails must not execute"
+    );
+    binding.actions.push(Action::SwitchToMode {
+        input_mode: InputMode::Normal,
+    });
+    binding.mode = InputMode::Resize;
+    assert!(screen
+        .contextual_help_actions(4321, client, &binding)
+        .is_none());
+    binding.mode = mode;
+    screen.client_keybinds.insert(client, Arc::new(vec![]));
+    assert!(
+        screen
+            .contextual_help_actions(4321, client, &binding)
+            .is_none(),
+        "removed bindings must not execute"
+    );
+}
+
+#[test]
+fn contextual_help_popup_rejects_wrong_origin_mode_or_tab() {
+    let client = 1;
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (to_plugin, _plugin_receiver): ChannelWithContext<PluginInstruction> =
+        channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(to_plugin));
+    new_tab(&mut screen, client, 0);
+    let tab = screen.get_active_tab(client).unwrap();
+    let tab_id = tab.id;
+    let position = tab.position;
+    for (id, run) in [
+        (
+            4322,
+            contextual_help_run(client, InputMode::Resize, position),
+        ),
+        (
+            4323,
+            contextual_help_run(client, InputMode::Normal, position + 1),
+        ),
+        (
+            4324,
+            contextual_help_run(client + 1, InputMode::Normal, position),
+        ),
+    ] {
+        screen
+            .add_popup(
+                id,
+                client,
+                tab_id,
+                run,
+                crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::BottomRight),
+                crate::tab::PopupBehavior::info(),
+                30,
+                8,
+                None,
+            )
+            .unwrap();
+        assert!(
+            !screen
+                .get_active_tab(client)
+                .unwrap()
+                .popup_plugin_ids_for_client(client)
+                .contains(&id),
+            "stale contextual popup must not be created or retargeted"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_precreation_close_is_honored_by_the_screen_loop() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    for close_before_creation in [true, false] {
+        let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+        mock.config = Config::from_kdl(
+            r#"keybinds clear-defaults=true {
+            normal { bind "x" { Copy; SwitchToMode "Normal"; }; }
+        }"#,
+            Some(mock.config.clone()),
+        )
+        .unwrap();
+        let screen_thread = mock.run(None, vec![]);
+        let popup_id = 4325;
+        let close = ScreenInstruction::ClosePane(PaneId::Plugin(popup_id), None, None, None);
+        if close_before_creation {
+            mock.to_screen.send(close.clone()).unwrap();
+        }
+        mock.to_screen
+            .send(ScreenInstruction::AddPopup {
+                plugin_id: popup_id,
+                client_id: 1,
+                tab_id: 0,
+                run_plugin_or_alias: contextual_help_run(1, InputMode::Normal, 0),
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::BottomRight,
+                ),
+                behavior: crate::tab::PopupBehavior::info(),
+                width: 30,
+                height: 8,
+                anchor_pane: None,
+            })
+            .unwrap();
+        if !close_before_creation {
+            mock.to_screen.send(close).unwrap();
+        }
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        mock.to_screen
+            .send(ScreenInstruction::ResolveContextualHelpBinding {
+                popup_id,
+                client_id: 1,
+                binding: ContextualHelpBinding {
+                    mode: InputMode::Normal,
+                    key: KeyWithModifier::new(BareKey::Char('x')),
+                    actions: vec![
+                        Action::Copy,
+                        Action::SwitchToMode {
+                            input_mode: InputMode::Normal,
+                        },
+                    ],
+                },
+                response,
+            })
+            .unwrap();
+        let actions = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("screen processed the ordered requests");
+        mock.teardown(vec![screen_thread]);
+        assert!(
+            actions.is_none(),
+            "closed contextual help must not appear even when close precedes AddPopup"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_enabled_on_a_hidden_compact_bar_prevents_a_second_native_overlay() {
+    use zellij_utils::input::layout::SplitSize;
+    for enabled in [false, true] {
+        let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+        let (to_plugin, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+        screen
+            .bus
+            .senders
+            .replace_to_plugin(SenderWithContext::new(to_plugin));
+        let configuration = BTreeMap::from([
+            ("role".into(), "compact-bar".into()),
+            ("contextual_help".into(), enabled.to_string()),
+        ]);
+        let bar =
+            RunPluginOrAlias::from_url("zellij:bars", &Some(configuration), None, None).unwrap();
+        let layout = TiledPaneLayout {
+            children: vec![
+                TiledPaneLayout {
+                    run: Some(Run::Plugin(bar.clone())),
+                    split_size: Some(SplitSize::Fixed(1)),
+                    borderless: Some(true),
+                    ..Default::default()
+                },
+                TiledPaneLayout::default(),
+            ],
+            ..Default::default()
+        };
+        screen.new_tab(0, (vec![], vec![]), None, Some(1)).unwrap();
+        screen
+            .apply_layout(
+                layout,
+                vec![],
+                vec![(1, None)],
+                vec![],
+                HashMap::from([(bar, vec![55])]),
+                0,
+                true,
+                (1, false),
+                None,
+            )
+            .unwrap();
+        screen.mode_info.insert(
+            1,
+            ModeInfo {
+                mode: InputMode::Tmux,
+                base_mode: Some(InputMode::Normal),
+                ..Default::default()
+            },
+        );
+        screen.hide_bars(&[], 1);
+        let native_popup_requested =
+            receiver
+                .try_iter()
+                .any(|(instruction, _)| match instruction {
+                    PluginInstruction::LoadPopup {
+                        run_plugin_or_alias,
+                        ..
+                    } => super::hidden_bars::is_mode_hints_run(&Some(Run::Plugin(
+                        run_plugin_or_alias,
+                    ))),
+                    _ => false,
+                });
+        assert_eq!(
+            native_popup_requested, !enabled,
+            "only a disabled contextual feature should fall back to native hidden-bar hints"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_size_requested_before_creation_is_used_on_the_first_frame() {
+    let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+    let receiver = mock.plugin_receiver.take().unwrap();
+    let screen_thread = mock.run(None, vec![]);
+    let popup_id = 4326;
+    mock.to_screen
+        .send(ScreenInstruction::BeginPopupCreation(popup_id))
+        .unwrap();
+    for (width, height) in [(40, 8), (66, 11)] {
+        mock.to_screen
+            .send(ScreenInstruction::SetPopupSize {
+                plugin_id: popup_id,
+                width,
+                height,
+            })
+            .unwrap();
+    }
+    mock.to_screen
+        .send(ScreenInstruction::AddPopup {
+            plugin_id: popup_id,
+            client_id: 1,
+            tab_id: 0,
+            run_plugin_or_alias: contextual_help_run(1, InputMode::Normal, 0),
+            placement: crate::tab::PopupPlacement::Corner(
+                zellij_utils::data::PopupCorner::BottomRight,
+            ),
+            behavior: crate::tab::PopupBehavior::info(),
+            width: 30,
+            height: 6,
+            anchor_pane: None,
+        })
+        .unwrap();
+    let (response_channel, barrier) = crossbeam::channel::bounded(1);
+    mock.to_screen
+        .send(ScreenInstruction::GetFocusedPaneInfo {
+            client_id: 1,
+            response_channel,
+        })
+        .unwrap();
+    barrier.recv_timeout(Duration::from_secs(5)).unwrap();
+    let sizes: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Resize(id, cols, rows) if id == popup_id => Some((cols, rows)),
+            _ => None,
+        })
+        .collect();
+    mock.teardown(vec![screen_thread]);
+    assert!(
+        !sizes.is_empty(),
+        "the first render size must be sent to the plugin"
+    );
+    assert!(
+        sizes.iter().all(|size| *size == (66, 11)),
+        "the latest pre-creation size must be used before any popup frame is rendered"
+    );
+}
+
+fn contextual_retired_popup_pending_counts(reject_origin: bool) -> (usize, Vec<usize>) {
+    let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+    let thread = mock.run(None, vec![]);
+    let count = |mock: &MockScreen| {
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        mock.to_screen
+            .send(ScreenInstruction::InspectPendingPaneEvents(response))
+            .unwrap();
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap()
+    };
+    let baseline = count(&mock);
+    let mut counts = vec![];
+    for id in 4372..4375 {
+        mock.to_screen
+            .send(ScreenInstruction::BeginPopupCreation(id))
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::AddPopup {
+                plugin_id: id,
+                client_id: 1,
+                tab_id: 0,
+                run_plugin_or_alias: contextual_help_run(
+                    1,
+                    if reject_origin {
+                        InputMode::Resize
+                    } else {
+                        InputMode::Normal
+                    },
+                    0,
+                ),
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::BottomRight,
+                ),
+                behavior: crate::tab::PopupBehavior::info(),
+                width: 30,
+                height: 6,
+                anchor_pane: None,
+            })
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::CloseContextualPopup(id))
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::SetPopupSize {
+                plugin_id: id,
+                width: 60,
+                height: 10,
+            })
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::CloseContextualPopup(id))
+            .unwrap();
+        counts.push(count(&mock));
+    }
+    mock.teardown(vec![thread]);
+    (baseline, counts)
+}
+
+#[test]
+fn contextual_closed_popup_late_sizes_and_closes_leave_no_pending_state() {
+    let (baseline, counts) = contextual_retired_popup_pending_counts(false);
+    assert!(
+        counts.iter().all(|count| *count == baseline),
+        "retired popups must not accumulate pending state"
+    );
+}
+
+#[test]
+fn contextual_rejected_popup_late_sizes_and_closes_leave_no_pending_state() {
+    let (baseline, counts) = contextual_retired_popup_pending_counts(true);
+    assert!(
+        counts.iter().all(|count| *count == baseline),
+        "rejected popups must not accumulate pending state"
+    );
+}
+
+#[test]
+fn contextual_click_resolution_keeps_each_clients_authoritative_base_mode() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let (mut screen, _receiver) = screen_capturing_plugin_instructions();
+    let tab_id = screen.get_active_tab(1).unwrap().id;
+    let position = screen.get_active_tab(1).unwrap().position;
+    screen.active_tab_ids.insert(2, tab_id);
+    screen.set_client_size(2, Size { cols: 80, rows: 24 });
+    let key = KeyWithModifier::new(BareKey::Char('a'));
+    let actions = vec![Action::SwitchModeForAllClients {
+        input_mode: InputMode::Pane,
+    }];
+    screen.default_keybinds = Arc::new(vec![(
+        InputMode::Tmux,
+        vec![(key.clone(), actions.clone())],
+    )]);
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Tmux,
+        key,
+        actions: actions.clone(),
+    };
+    for (client, base) in [(1, InputMode::Normal), (2, InputMode::Locked)] {
+        screen.mode_info.insert(
+            client,
+            ModeInfo {
+                mode: InputMode::Tmux,
+                base_mode: Some(base),
+                ..Default::default()
+            },
+        );
+        screen
+            .client_keybinds
+            .insert(client, screen.default_keybinds.clone());
+        let popup = 4380 + client;
+        screen
+            .add_popup(
+                popup,
+                client,
+                tab_id,
+                contextual_help_run(client, InputMode::Tmux, position),
+                crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::BottomRight),
+                crate::tab::PopupBehavior::info(),
+                30,
+                8,
+                None,
+            )
+            .unwrap();
+        assert!(
+            screen.contextual_help_actions(popup, client, &binding)
+                == Some((actions.clone(), base)),
+            "the shared plugin creator must not supply another client's base mode"
+        );
+    }
+}
+
+#[test]
+fn contextual_tab_switch_closes_its_popup_before_plugin_callbacks_and_keeps_other_info() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let (mut screen, receiver) = screen_capturing_plugin_instructions();
+    new_tab(&mut screen, 2, 1);
+    let tab = screen.get_active_tab(1).unwrap();
+    let (id, position) = (tab.id, tab.position);
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Normal,
+        key: KeyWithModifier::new(BareKey::Char('x')),
+        actions: vec![Action::Copy],
+    };
+    screen.default_keybinds = Arc::new(vec![(
+        InputMode::Normal,
+        vec![(binding.key.clone(), binding.actions.clone())],
+    )]);
+    screen
+        .client_keybinds
+        .insert(1, screen.default_keybinds.clone());
+    for (popup, run) in [
+        (4390, contextual_help_run(1, InputMode::Normal, position)),
+        (
+            4391,
+            RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap(),
+        ),
+    ] {
+        screen
+            .add_popup(
+                popup,
+                1,
+                id,
+                run,
+                crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::BottomRight),
+                crate::tab::PopupBehavior::info(),
+                30,
+                6,
+                None,
+            )
+            .unwrap();
+    }
+    screen.switch_tab_prev(None, true, 1).unwrap();
+    let popups = screen
+        .get_active_tab(1)
+        .unwrap()
+        .popup_plugin_ids_for_client(1);
+    assert!(
+        !popups.contains(&4390),
+        "contextual help must not be adopted into another view before callbacks"
+    );
+    assert!(
+        popups.contains(&4391),
+        "other information popup lifecycle must be preserved"
+    );
+    assert!(screen.contextual_help_actions(4390, 1, &binding).is_none());
+    assert!(receiver
+        .try_iter()
+        .any(|(instruction, _)| matches!(instruction, PluginInstruction::Unload(4390))));
 }

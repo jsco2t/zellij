@@ -842,6 +842,14 @@ pub fn switch_tab_to(tab_idx: u32) {
     unsafe { host_run_plugin_command() };
 }
 
+/// Set a timeout whose `ClientTimer` event retains the requesting client in shared plugins.
+pub fn set_timeout_for_client(secs: f64) {
+    let plugin_command = PluginCommand::SetClientTimeout(secs);
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
 /// Set a timeout in seconds (or fractions thereof) after which the plugins [update](./plugin-api-events#update) method will be called with the [`Timer`](./plugin-api-events.md#timer) event.
 pub fn set_timeout(secs: f64) {
     let plugin_command = PluginCommand::SetTimeout(secs);
@@ -3550,6 +3558,17 @@ pub fn post_message_to_plugin(plugin_message: PluginMessage) {
     let plugin_command = PluginCommand::PostMessageToPlugin(plugin_message);
     let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
     object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
+/// Request execution of a displayed binding. The host revalidates it against the
+/// active client's effective keymap; stale or foreign requests execute nothing.
+pub fn run_keybinding(binding: ContextualHelpBinding, context: BTreeMap<String, String>) {
+    let command = PluginCommand::RunKeybinding(binding, context);
+    let Ok(protobuf): Result<ProtobufPluginCommand, _> = command.try_into() else {
+        return;
+    };
+    object_to_stdout(&protobuf.encode_to_vec());
     unsafe { host_run_plugin_command() };
 }
 

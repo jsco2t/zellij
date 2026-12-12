@@ -927,9 +927,25 @@ impl Tab {
                     .map(|plugin_id| (plugin_id, popup.pane.relative_position(&event.position)))
             })
         });
-        if event.event_type == MouseEventType::Motion {
-            let current = hit.as_ref().map(|(plugin_id, _)| *plugin_id);
-            let previous = self.popup_hover_plugin_id.get(&client_id).copied();
+        let current = hit.as_ref().map(|(plugin_id, _)| *plugin_id);
+        let previous = self.popup_hover_plugin_id.get(&client_id).copied();
+        // A touch client need not send hover before press or motion before release.
+        let contextual_pointer_event =
+            matches!(
+                event.event_type,
+                MouseEventType::Press | MouseEventType::Release
+            ) && [previous, current].into_iter().flatten().any(|plugin_id| {
+                self.popup_pane(plugin_id)
+                    .and_then(|pane| pane.invoked_with().as_ref())
+                    .and_then(|run| run.get_run_plugin())
+                    .map(|plugin| {
+                        plugin.location.display() == "zellij:bars"
+                            && plugin.configuration.inner().get("role").map(String::as_str)
+                                == Some("contextual-help")
+                    })
+                    .unwrap_or(false)
+            });
+        if event.event_type == MouseEventType::Motion || contextual_pointer_event {
             if let Some(previous) = previous.filter(|previous| Some(*previous) != current) {
                 self.send_mouse_to_popup_plugin(previous, client_id, Mouse::Hover(-1, 0));
                 self.popup_hover_plugin_id.remove(&client_id);

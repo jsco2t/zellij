@@ -1,6 +1,7 @@
 mod bar_prefix;
 mod click_actions;
 mod compact_bar;
+mod contextual_help;
 mod double_click;
 mod keybinds;
 mod link;
@@ -22,6 +23,7 @@ use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
 
 use compact_bar::CompactBar;
+use contextual_help::ContextualHelp;
 use keybinds::{take_keybinds, KeybindStore};
 use link::Link;
 use mode_hints::ModeHints;
@@ -36,6 +38,7 @@ enum Role {
     CompactBar,
     Link,
     ModeHints,
+    ContextualHelp,
 }
 
 impl Role {
@@ -45,6 +48,7 @@ impl Role {
             Some("compact-bar") => Role::CompactBar,
             Some("link") => Role::Link,
             Some("mode-hints") => Role::ModeHints,
+            Some("contextual-help") => Role::ContextualHelp,
             _ => Role::TabBar,
         }
     }
@@ -95,6 +99,7 @@ struct State {
     compact_bar: CompactBar,
     link: Link,
     mode_hints: ModeHints,
+    contextual_help: ContextualHelp,
     keybinds: KeybindStore,
     timers: Timers,
 }
@@ -109,6 +114,7 @@ impl State {
             Role::CompactBar => self.compact_bar.has_slots(),
             Role::Link => self.link.has_slots(),
             Role::ModeHints => self.mode_hints.has_slots(),
+            Role::ContextualHelp => self.contextual_help.has_slots(),
         }
     }
 
@@ -155,6 +161,9 @@ impl State {
         }
         for seconds in self.status_bar.take_timer_requests() {
             self.timers.start(TimerOwner::StatusBar, seconds);
+        }
+        for seconds in self.contextual_help.take_timers() {
+            set_timeout_for_client(seconds);
         }
     }
 
@@ -227,7 +236,7 @@ impl State {
             Role::TabBar => self.tab_bar.snapshot(),
             Role::StatusBar => self.status_bar.snapshot(),
             Role::CompactBar => self.compact_bar.snapshot(),
-            Role::Link | Role::ModeHints => BTreeMap::new(),
+            Role::Link | Role::ModeHints | Role::ContextualHelp => BTreeMap::new(),
         }
     }
 }
@@ -235,43 +244,74 @@ impl State {
 impl ZellijSharedPlugin for State {
     fn slot_added(&mut self, slot: Slot) {
         let role = Role::from_configuration(&slot.configuration);
-        if slot.kind == SlotKind::Pane && role != Role::ModeHints {
+        if slot.kind == SlotKind::Pane && !matches!(role, Role::ModeHints | Role::ContextualHelp) {
             set_selectable(false);
         }
-        if role != Role::Link && role != Role::ModeHints && !self.role_has_slots(role) {
+        if !matches!(role, Role::Link | Role::ModeHints | Role::ContextualHelp)
+            && !self.role_has_slots(role)
+        {
             let seeds = self.snapshot_for(role);
             match role {
                 Role::TabBar => self.tab_bar.seed(&seeds),
                 Role::StatusBar => self.status_bar.seed(&seeds),
                 Role::CompactBar => self.compact_bar.seed(&seeds),
-                Role::Link | Role::ModeHints => {},
+                Role::Link | Role::ModeHints | Role::ContextualHelp => {},
             }
         }
         self.slots.insert(slot.id, role);
+        self.contextual_help.slot_added(&slot);
+        if role == Role::CompactBar {
+            subscribe(&[EventType::PluginConfigurationChanged]);
+            if slot
+                .configuration
+                .get("contextual_help")
+                .map(String::as_str)
+                == Some("true")
+            {
+                subscribe(&[EventType::ResolvedKeybinds, EventType::ClientTimer]);
+            }
+        }
+        if role == Role::ContextualHelp {
+            subscribe(&[
+                EventType::ModeUpdate,
+                EventType::TabUpdate,
+                EventType::PaneUpdate,
+                EventType::ResolvedKeybinds,
+                EventType::Mouse,
+                EventType::ActionComplete,
+                EventType::ClientTimer,
+            ]);
+        }
         match role {
             Role::TabBar => self.tab_bar.slot_added(&slot),
             Role::StatusBar => self.status_bar.slot_added(&slot),
             Role::CompactBar => self.compact_bar.slot_added(&slot),
             Role::Link => self.link.slot_added(&slot),
             Role::ModeHints => self.mode_hints.slot_added(&slot),
+            Role::ContextualHelp => {},
         }
         if self.any_bar_has_slots() {
             self.pending.clear();
         }
+        self.contextual_help.flush();
     }
 
     fn slot_removed(&mut self, slot_id: SlotId) {
         let Some(role) = self.slots.remove(&slot_id) else {
             return;
         };
+        self.contextual_help.slot_removed(slot_id);
         match role {
             Role::TabBar => self.tab_bar.slot_removed(slot_id),
             Role::StatusBar => self.status_bar.slot_removed(slot_id),
             Role::CompactBar => self.compact_bar.slot_removed(slot_id),
             Role::Link => self.link.slot_removed(slot_id),
             Role::ModeHints => self.mode_hints.slot_removed(slot_id),
+            Role::ContextualHelp => {},
         }
-        if role != Role::Link && role != Role::ModeHints && !self.role_has_slots(role) {
+        if !matches!(role, Role::Link | Role::ModeHints | Role::ContextualHelp)
+            && !self.role_has_slots(role)
+        {
             if !self.any_bar_has_slots() {
                 self.pending = self.snapshot_of(role);
             }
@@ -279,9 +319,10 @@ impl ZellijSharedPlugin for State {
                 Role::TabBar => self.tab_bar.reset(),
                 Role::StatusBar => self.status_bar.reset(),
                 Role::CompactBar => self.compact_bar.reset(),
-                Role::Link | Role::ModeHints => {},
+                Role::Link | Role::ModeHints | Role::ContextualHelp => {},
             }
         }
+        self.contextual_help.flush();
     }
 
     fn client_connected(&mut self, client_id: ClientId) {
@@ -303,18 +344,56 @@ impl ZellijSharedPlugin for State {
         self.status_bar.client_disconnected(client_id);
         self.compact_bar.client_disconnected(client_id);
         self.mode_hints.client_disconnected(client_id);
+        self.contextual_help.client_disconnected(client_id);
+        self.contextual_help.flush();
     }
 
     fn update(&mut self, mut event: Event, context: EventContext) -> RenderResponse {
-        self.compact_bar.ensure_toggle_keybinds(context.client_id);
+        if let Event::PluginConfigurationChanged(config) = &event {
+            if let Some(slot) = context.slot_id {
+                let enabled = config.get("contextual_help").map(String::as_str) == Some("true");
+                self.compact_bar.set_contextual_help(slot, enabled);
+                if enabled {
+                    subscribe(&[EventType::ResolvedKeybinds, EventType::ClientTimer]);
+                }
+            }
+        }
         self.store_keybinds(&mut event, context.client_id);
-        let render = self.update_bars(&event, context);
+        let contextual = self
+            .contextual_help
+            .update(&event, context, timers::now_ms());
+        if !context
+            .client_id
+            .map(|client| self.contextual_help.enabled(client))
+            .unwrap_or(false)
+        {
+            self.compact_bar.ensure_toggle_keybinds(context.client_id);
+        }
+        let render = self.update_bars(&event, context).merge(contextual);
         self.start_requested_timers();
+        self.contextual_help.flush();
         render
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
-        self.compact_bar.ensure_toggle_keybinds(context.client_id);
+        if self
+            .contextual_help
+            .pipe(&pipe_message, context, timers::now_ms())
+        {
+            self.start_requested_timers();
+            self.contextual_help.flush();
+            return context
+                .client_id
+                .map(RenderResponse::Client)
+                .unwrap_or_default();
+        }
+        if !context
+            .client_id
+            .map(|client| self.contextual_help.enabled(client))
+            .unwrap_or(false)
+        {
+            self.compact_bar.ensure_toggle_keybinds(context.client_id);
+        }
         if pipe_message.name == session_indicator::PANEL_SIZE_PIPE {
             let mut render = RenderResponse::Nothing;
             if self.tab_bar.has_slots() {
@@ -350,6 +429,9 @@ impl ZellijSharedPlugin for State {
             Some(Role::ModeHints) => {
                 self.mode_hints
                     .render(rows, cols, slot_id, client_id, &mut self.keybinds)
+            },
+            Some(Role::ContextualHelp) => {
+                self.contextual_help.render(rows, cols, slot_id, client_id)
             },
             _ => {},
         }

@@ -437,13 +437,21 @@ fn show_slot(env: &PluginEnv, slot_id: PluginId, should_float_if_hidden: bool) {
 
 fn close_slot(env: &PluginEnv, slot_id: PluginId) {
     let result = slot_command_target(env, slot_id).and_then(|_| {
+        let contextual_slot = env.plugin.location.to_string() == "zellij:bars"
+            && env
+                .shared
+                .as_ref()
+                .and_then(|shared| shared.slots.get(&slot_id))
+                .and_then(|slot| slot.configuration.get("role"))
+                .map(String::as_str)
+                == Some("contextual-help");
+        let instruction = if contextual_slot {
+            ScreenInstruction::CloseContextualPopup(slot_id)
+        } else {
+            ScreenInstruction::ClosePane(PaneId::Plugin(slot_id), None, None, None)
+        };
         env.senders
-            .send_to_screen(ScreenInstruction::ClosePane(
-                PaneId::Plugin(slot_id),
-                None,
-                None,
-                None,
-            ))
+            .send_to_screen(instruction)
             .map_err(|e| e.to_string())?;
         env.senders
             .send_to_plugin(PluginInstruction::Unload(slot_id))
@@ -1095,6 +1103,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     ),
                     PluginCommand::SwitchTabTo(tab_index) => switch_tab_to(env, tab_index),
                     PluginCommand::SetTimeout(seconds) => set_timeout(env, seconds),
+                    PluginCommand::SetClientTimeout(seconds) => set_timeout_for_client(env, seconds),
                     PluginCommand::ExecCmd(command_line) => exec_cmd(env, command_line),
                     PluginCommand::RunCommand(command_line, env_variables, cwd, context) => {
                         run_command(env, command_line, env_variables, cwd, context)
@@ -1603,6 +1612,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         suppress_replaced_pane,
                     ),
                     PluginCommand::RunAction(action, context) => run_action(&env, action, context),
+                    PluginCommand::RunKeybinding(binding, context) => run_keybinding(&env, binding, context),
                     PluginCommand::GetSessionEnvironmentVariables => {
                         get_session_environment_variables(env);
                     },
@@ -2470,6 +2480,57 @@ fn open_file(env: &PluginEnv, file_to_open: FileToOpen, context: BTreeMap<String
     wasi_write_object(env, &response.encode_to_vec())
         .with_context(|| format!("failed to write open_file response"))
         .non_fatal();
+}
+
+fn run_keybinding(
+    env: &PluginEnv,
+    binding: zellij_utils::data::ContextualHelpBinding,
+    mut context: BTreeMap<String, String>,
+) {
+    let client_id = acting_client(env);
+    let popup_id = self_pane_id(env);
+    let instance_id = env.plugin_id;
+    let senders = env.senders.clone();
+    let default_shell = env.default_shell.clone();
+    thread::spawn(move || {
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        let actions = senders
+            .send_to_screen(ScreenInstruction::ResolveContextualHelpBinding {
+                popup_id,
+                client_id,
+                binding,
+                response,
+            })
+            .ok()
+            .and_then(|_| receiver.recv_timeout(Duration::from_secs(5)).ok())
+            .flatten();
+        let accepted = actions.is_some();
+        if let Some((actions, acting_base_mode)) = actions {
+            for action in actions {
+                match crate::route::route_bound_mouse_action(
+                    action,
+                    client_id,
+                    senders.clone(),
+                    default_shell.clone(),
+                    acting_base_mode,
+                ) {
+                    Ok((true, _)) | Err(_) => break,
+                    Ok((false, _)) => {},
+                }
+            }
+        }
+        context.insert(
+            "contextual_help_result".to_owned(),
+            if accepted { "accepted" } else { "rejected" }.to_owned(),
+        );
+        // The popup may have closed during a compound sequence. Complete to
+        // the persistent shared instance, never to the ephemeral popup slot.
+        let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
+            Some(instance_id),
+            Some(client_id),
+            Event::ActionComplete(Action::NoOp, None, context),
+        )]));
+    });
 }
 
 fn run_action(env: &PluginEnv, mut action: Action, context: BTreeMap<String, String>) {
@@ -3564,7 +3625,22 @@ fn switch_tab_to(env: &PluginEnv, tab_idx: u32) {
         .non_fatal();
 }
 
+fn client_timeout_duration(secs: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(secs).ok()
+}
+
+fn set_timeout_for_client(env: &PluginEnv, secs: f64) {
+    let Some(duration) = client_timeout_duration(secs) else {
+        return;
+    };
+    schedule_timeout(env, secs, Some(duration));
+}
+
 fn set_timeout(env: &PluginEnv, secs: f64) {
+    schedule_timeout(env, secs, None);
+}
+
+fn schedule_timeout(env: &PluginEnv, secs: f64, client_duration: Option<Duration>) {
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let update_target = Some(env.plugin_id);
     let client_id = acting_client(env);
@@ -3572,7 +3648,7 @@ fn set_timeout(env: &PluginEnv, secs: f64) {
     // Use tokio runtime for async I/O (timer operation)
     get_tokio_runtime().spawn(async move {
         let start_time = Instant::now();
-        tokio::time::sleep(Duration::from_secs_f64(secs)).await;
+        tokio::time::sleep(client_duration.unwrap_or_else(|| Duration::from_secs_f64(secs))).await;
         // FIXME: The way that elapsed time is being calculated here is not exact; it doesn't take into account the
         // time it takes an event to actually reach the plugin after it's sent to the `wasm` thread.
         let elapsed_time = Instant::now().duration_since(start_time).as_secs_f64();
@@ -3584,7 +3660,11 @@ fn set_timeout(env: &PluginEnv, secs: f64) {
                     .send(PluginInstruction::Update(vec![(
                         update_target,
                         Some(client_id),
-                        Event::Timer(elapsed_time),
+                        if client_duration.is_some() {
+                            Event::ClientTimer(elapsed_time)
+                        } else {
+                            Event::Timer(elapsed_time)
+                        },
                     )]))
                     .to_anyhow()
             })
@@ -7254,7 +7334,9 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
             PermissionType::InterceptInput
         },
         PluginCommand::GetPaneScrollback { .. } => PermissionType::ReadPaneContents,
-        PluginCommand::RunAction(..) => PermissionType::RunActionsAsUser,
+        PluginCommand::RunAction(..) | PluginCommand::RunKeybinding(..) => {
+            PermissionType::RunActionsAsUser
+        },
         PluginCommand::GetSessionEnvironmentVariables => {
             PermissionType::ReadSessionEnvironmentVariables
         },
@@ -7450,5 +7532,264 @@ mod answer_tests {
             let errors = swallowed.take();
             assert_eq!(errors.len(), 1, "{query}: {errors:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod contextual_keybinding_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding};
+
+    fn binding() -> ContextualHelpBinding {
+        ContextualHelpBinding {
+            mode: InputMode::Tmux,
+            key: KeyWithModifier::new(BareKey::Char('x')),
+            actions: vec![Action::WriteChars {
+                chars: "fake-secret-input".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn contextual_binding_and_metadata_require_the_existing_permissions() {
+        let command = PluginCommand::RunKeybinding(binding(), BTreeMap::new());
+        let denied = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        assert_eq!(
+            check_command_permission(&denied, &command),
+            (
+                PermissionStatus::Denied,
+                Some(PermissionType::RunActionsAsUser)
+            )
+        );
+        assert_eq!(
+            crate::plugins::wasm_bridge::check_event_permission(
+                &denied,
+                &Event::ResolvedKeybinds(Some(vec![]))
+            ),
+            (
+                PermissionStatus::Denied,
+                Some(PermissionType::ReadApplicationState)
+            )
+        );
+        let granted = crate::plugins::plugin_tests::plugin_env_with_permissions(&[
+            PermissionType::RunActionsAsUser,
+            PermissionType::ReadApplicationState,
+        ]);
+        assert_eq!(
+            check_command_permission(&granted, &command).0,
+            PermissionStatus::Granted
+        );
+        assert_eq!(
+            crate::plugins::wasm_bridge::check_event_permission(
+                &granted,
+                &Event::ResolvedKeybinds(Some(vec![]))
+            )
+            .0,
+            PermissionStatus::Granted
+        );
+    }
+
+    #[test]
+    fn contextual_binding_dispatch_is_ordered_and_completes_to_the_shared_instance() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.shared = Some(SharedEnv {
+            current_slot: Some(42),
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (screen_sender, screen_receiver) = zellij_utils::channels::unbounded();
+        let (server_sender, server_receiver) = zellij_utils::channels::unbounded();
+        let (plugin_sender, plugin_receiver) = zellij_utils::channels::unbounded();
+        env.senders.to_screen = Some(SenderWithContext::new(screen_sender));
+        env.senders.to_server = Some(SenderWithContext::new(server_sender));
+        env.senders.to_plugin = Some(SenderWithContext::new(plugin_sender));
+        let mut request = binding();
+        request.actions = vec![
+            Action::WriteChars { chars: "a".into() },
+            Action::SwitchToMode {
+                input_mode: InputMode::Normal,
+            },
+            Action::WriteChars { chars: "b".into() },
+        ];
+        run_keybinding(
+            &env,
+            request.clone(),
+            BTreeMap::from([("request".into(), "1".into())]),
+        );
+        let (instruction, _) = screen_receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let ScreenInstruction::ResolveContextualHelpBinding {
+            popup_id,
+            client_id,
+            binding,
+            response,
+        } = instruction
+        else {
+            panic!("host must resolve the current binding first");
+        };
+        assert_eq!((popup_id, client_id), (42, 2));
+        assert!(binding == request);
+        response
+            .send(Some((request.actions, InputMode::Normal)))
+            .unwrap();
+        for expected in [b'a', b'b'] {
+            let (clear, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            assert!(matches!(clear, ScreenInstruction::ClearScroll(2)));
+            let (write, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::WriteCharacter(_, bytes, _, client, completion) = write else {
+                panic!("the original write action must use ordinary dispatch");
+            };
+            assert_eq!(client, 2);
+            assert!(bytes == vec![expected]);
+            drop(completion);
+            if expected == b'a' {
+                let (mode, _) = server_receiver
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                let crate::ServerInstruction::ChangeMode(2, InputMode::Normal, completion) = mode
+                else {
+                    panic!("the mode transition must stay between both writes");
+                };
+                // The real mode transition can close the popup at this point.
+                // The worker must retain and finish the rest of the sequence.
+                drop(completion);
+            }
+        }
+        loop {
+            let (instruction, _) = plugin_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            if let PluginInstruction::Update(updates) = instruction {
+                if let Some((plugin, client, Event::ActionComplete(Action::NoOp, _, context))) =
+                    updates
+                        .iter()
+                        .find(|(_, _, event)| matches!(event, Event::ActionComplete(..)))
+                {
+                    assert_eq!((*plugin, *client), (Some(1), Some(2)));
+                    assert_eq!(context.get("request").map(String::as_str), Some("1"));
+                    assert_eq!(
+                        context.get("contextual_help_result").map(String::as_str),
+                        Some("accepted")
+                    );
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod contextual_base_dispatch_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding};
+
+    #[test]
+    fn contextual_all_client_mode_action_uses_the_resolved_acting_client_base() {
+        for base in [InputMode::Normal, InputMode::Locked] {
+            let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+            env.shared = Some(SharedEnv {
+                current_slot: Some(42),
+                current_client: Some(2),
+                ..Default::default()
+            });
+            env.default_mode = InputMode::Normal;
+            let (screen_sender, screen_receiver) = zellij_utils::channels::unbounded();
+            let (server_sender, _server_receiver) = zellij_utils::channels::unbounded();
+            let (plugin_sender, _plugin_receiver) = zellij_utils::channels::unbounded();
+            env.senders.to_screen = Some(SenderWithContext::new(screen_sender));
+            env.senders.to_server = Some(SenderWithContext::new(server_sender));
+            env.senders.to_plugin = Some(SenderWithContext::new(plugin_sender));
+            let request = ContextualHelpBinding {
+                mode: InputMode::Tmux,
+                key: KeyWithModifier::new(BareKey::Char('a')),
+                actions: vec![Action::SwitchModeForAllClients {
+                    input_mode: InputMode::Pane,
+                }],
+            };
+            run_keybinding(&env, request.clone(), BTreeMap::new());
+            let (resolve, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::ResolveContextualHelpBinding {
+                response,
+                client_id: 2,
+                ..
+            } = resolve
+            else {
+                panic!("resolve must use the acting client");
+            };
+            response.send(Some((request.actions, base))).unwrap();
+            let (dispatch, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::ChangeModeForAllClients(
+                InputMode::Pane,
+                dispatched_base,
+                completion,
+            ) = dispatch
+            else {
+                panic!("the existing all-client action must use ordinary dispatch");
+            };
+            assert_eq!(
+                dispatched_base,
+                Some(base),
+                "shared creator mode must not replace the acting client's base"
+            );
+            drop(completion);
+        }
+    }
+}
+
+#[cfg(test)]
+mod contextual_client_timer_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    #[test]
+    fn contextual_client_timer_rejects_invalid_durations_before_scheduling() {
+        for seconds in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, f64::MAX] {
+            assert_eq!(client_timeout_duration(seconds), None);
+        }
+        assert_eq!(client_timeout_duration(0.0), Some(Duration::ZERO));
+        assert_eq!(
+            client_timeout_duration(0.2),
+            Some(Duration::from_millis(200))
+        );
+    }
+    #[test]
+    fn contextual_client_timer_producer_uses_acting_client_and_existing_timer_authority() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.shared = Some(SharedEnv {
+            current_slot: Some(42),
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (sender, receiver) = zellij_utils::channels::unbounded();
+        env.senders.to_plugin = Some(SenderWithContext::new(sender));
+        assert_eq!(
+            check_command_permission(&env, &PluginCommand::SetClientTimeout(0.0)),
+            check_command_permission(&env, &PluginCommand::SetTimeout(0.0))
+        );
+        assert_eq!(
+            crate::plugins::wasm_bridge::check_event_permission(&env, &Event::ClientTimer(0.0)),
+            crate::plugins::wasm_bridge::check_event_permission(&env, &Event::Timer(0.0))
+        );
+        set_timeout_for_client(&env, 0.0);
+        let (instruction, _) = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        let PluginInstruction::Update(updates) = instruction else {
+            panic!("timeout must deliver an update")
+        };
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].0, updates[0].1), (Some(env.plugin_id), Some(2)));
+        assert!(matches!(updates[0].2, Event::ClientTimer(_)));
     }
 }

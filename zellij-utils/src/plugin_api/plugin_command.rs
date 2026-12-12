@@ -161,15 +161,16 @@ pub use super::generated_api::api::{
 
 use crate::data::{
     ConfigBlocks, ConfigSettingState, ConfigSnapshot, ConnectToSession, ContextMenuTarget,
-    DeleteAllDeadSessionsResponse, DeleteDeadSessionResponse, DeleteLayoutResponse,
-    EditLayoutResponse, EnvVarEntry, FloatingPaneCoordinates, GetFocusedPaneInfoResponse,
-    GetPaneCwdResponse, GetPanePidResponse, GetPaneRunningCommandResponse, GetSessionListResponse,
-    HighlightLayer, HighlightStyle, HttpVerb, InputMode, KeyWithModifier, KeybindingEntry,
-    KeybindingSource, KeybindsSelectionSnapshot, KillSessionsResponse, MenuItemEntry,
-    MenuSectionEntries, MessageToPlugin, MouseTarget, MouseTrigger, MousebindingEntry,
-    NewPluginArgs, PaneId, PermissionType, PluginAliasEntry, PluginCommand, PluginEntry,
-    RegexHighlight, RenameLayoutResponse, SaveLayoutResponse, SessionInfo, SessionListSnapshot,
-    SettingKey, ThemeEntry, ThemeSource,
+    ContextualHelpBinding, DeleteAllDeadSessionsResponse, DeleteDeadSessionResponse,
+    DeleteLayoutResponse, EditLayoutResponse, EnvVarEntry, FloatingPaneCoordinates,
+    GetFocusedPaneInfoResponse, GetPaneCwdResponse, GetPanePidResponse,
+    GetPaneRunningCommandResponse, GetSessionListResponse, HighlightLayer, HighlightStyle,
+    HttpVerb, InputMode, KeyWithModifier, KeybindingEntry, KeybindingSource,
+    KeybindsSelectionSnapshot, KillSessionsResponse, MenuItemEntry, MenuSectionEntries,
+    MessageToPlugin, MouseTarget, MouseTrigger, MousebindingEntry, NewPluginArgs, PaneId,
+    PermissionType, PluginAliasEntry, PluginCommand, PluginEntry, RegexHighlight,
+    RenameLayoutResponse, SaveLayoutResponse, SessionInfo, SessionListSnapshot, SettingKey,
+    ThemeEntry, ThemeSource,
 };
 use crate::input::actions::Action;
 use crate::input::layout::PercentOrFixed;
@@ -897,6 +898,9 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 _ => Err("Mismatched payload for SwitchToTab"),
             },
             Some(CommandName::SetTimeout) => match protobuf_plugin_command.payload {
+                Some(Payload::SetClientTimeoutPayload(seconds)) => {
+                    Ok(PluginCommand::SetClientTimeout(seconds))
+                },
                 Some(Payload::SetTimeoutPayload(set_timeout_payload)) => {
                     Ok(PluginCommand::SetTimeout(set_timeout_payload.seconds))
                 },
@@ -2558,20 +2562,26 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
             },
             Some(CommandName::RunAction) => match protobuf_plugin_command.payload {
                 Some(Payload::RunActionPayload(protobuf_payload)) => {
-                    let action = Action::try_from(
-                        protobuf_payload
-                            .action
-                            .ok_or("Missing action in RunAction payload")?,
-                    )
-                    .map_err(|_| "Failed to convert protobuf action")?;
-
                     let context: BTreeMap<String, String> = protobuf_payload
                         .context
                         .into_iter()
                         .map(|item| (item.name, item.value))
                         .collect();
-
-                    Ok(PluginCommand::RunAction(action, context))
+                    match (protobuf_payload.action, protobuf_payload.keybinding) {
+                        (Some(_), Some(_)) => Err("Ambiguous RunAction payload"),
+                        (None, Some(bytes)) => {
+                            let binding: ContextualHelpBinding = serde_json::from_slice(&bytes)
+                                .map_err(|_| "Malformed keybinding request")?;
+                            Ok(PluginCommand::RunKeybinding(binding, context))
+                        },
+                        (Some(action), None) => Ok(PluginCommand::RunAction(
+                            action
+                                .try_into()
+                                .map_err(|_| "Failed to convert protobuf action")?,
+                            context,
+                        )),
+                        (None, None) => Err("Missing action in RunAction payload"),
+                    }
                 },
                 _ => Err("Mismatched payload for RunAction"),
             },
@@ -3474,6 +3484,10 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                 payload: Some(Payload::SwitchTabToPayload(SwitchTabToPayload {
                     tab_index: tab_index,
                 })),
+            }),
+            PluginCommand::SetClientTimeout(seconds) => Ok(ProtobufPluginCommand {
+                name: CommandName::SetTimeout as i32,
+                payload: Some(Payload::SetClientTimeoutPayload(seconds)),
             }),
             PluginCommand::SetTimeout(seconds) => Ok(ProtobufPluginCommand {
                 name: CommandName::SetTimeout as i32,
@@ -4806,6 +4820,21 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                     },
                 )),
             }),
+            PluginCommand::RunKeybinding(binding, context) => {
+                let bytes = serde_json::to_vec(&binding)
+                    .map_err(|_| "Failed to encode keybinding request")?;
+                Ok(ProtobufPluginCommand {
+                    name: CommandName::RunAction as i32,
+                    payload: Some(Payload::RunActionPayload(RunActionPayload {
+                        action: None,
+                        context: context
+                            .into_iter()
+                            .map(|(name, value)| ContextItem { name, value })
+                            .collect(),
+                        keybinding: Some(bytes),
+                    })),
+                })
+            },
             PluginCommand::RunAction(action, context) => {
                 let protobuf_action = ProtobufAction::try_from(action)
                     .map_err(|_| "Failed to convert action to protobuf")?;
@@ -4820,6 +4849,7 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                     payload: Some(Payload::RunActionPayload(RunActionPayload {
                         action: Some(protobuf_action),
                         context: context_items,
+                        keybinding: None,
                     })),
                 })
             },
@@ -7358,4 +7388,87 @@ mod live_view_command_tests {
             );
         }
     }
+}
+
+#[cfg(test)]
+mod contextual_binding_tests {
+    use super::*;
+    use crate::data::{BareKey, ContextualHelpBinding};
+    use prost::Message;
+
+    fn clicked_binding() -> ContextualHelpBinding {
+        ContextualHelpBinding {
+            mode: InputMode::Tmux,
+            key: KeyWithModifier::new(BareKey::F(20)),
+            actions: vec![
+                Action::WriteChars {
+                    chars: "fake-secret-do-not-log".into(),
+                },
+                Action::Copy,
+                Action::SwitchToMode {
+                    input_mode: InputMode::Normal,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn clicked_binding_wire_preserves_complete_actions_and_redacts_debug() {
+        let binding = clicked_binding();
+        let command = PluginCommand::RunKeybinding(binding.clone(), BTreeMap::new());
+        assert!(!format!("{command:?}").contains("fake-secret"));
+        let protobuf: ProtobufPluginCommand = command
+            .try_into()
+            .expect("clicked bindings have a wire form");
+        let decoded = ProtobufPluginCommand::decode(protobuf.encode_to_vec().as_slice()).unwrap();
+        let restored: PluginCommand = decoded.try_into().unwrap();
+        let PluginCommand::RunKeybinding(restored, _) = restored else {
+            panic!("binding request must not become a legacy action");
+        };
+        assert!(
+            restored == binding,
+            "clicked sequence must survive the wire exactly"
+        );
+    }
+
+    #[test]
+    fn ambiguous_clicked_payload_and_malformed_binding_are_rejected() {
+        for action in [None, Some(ProtobufAction::try_from(Action::Quit).unwrap())] {
+            let payload = RunActionPayload {
+                action,
+                context: vec![],
+                keybinding: Some(b"fake-secret-malformed".to_vec()),
+            };
+            let protobuf = ProtobufPluginCommand {
+                name: CommandName::RunAction as i32,
+                payload: Some(Payload::RunActionPayload(payload)),
+            };
+            let result = PluginCommand::try_from(protobuf);
+            assert!(
+                result.is_err(),
+                "ambiguous or malformed data must not fall back"
+            );
+            assert!(!result.unwrap_err().contains("fake-secret"));
+        }
+    }
+}
+
+#[test]
+fn contextual_client_timer_command_uses_an_additive_payload_without_changing_legacy_timeout() {
+    use prost::Message;
+    let seconds = 0.200000000123_f64;
+    // Existing SetTimeout command 12, new double oneof payload 229.
+    let mut bytes = vec![0x08, 12, 0xa9, 0x0e];
+    bytes.extend_from_slice(&seconds.to_le_bytes());
+    let protobuf = ProtobufPluginCommand::decode(bytes.as_slice()).unwrap();
+    let native: PluginCommand = protobuf.try_into().expect("client timeout must decode");
+    assert!(format!("{native:?}").starts_with("SetClientTimeout("));
+    let encoded: ProtobufPluginCommand = native.try_into().unwrap();
+    assert_eq!(encoded.encode_to_vec(), bytes);
+    let legacy: ProtobufPluginCommand = PluginCommand::SetTimeout(0.2).try_into().unwrap();
+    assert_eq!(legacy.name, CommandName::SetTimeout as i32);
+    assert!(matches!(
+        legacy.payload,
+        Some(Payload::SetTimeoutPayload(_))
+    ));
 }

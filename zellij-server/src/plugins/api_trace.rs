@@ -1807,3 +1807,30 @@ mod tests {
         assert!(trace.take_batch(&BTreeSet::new()).is_none());
     }
 }
+
+#[cfg(test)]
+mod contextual_keybinding_privacy_tests {
+    use super::*;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, InputMode, KeyWithModifier};
+    use zellij_utils::input::actions::Action;
+
+    #[test]
+    fn contextual_binding_arguments_are_hidden_even_with_full_diagnostics() {
+        let command = PluginCommand::RunKeybinding(
+            ContextualHelpBinding {
+                mode: InputMode::Tmux,
+                key: KeyWithModifier::new(BareKey::Char('x')),
+                actions: vec![Action::WriteChars {
+                    chars: "fake-secret-never-display".into(),
+                }],
+            },
+            BTreeMap::new(),
+        );
+        for redact in [true, false] {
+            assert!(!summarize(&command, redact)
+                .unwrap_or_default()
+                .contains("fake-secret"));
+        }
+        assert!(!format!("{command:?}").contains("fake-secret"));
+    }
+}

@@ -141,7 +141,22 @@ impl Screen {
         let Ok(tab) = self.get_active_tab(client_id) else {
             return false;
         };
-        tab.has_hidden_bar() && !tab.mode_is_shown_by_a_visible_bar()
+        let contextual_help_enabled = tab.get_tiled_panes().any(|(_, pane)| {
+            pane.invoked_with()
+                .as_ref()
+                .and_then(|run| run.get_run_plugin())
+                .map(|plugin| {
+                    let configuration = plugin.configuration.inner();
+                    plugin.location.display() == BARS_PLUGIN_URL
+                        && configuration.get("role").map(String::as_str) == Some("compact-bar")
+                        && configuration
+                            .get("contextual_help")
+                            .and_then(|value| value.parse::<bool>().ok())
+                            == Some(true)
+                })
+                .unwrap_or(false)
+        });
+        !contextual_help_enabled && tab.has_hidden_bar() && !tab.mode_is_shown_by_a_visible_bar()
     }
     fn mode_hints_popup_ids(&self, client_id: ClientId) -> Vec<u32> {
         self.tabs

@@ -1142,6 +1142,8 @@ pub(crate) struct SessionMetaData {
     // initialization because we don't want it to be overridden by
     // configuration changes, the only way it can be overwritten is by
     // explicit plugin action
+    #[cfg(test)]
+    before_screen_join: Option<Box<dyn FnOnce() + Send + Sync>>,
     screen_thread: Option<thread::JoinHandle<()>>,
     pty_thread: Option<thread::JoinHandle<()>>,
     plugin_thread: Option<thread::JoinHandle<()>>,
@@ -1539,21 +1541,30 @@ impl Drop for SessionMetaData {
             .send_to_screen(ScreenInstruction::SessionEnding);
         let _ = self.senders.send_to_pty(PtyInstruction::Exit);
         let _ = self.senders.send_to_screen(ScreenInstruction::Exit);
-        let _ = self.senders.send_to_plugin(PluginInstruction::Exit);
-        let _ = self.senders.send_to_pty_writer(PtyWriteInstruction::Exit);
-        let _ = self.senders.send_to_background_jobs(BackgroundJob::Exit);
+        // Screen and PTY may still publish during shutdown. Their consumers
+        // must stay alive until both workers have returned.
+        #[cfg(test)]
+        if let Some(before_screen_join) = self.before_screen_join.take() {
+            before_screen_join();
+        }
+        // Screen owns the bounded input receivers: dropping them first also
+        // releases producers blocked on their final screen messages.
         if let Some(screen_thread) = self.screen_thread.take() {
             let _ = screen_thread.join();
         }
         if let Some(pty_thread) = self.pty_thread.take() {
             let _ = pty_thread.join();
         }
+        let _ = self.senders.send_to_plugin(PluginInstruction::Exit);
         if let Some(plugin_thread) = self.plugin_thread.take() {
             let _ = plugin_thread.join();
         }
+        // Plugin cleanup can still enqueue writes and background work.
+        let _ = self.senders.send_to_pty_writer(PtyWriteInstruction::Exit);
         if let Some(pty_writer_thread) = self.pty_writer_thread.take() {
             let _ = pty_writer_thread.join();
         }
+        let _ = self.senders.send_to_background_jobs(BackgroundJob::Exit);
         if let Some(background_jobs_thread) = self.background_jobs_thread.take() {
             let _ = background_jobs_thread.join();
         }
@@ -2800,6 +2811,7 @@ mod session_state_tests {
             live_view_captures: Default::default(),
             terminal_command_submitted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             web_sharing: WebSharing::Off,
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -2820,6 +2832,316 @@ mod session_state_tests {
             screen_receiver,
             plugin_receiver,
         )
+    }
+
+    const SHUTDOWN_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn strict_shutdown_session() -> (
+        SessionMetaData,
+        channels::Receiver<(ScreenInstruction, zellij_utils::errors::ErrorContext)>,
+        channels::Receiver<(PluginInstruction, zellij_utils::errors::ErrorContext)>,
+    ) {
+        let (session, screen, plugin) = test_session(Default::default(), None);
+        let mut session = session.write().unwrap().take().unwrap();
+        session.senders.should_silently_fail = false;
+        (session, screen, plugin)
+    }
+
+    #[test]
+    fn shutdown_delivers_final_screen_update_before_plugin_exit() {
+        use zellij_utils::data::Event;
+        let (mut session, screen, plugin) = strict_shutdown_session();
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_plugin, plugin_gate) = channels::bounded(1);
+        let (acknowledge, acknowledgement) = channels::bounded(1);
+        let (screen_result, screen_results) = channels::bounded(1);
+        let (plugin_result, plugin_results) = channels::bounded(1);
+        let senders = session.senders.clone();
+        session
+            .senders
+            .send_to_screen(ScreenInstruction::RenderToClients)
+            .unwrap();
+        session.screen_thread = Some(thread::spawn(move || {
+            let mut result = (false, false, false, false);
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        ScreenInstruction::RenderToClients => {
+                            result.0 = senders
+                                .send_to_plugin(PluginInstruction::Update(vec![(
+                                    None,
+                                    Some(1),
+                                    Event::TabUpdate(vec![]),
+                                )]))
+                                .is_ok();
+                            result.1 = acknowledgement.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok();
+                        },
+                        ScreenInstruction::SessionEnding => result.2 = true,
+                        ScreenInstruction::Exit => {
+                            result.3 = true;
+                            break;
+                        },
+                        _ => {},
+                    }
+                }
+            }
+            let _ = screen_result.send(result);
+        }));
+        session.plugin_thread = Some(thread::spawn(move || {
+            let mut delivered = 0;
+            if plugin_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = plugin.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        PluginInstruction::Update(updates) if matches!(updates.as_slice(), [(None, Some(1), Event::TabUpdate(tabs))] if tabs.is_empty()) =>
+                        {
+                            delivered += 1;
+                            let _ = acknowledge.send(());
+                        },
+                        PluginInstruction::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = plugin_result.send(delivered);
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            // Old Drop has already queued plugin Exit here. Keep that ordering
+            // deterministic rather than racing workers against the destructor.
+            let _ = release_plugin.send(());
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        let (published, acknowledged, ending, exited) =
+            screen_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap();
+        let delivered = plugin_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap();
+        assert!(
+            published,
+            "the strict final screen Update publication failed"
+        );
+        assert!(
+            acknowledged,
+            "the plugin exited before acknowledging the final screen Update"
+        );
+        assert_eq!(
+            delivered, 1,
+            "an enqueue behind Exit is not a delivered update"
+        );
+        assert!(
+            ending && exited,
+            "the early SessionEnding and Screen Exit requests must remain"
+        );
+    }
+
+    #[test]
+    fn shutdown_disconnects_a_full_screen_queue_before_joining_its_producer() {
+        let (mut session, screen, _plugin) = strict_shutdown_session();
+        let (to_pty, pty) = channels::unbounded();
+        session.senders.to_pty = Some(SenderWithContext::new(to_pty));
+        let (to_bounded_screen, bounded_screen) = channels::bounded(1);
+        to_bounded_screen
+            .send((
+                ScreenInstruction::Render,
+                zellij_utils::errors::ErrorContext::default(),
+            ))
+            .unwrap();
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_pty, pty_gate) = channels::bounded(1);
+        let (started, producer_started) = channels::bounded(1);
+        let (producer_result, producer_results) = channels::bounded(1);
+        let (screen_result, screen_results) = channels::bounded(1);
+        session.screen_thread = Some(thread::spawn(move || {
+            let mut saw_exit = false;
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    if matches!(event, ScreenInstruction::Exit) {
+                        saw_exit = true;
+                        break;
+                    }
+                }
+            }
+            // This is the only receiver; retaining a clone would conceal the
+            // production bounded-channel shutdown dependency.
+            drop(bounded_screen);
+            let _ = screen_result.send(saw_exit);
+        }));
+        session.pty_thread = Some(thread::spawn(move || {
+            let exit_requested = matches!(
+                pty.recv_timeout(SHUTDOWN_TEST_TIMEOUT),
+                Ok((PtyInstruction::Exit, _))
+            );
+            let mut disconnected = false;
+            if pty_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                let _ = started.send(());
+                disconnected = matches!(
+                    to_bounded_screen.send_timeout(
+                        (
+                            ScreenInstruction::Render,
+                            zellij_utils::errors::ErrorContext::default()
+                        ),
+                        SHUTDOWN_TEST_TIMEOUT,
+                    ),
+                    Err(crossbeam::channel::SendTimeoutError::Disconnected(_))
+                );
+            }
+            let _ = producer_result.send((exit_requested, disconnected));
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            let _ = release_pty.send(());
+            let _ = producer_started.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        assert!(screen_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap());
+        assert_eq!(producer_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap(), (true, true),
+            "the early PTY stop must finish with a disconnected screen queue, not a timed-out retained receiver");
+    }
+
+    #[test]
+    fn shutdown_keeps_writer_and_background_alive_through_all_producer_cleanup() {
+        fn publish_cleanup(
+            senders: &ThreadSenders,
+            phase: u32,
+            writer_ack: &channels::Receiver<u32>,
+            background_ack: &channels::Receiver<u32>,
+        ) -> (u32, bool, bool, bool, bool) {
+            let writer_sent = senders
+                .send_to_pty_writer(PtyWriteInstruction::Write(vec![], phase, None))
+                .is_ok();
+            let writer_delivered = writer_ack.recv_timeout(SHUTDOWN_TEST_TIMEOUT) == Ok(phase);
+            let background_sent = senders
+                .send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(phase))
+                .is_ok();
+            let background_delivered =
+                background_ack.recv_timeout(SHUTDOWN_TEST_TIMEOUT) == Ok(phase);
+            (
+                phase,
+                writer_sent,
+                writer_delivered,
+                background_sent,
+                background_delivered,
+            )
+        }
+        let (mut session, screen, plugin) = strict_shutdown_session();
+        let (to_pty, pty) = channels::unbounded();
+        let (to_writer, writer) = channels::unbounded();
+        let (to_background, background) = channels::unbounded();
+        session.senders.to_pty = Some(SenderWithContext::new(to_pty));
+        session.senders.to_pty_writer = Some(SenderWithContext::new(to_writer));
+        session.senders.to_background_jobs = Some(SenderWithContext::new(to_background));
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_writer, writer_gate) = channels::bounded(1);
+        let (release_background, background_gate) = channels::bounded(1);
+        let (writer_ack, writer_acknowledged) = channels::unbounded();
+        let (background_ack, background_acknowledged) = channels::unbounded();
+        let (screen_done, screen_finished) = channels::bounded(1);
+        let (pty_done, pty_finished) = channels::bounded(1);
+        let (cleanup_result, cleanup_results) = channels::unbounded();
+        let (consumer_result, consumer_results) = channels::unbounded();
+        let senders = session.senders.clone();
+        let screen_result = cleanup_result.clone();
+        let screen_writer_ack = writer_acknowledged.clone();
+        let screen_background_ack = background_acknowledged.clone();
+        session.screen_thread = Some(thread::spawn(move || {
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    if matches!(event, ScreenInstruction::Exit) {
+                        break;
+                    }
+                }
+            }
+            let _ = screen_result.send(publish_cleanup(
+                &senders,
+                1,
+                &screen_writer_ack,
+                &screen_background_ack,
+            ));
+            let _ = screen_done.send(());
+        }));
+        let senders = session.senders.clone();
+        let pty_result = cleanup_result.clone();
+        let pty_writer_ack = writer_acknowledged.clone();
+        let pty_background_ack = background_acknowledged.clone();
+        session.pty_thread = Some(thread::spawn(move || {
+            let _ = pty.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = screen_finished.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = pty_result.send(publish_cleanup(
+                &senders,
+                2,
+                &pty_writer_ack,
+                &pty_background_ack,
+            ));
+            let _ = pty_done.send(());
+        }));
+        let senders = session.senders.clone();
+        session.plugin_thread = Some(thread::spawn(move || {
+            let _ = plugin.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = pty_finished.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = cleanup_result.send(publish_cleanup(
+                &senders,
+                3,
+                &writer_acknowledged,
+                &background_acknowledged,
+            ));
+        }));
+        let writer_result = consumer_result.clone();
+        session.pty_writer_thread = Some(thread::spawn(move || {
+            let mut phases = vec![];
+            if writer_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = writer.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        PtyWriteInstruction::Write(_, phase, _) => {
+                            phases.push(phase);
+                            let _ = writer_ack.send(phase);
+                        },
+                        PtyWriteInstruction::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = writer_result.send(("writer", phases));
+        }));
+        session.background_jobs_thread = Some(thread::spawn(move || {
+            let mut phases = vec![];
+            if background_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = background.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        BackgroundJob::StopPluginLoadingAnimation(phase) => {
+                            phases.push(phase);
+                            let _ = background_ack.send(phase);
+                        },
+                        BackgroundJob::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = consumer_result.send(("background", phases));
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            let _ = release_writer.send(());
+            let _ = release_background.send(());
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        let cleanup: Vec<_> = cleanup_results.try_iter().collect();
+        let consumers: Vec<_> = consumer_results.try_iter().collect();
+        assert_eq!(
+            cleanup.len(),
+            3,
+            "worker join errors must not conceal missing cleanup results"
+        );
+        assert_eq!(consumers.len(), 2);
+        for (phase, writer_sent, writer_delivered, background_sent, background_delivered) in cleanup
+        {
+            assert!(writer_sent && writer_delivered && background_sent && background_delivered,
+                "cleanup phase {phase} lost a downstream consumer: writer={writer_sent}/{writer_delivered}, background={background_sent}/{background_delivered}");
+        }
+        for (consumer, phases) in consumers {
+            assert_eq!(
+                phases,
+                [1, 2, 3],
+                "{consumer} exited before all producers finished"
+            );
+        }
     }
 
     fn test_session_with_server(
@@ -6008,6 +6330,8 @@ fn init_session(
         default_shell,
         session_configuration: Default::default(),
         current_input_modes: HashMap::new(),
+        #[cfg(test)]
+        before_screen_join: None,
         screen_thread: Some(screen_thread),
         pty_thread: Some(pty_thread),
         plugin_thread: Some(plugin_thread),

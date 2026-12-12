@@ -439,6 +439,41 @@ impl WasmBridge {
         client_id: Option<ClientId>,
         is_background: bool,
     ) -> Result<(PluginId, ClientId)> {
+        self.load_plugin_internal(
+            run,
+            tab_index,
+            size,
+            cwd,
+            skip_cache,
+            client_id,
+            is_background,
+            false,
+        )
+    }
+    pub fn load_popup(
+        &mut self,
+        run: &Option<RunPlugin>,
+        tab_index: Option<usize>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        skip_cache: bool,
+        client_id: Option<ClientId>,
+    ) -> Result<(PluginId, ClientId)> {
+        self.load_plugin_internal(
+            run, tab_index, size, cwd, skip_cache, client_id, false, true,
+        )
+    }
+    fn load_plugin_internal(
+        &mut self,
+        run: &Option<RunPlugin>,
+        tab_index: Option<usize>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        skip_cache: bool,
+        client_id: Option<ClientId>,
+        is_background: bool,
+        is_popup: bool,
+    ) -> Result<(PluginId, ClientId)> {
         let _err_context = move || format!("failed to load plugin");
 
         let client_id = client_id
@@ -482,12 +517,18 @@ impl WasmBridge {
                         skip_cache,
                         client_id,
                         is_background,
+                        is_popup,
                     );
                 }
             }
         }
 
         let plugin_id = self.next_plugin_id;
+        if is_popup {
+            let _ = self
+                .senders
+                .send_to_screen(ScreenInstruction::BeginPopupCreation(plugin_id));
+        }
 
         match run {
             Some(run) => {
@@ -2353,11 +2394,18 @@ impl WasmBridge {
         client_id: ClientId,
         keybinds: KeybindsVec,
     ) {
-        let _ = self.senders.send_to_plugin(PluginInstruction::Update(vec![(
-            Some(plugin_id),
-            Some(client_id),
-            Event::InitialKeybinds(keybinds),
-        )]));
+        let _ = self.senders.send_to_plugin(PluginInstruction::Update(vec![
+            (
+                Some(plugin_id),
+                Some(client_id),
+                Event::ResolvedKeybinds(Some(keybinds.clone())),
+            ),
+            (
+                Some(plugin_id),
+                Some(client_id),
+                Event::InitialKeybinds(keybinds),
+            ),
+        ]));
     }
 
     pub fn cleanup(&mut self) {
@@ -2430,7 +2478,9 @@ impl WasmBridge {
                 },
             );
             if let Some(keybinds) = keybinds.as_ref() {
-                if self.shared_instance_subscribes_to(instance_id, EventType::InitialKeybinds) {
+                if self.shared_instance_subscribes_to(instance_id, EventType::InitialKeybinds)
+                    || self.shared_instance_subscribes_to(instance_id, EventType::ResolvedKeybinds)
+                {
                     self.send_keybinds_payload_to_plugin(
                         instance_id,
                         client_id,
@@ -2447,7 +2497,11 @@ impl WasmBridge {
                 .running_plugins_and_subscriptions()
                 .iter()
                 .filter(|(_, cid, _, subs)| {
-                    *cid == client_id && subs.lock().unwrap().contains(&EventType::InitialKeybinds)
+                    *cid == client_id && {
+                        let subscriptions = subs.lock().unwrap();
+                        subscriptions.contains(&EventType::InitialKeybinds)
+                            || subscriptions.contains(&EventType::ResolvedKeybinds)
+                    }
                 })
                 .map(|(pid, _, _, _)| *pid)
                 .collect()
@@ -3405,9 +3459,15 @@ impl WasmBridge {
         skip_cache: bool,
         client_id: ClientId,
         is_background: bool,
+        is_popup: bool,
     ) -> Result<(PluginId, ClientId)> {
         let slot_id = self.next_plugin_id;
         self.next_plugin_id += 1;
+        if is_popup {
+            let _ = self
+                .senders
+                .send_to_screen(ScreenInstruction::BeginPopupCreation(slot_id));
+        }
         let key = Self::shared_key_of(&run);
         let kind = if is_background {
             SlotKind::Background
@@ -3718,7 +3778,9 @@ impl WasmBridge {
                     client_job(senders, plugin_map, instance_id, client_id, true);
                 },
             );
-            if self.shared_instance_subscribes_to(instance_id, EventType::InitialKeybinds) {
+            if self.shared_instance_subscribes_to(instance_id, EventType::InitialKeybinds)
+                || self.shared_instance_subscribes_to(instance_id, EventType::ResolvedKeybinds)
+            {
                 self.send_keybinds_payload_to_plugin(
                     instance_id,
                     client_id,
@@ -4108,6 +4170,7 @@ pub fn check_event_permission(
         | Event::SessionHistoryUpdate(..)
         | Event::DesktopIntegration(..)
         | Event::PluginSettingsEntries(..)
+        | Event::ResolvedKeybinds(..)
         | Event::InputReceived => PermissionType::ReadApplicationState,
         Event::SessionPreview(..) => PermissionType::ReadPaneContents,
         Event::ConfigChangesDropped(..) | Event::ConfigFileChangedSinceRead => {
@@ -4524,3 +4587,34 @@ mod startup_tests;
 #[cfg(test)]
 #[path = "unit/load_state_tests.rs"]
 mod load_state_tests;
+
+#[cfg(test)]
+mod contextual_client_timer_context_tests {
+    use super::*;
+    #[test]
+    fn contextual_client_timer_keeps_only_its_requesting_client_while_legacy_stays_global() {
+        for client in [1, 2] {
+            assert_eq!(
+                shared_event_context(&Event::ClientTimer(0.2), Some(42), Some(client)),
+                EventContext {
+                    slot_id: None,
+                    client_id: Some(client)
+                }
+            );
+            assert_eq!(
+                shared_event_context(&Event::Timer(0.2), Some(42), Some(client)),
+                EventContext {
+                    slot_id: None,
+                    client_id: None
+                }
+            );
+        }
+        assert_eq!(
+            shared_event_context(&Event::ClientTimer(0.2), None, None),
+            EventContext {
+                slot_id: None,
+                client_id: None
+            }
+        );
+    }
+}

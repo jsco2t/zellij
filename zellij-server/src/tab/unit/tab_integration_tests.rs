@@ -20899,3 +20899,88 @@ fn leaving_a_tab_forgets_the_last_click_so_returning_cannot_double_click() {
     tab.add_multiple_clients(drained).unwrap();
     assert!(!tab.mouse_click_tracker.contains_key(&client_id));
 }
+
+fn contextual_mouse_events_without_prior_hover(
+    release_outside: bool,
+) -> Vec<zellij_utils::data::Mouse> {
+    let client = 1;
+    let mut tab = create_new_tab(Size { cols: 80, rows: 24 }, ModeInfo::default());
+    let (sender, receiver) = channels::unbounded();
+    tab.senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    let run = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "contextual-help".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    tab.open_popup(
+        client,
+        50,
+        crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+        crate::tab::PopupBehavior::info(),
+        30,
+        8,
+        Some(zellij_utils::input::layout::Run::Plugin(run)),
+        "contextual help".into(),
+    )
+    .unwrap();
+    let geom = tab.info_popup_geoms(client)[0].1;
+    let inside = Position::new(geom.y as i32 + 1, geom.x as u16 + 1);
+    let outside = Position::new(23, 0);
+    let press = MouseEvent::new_left_press_event(inside);
+    tab.handle_popup_mouse_event(&press, client);
+    if release_outside {
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_release_event(outside), client);
+    } else {
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_motion_event(outside), client);
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_motion_event(inside), client);
+    }
+    tab.handle_popup_mouse_event(&MouseEvent::new_left_release_event(inside), client);
+    receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Update(updates) => Some(updates),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|(id, target, event)| match event {
+            zellij_utils::data::Event::Mouse(mouse) if id == Some(50) && target == Some(client) => {
+                Some(mouse)
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn contextual_first_drag_motion_outside_cancels_before_reentry_without_prior_hover() {
+    use zellij_utils::data::Mouse;
+    let events = contextual_mouse_events_without_prior_hover(false);
+    assert_eq!(
+        events,
+        vec![
+            Mouse::LeftClick(1, 1),
+            Mouse::Hover(-1, 0),
+            Mouse::Hold(1, 1),
+            Mouse::Release(1, 1)
+        ],
+        "the UI must receive cancellation before reentry, even without a prior hover"
+    );
+}
+
+#[test]
+fn contextual_release_outside_cancels_before_a_later_inside_release_without_motion() {
+    use zellij_utils::data::Mouse;
+    let events = contextual_mouse_events_without_prior_hover(true);
+    assert_eq!(
+        events,
+        vec![
+            Mouse::LeftClick(1, 1),
+            Mouse::Hover(-1, 0),
+            Mouse::Release(1, 1)
+        ],
+        "an outside release must cancel the UI press before any later inside release"
+    );
+}

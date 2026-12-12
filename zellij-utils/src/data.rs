@@ -1291,6 +1291,8 @@ pub enum Event {
     MouseWithModifiers(Mouse, BTreeSet<KeyModifier>),
     /// A timer expired set by the `set_timeout` method exported by `zellij-tile`.
     Timer(f64),
+    /// A timeout scoped to the client that requested it, including shared plugins.
+    ClientTimer(f64),
     /// Text was copied to the clipboard anywhere in the app
     CopyToClipboard(CopyDestination),
     /// Failed to copy text to clipboard anywhere in the app
@@ -1364,6 +1366,8 @@ pub enum Event {
     /// Plugins that subscribe to this event signal they cache keybindings
     /// and can handle lightweight ModeUpdate events without keybindings.
     InitialKeybinds(KeybindsVec),
+    /// Complete same-version runtime metadata; None explicitly invalidates cached help.
+    ResolvedKeybinds(Option<KeybindsVec>),
     /// The host terminal indicated its color palette theme mode (CSI 2031 / DSR 997).
     HostTerminalThemeChanged(HostTerminalThemeMode),
     SoftKeyboardVisibilityChanged(bool),
@@ -2840,6 +2844,26 @@ impl From<Palette> for Styling {
 
 // FIXME: Poor devs hashtable since HashTable can't derive `Default`...
 pub type KeybindsVec = Vec<(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)>;
+
+/// An explicitly clicked binding, revalidated by the host before execution.
+/// Its arguments are intentionally excluded from diagnostics.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextualHelpBinding {
+    pub mode: InputMode,
+    pub key: KeyWithModifier,
+    #[serde(with = "crate::plugin_api::keybinding_metadata::actions")]
+    pub actions: Vec<Action>,
+}
+
+impl std::fmt::Debug for ContextualHelpBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContextualHelpBinding")
+            .field("mode", &self.mode)
+            .field("key", &self.key)
+            .field("action_count", &self.actions.len())
+            .finish()
+    }
+}
 
 /// Provides information helpful in rendering the Zellij controls for UI bars
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -5138,8 +5162,9 @@ pub enum PluginCommand {
     OpenTerminalFloating(FileToOpen, Option<FloatingPaneCoordinates>), // only used for the path as cwd
     OpenCommandPane(CommandToRun, Context),
     OpenCommandPaneFloating(CommandToRun, Option<FloatingPaneCoordinates>, Context),
-    SwitchTabTo(u32), // tab index
-    SetTimeout(f64),  // seconds
+    SwitchTabTo(u32),      // tab index
+    SetTimeout(f64),       // seconds
+    SetClientTimeout(f64), // seconds, preserves the requesting client
     ExecCmd(Vec<String>),
     PostMessageTo(PluginMessage),
     PostMessageToPlugin(PluginMessage),
@@ -5353,6 +5378,7 @@ pub enum PluginCommand {
     ReplacePaneWithExistingPane(PaneId, PaneId, bool), // (pane id to replace, pane id of existing,
     // suppress_replaced_pane)
     RunAction(Action, BTreeMap<String, String>),
+    RunKeybinding(ContextualHelpBinding, BTreeMap<String, String>),
     CopyToClipboard(String), // text to copy
     OverrideLayout(
         LayoutInfo,

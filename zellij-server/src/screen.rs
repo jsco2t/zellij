@@ -1061,6 +1061,16 @@ pub enum ScreenInstruction {
         client_id: ClientId,
         completion: Option<NotificationEnd>,
     },
+    BeginPopupCreation(u32),
+    CloseContextualPopup(u32),
+    #[cfg(test)]
+    InspectPendingPaneEvents(crossbeam::channel::Sender<usize>),
+    ResolveContextualHelpBinding {
+        popup_id: u32,
+        client_id: ClientId,
+        binding: zellij_utils::data::ContextualHelpBinding,
+        response: crossbeam::channel::Sender<Option<(Vec<Action>, InputMode)>>,
+    },
     OpenPluginPopup {
         requesting_plugin_id: u32,
         client_id: ClientId,
@@ -1621,6 +1631,13 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::OpenContextMenuFromPlugin
             },
             ScreenInstruction::OpenPluginPopup { .. } => ScreenContext::OpenPluginPopup,
+            ScreenInstruction::BeginPopupCreation(..)
+            | ScreenInstruction::CloseContextualPopup(..) => ScreenContext::AddPopup,
+            #[cfg(test)]
+            ScreenInstruction::InspectPendingPaneEvents(..) => ScreenContext::Render,
+            ScreenInstruction::ResolveContextualHelpBinding { .. } => {
+                ScreenContext::ResolveContextualHelpBinding
+            },
             ScreenInstruction::OpenSessionCard(..) => ScreenContext::OpenSessionCard,
             ScreenInstruction::TerminalInputSubmitted(..) => ScreenContext::TerminalInputSubmitted,
             ScreenInstruction::TerminalEscapePressed(..) => ScreenContext::TerminalEscapePressed,
@@ -15832,6 +15849,47 @@ pub(crate) fn screen_thread_main(
                     });
                 }
             },
+            ScreenInstruction::BeginPopupCreation(plugin_id) => {
+                let pending = pending_events_waiting_for_pane
+                    .entry(PaneId::Plugin(plugin_id))
+                    .or_default();
+                if !pending
+                    .iter()
+                    .any(|event| matches!(event, ScreenInstruction::BeginPopupCreation(..)))
+                {
+                    pending.push(ScreenInstruction::BeginPopupCreation(plugin_id));
+                }
+            },
+            ScreenInstruction::CloseContextualPopup(plugin_id) => {
+                if screen.close_popup_with_plugin_id(plugin_id) {
+                    screen.render(None)?;
+                } else if let Some(pending) =
+                    pending_events_waiting_for_pane.get_mut(&PaneId::Plugin(plugin_id))
+                {
+                    if pending
+                        .iter()
+                        .any(|event| matches!(event, ScreenInstruction::BeginPopupCreation(..)))
+                    {
+                        pending.retain(|event| {
+                            !matches!(event, ScreenInstruction::CloseContextualPopup(..))
+                        });
+                        pending.push(ScreenInstruction::CloseContextualPopup(plugin_id));
+                    }
+                }
+            },
+            #[cfg(test)]
+            ScreenInstruction::InspectPendingPaneEvents(response) => {
+                let _ = response.send(pending_events_waiting_for_pane.len());
+            },
+            ScreenInstruction::ResolveContextualHelpBinding {
+                popup_id,
+                client_id,
+                binding,
+                response,
+            } => {
+                let actions = screen.contextual_help_actions(popup_id, client_id, &binding);
+                let _ = response.send(actions);
+            },
             ScreenInstruction::OpenPluginPopup {
                 requesting_plugin_id,
                 client_id,
@@ -15864,6 +15922,29 @@ pub(crate) fn screen_thread_main(
                 height,
                 anchor_pane,
             } => {
+                let pane_id = PaneId::Plugin(plugin_id);
+                let pending = pending_events_waiting_for_pane
+                    .remove(&pane_id)
+                    .unwrap_or_default();
+                if pending.iter().any(|event| {
+                    matches!(
+                        event,
+                        ScreenInstruction::ClosePane(..)
+                            | ScreenInstruction::CloseContextualPopup(..)
+                    )
+                }) {
+                    plugin_loading_message_cache.remove(&plugin_id);
+                    let _ = screen
+                        .bus
+                        .senders
+                        .send_to_plugin(PluginInstruction::Unload(plugin_id));
+                    continue;
+                }
+                let requested_size = pending.into_iter().rev().find_map(|event| match event {
+                    ScreenInstruction::SetPopupSize { width, height, .. } => Some((width, height)),
+                    _ => None,
+                });
+                let (width, height) = requested_size.unwrap_or((width, height));
                 screen.add_popup(
                     plugin_id,
                     client_id,
@@ -15941,7 +16022,30 @@ pub(crate) fn screen_thread_main(
                 width,
                 height,
             } => {
-                screen.set_popup_size(plugin_id, width, height)?;
+                let pane_id = PaneId::Plugin(plugin_id);
+                let popup_exists = screen
+                    .tabs
+                    .values()
+                    .any(|tab| tab.has_popup_plugin(plugin_id));
+                if !popup_exists && !screen.has_pane_with_pid(&pane_id) {
+                    if let Some(pending) = pending_events_waiting_for_pane.get_mut(&pane_id) {
+                        if pending
+                            .iter()
+                            .any(|event| matches!(event, ScreenInstruction::BeginPopupCreation(..)))
+                        {
+                            pending.retain(|event| {
+                                !matches!(event, ScreenInstruction::SetPopupSize { .. })
+                            });
+                            pending.push(ScreenInstruction::SetPopupSize {
+                                plugin_id,
+                                width,
+                                height,
+                            });
+                        }
+                    }
+                } else {
+                    screen.set_popup_size(plugin_id, width, height)?;
+                }
             },
             ScreenInstruction::RevealPopup(plugin_id) => {
                 screen.reveal_popup(plugin_id)?;
