@@ -4,6 +4,7 @@ mod fixtures;
 mod harness;
 mod logic;
 mod mode_hints;
+mod sidebar;
 mod status_bar;
 mod tab_bar;
 

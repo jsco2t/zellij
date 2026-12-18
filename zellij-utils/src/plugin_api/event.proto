@@ -881,6 +881,7 @@ message TabInfo {
     bool is_flashing_bell = 19;
     repeated uint32 other_focused_client_slots = 20;
     TabAttention attention = 21;
+    PaneId focused_pane = 22;
 }
 
 message ModeUpdatePayload {

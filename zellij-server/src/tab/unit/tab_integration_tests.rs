@@ -20984,3 +20984,296 @@ fn contextual_release_outside_cancels_before_a_later_inside_release_without_moti
         "an outside release must cancel the UI press before any later inside release"
     );
 }
+
+fn sidebar_test_tab() -> Tab {
+    let source = r#"
+layout {
+    pane split_direction="vertical" {
+        pane size=22 borderless=true {
+            plugin location="zellij:bars" {
+                role "sidebar"
+            }
+        }
+        pane split_direction="horizontal" {
+            pane
+            pane
+        }
+    }
+}
+"#;
+    let (layout, floating) = Layout::from_kdl(source, None, None, None)
+        .unwrap()
+        .template
+        .unwrap();
+    let run = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "sidebar".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    create_new_tab_with_swap_layouts(
+        Size {
+            cols: 100,
+            rows: 24,
+        },
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            layout,
+            floating,
+            vec![(1, None), (2, None)],
+            vec![],
+            HashMap::from([(run, vec![42])]),
+        )),
+        true,
+        true,
+    )
+}
+
+#[test]
+fn sidebar_width_changes_restore_exact_columns_and_reject_infeasible_requests() {
+    let mut tab = sidebar_test_tab();
+    let sidebar = PaneId::Plugin(42);
+    let terminal = PaneId::Terminal(1);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    tab.set_pane_width(sidebar, 3);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal)
+            .unwrap()
+            .position_and_size()
+            .x,
+        3
+    );
+    tab.set_pane_width(sidebar, 22);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    let before = tab.get_pane_with_id(terminal).unwrap().position_and_size();
+    tab.set_pane_width(sidebar, 1000);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal).unwrap().position_and_size(),
+        before
+    );
+    // Both panes would be fixed and require 101 columns. Exercise solver rollback.
+    tab.set_pane_width(terminal, 79);
+    assert_eq!(
+        tab.get_pane_with_id(terminal).unwrap().position_and_size(),
+        before
+    );
+    assert!(tab
+        .get_pane_with_id(terminal)
+        .unwrap()
+        .position_and_size()
+        .cols
+        .is_percent());
+    tab.resize_whole_tab(Size {
+        cols: 120,
+        rows: 30,
+    })
+    .unwrap();
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        98
+    );
+}
+
+#[test]
+fn sidebar_is_selectable_vertical_chrome_and_receives_resolved_navigation() {
+    let mut tab = sidebar_test_tab();
+    assert!(tab.bar_pane_ids().contains(&PaneId::Plugin(42)));
+    tab.focus_pane_with_id(PaneId::Plugin(42), false, false, 1)
+        .unwrap();
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Plugin(42)));
+    let (sender, receiver) = channels::unbounded();
+    tab.senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    tab.move_focus_down(1).unwrap();
+    let updates: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Update(updates) => Some(updates),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(updates.iter().any(|(id, client, event)| *id == Some(42) && *client == Some(1) && matches!(event, zellij_utils::data::Event::Key(key) if key.bare_key == zellij_utils::data::BareKey::Down)));
+    tab.move_focus_right(1).unwrap();
+    assert!(matches!(
+        tab.get_active_pane_id(1),
+        Some(PaneId::Terminal(_))
+    ));
+}
+
+#[test]
+fn sidebar_width_changes_preserve_fullscreen_and_underlying_layout() {
+    let mut tab = sidebar_test_tab();
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, false, 1)
+        .unwrap();
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(tab.is_fullscreen_active());
+    tab.set_pane_width(PaneId::Plugin(42), 3);
+    assert_eq!(tab.viewport.borrow().x, 3);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .current_geom()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .current_geom()
+            .x,
+        3
+    );
+    tab.toggle_active_pane_fullscreen(1);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .position_and_size()
+            .x,
+        3
+    );
+    tab.set_pane_width(PaneId::Plugin(42), 22);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .position_and_size()
+            .x,
+        22
+    );
+}
+
+#[test]
+fn sidebar_keeps_its_width_when_navigation_enters_it_from_fullscreen() {
+    let mut tab = sidebar_test_tab();
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, false, 1)
+        .unwrap();
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(tab.is_fullscreen_active());
+    tab.move_focus_left(1).unwrap();
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Plugin(42)));
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .current_geom()
+            .cols
+            .as_usize(),
+        22
+    );
+}
+
+#[test]
+fn sidebar_session_preview_excludes_chrome_but_keeps_application_plugins() {
+    let source = r#"
+layout {
+    pane size=1 borderless=true {
+        plugin location="zellij:status-bar"
+    }
+    pane split_direction="vertical" {
+        pane size=22 borderless=true {
+            plugin location="zellij:bars" { role "sidebar"; }
+        }
+        pane size=20 {
+            plugin location="zellij:strider"
+        }
+        pane
+    }
+}
+"#;
+    let (layout, floating) = Layout::from_kdl(source, None, None, None)
+        .unwrap()
+        .template
+        .unwrap();
+    let sidebar = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "sidebar".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    let status = RunPluginOrAlias::from_url("zellij:status-bar", &None, None, None).unwrap();
+    let strider = RunPluginOrAlias::from_url("zellij:strider", &None, None, None).unwrap();
+    let tab = create_new_tab_with_swap_layouts(
+        Size {
+            cols: 100,
+            rows: 24,
+        },
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            layout,
+            floating,
+            vec![(1, None)],
+            vec![],
+            HashMap::from([(sidebar, vec![42]), (strider, vec![43]), (status, vec![44])]),
+        )),
+        true,
+        true,
+    );
+    let previews: Vec<_> = tab.preview_panes().into_iter().map(|(id, _)| id).collect();
+    assert!(
+        !previews.contains(&PaneId::Plugin(42)),
+        "sidebar is chrome, even though it accepts pane focus"
+    );
+    assert!(
+        !previews.contains(&PaneId::Plugin(44)),
+        "a recognized UI bar is not application content"
+    );
+    assert!(
+        previews.contains(&PaneId::Plugin(43)),
+        "selectable application plugins must remain in the tree"
+    );
+    assert!(previews.contains(&PaneId::Terminal(1)));
+}

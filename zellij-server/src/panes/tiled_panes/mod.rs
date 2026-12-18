@@ -56,17 +56,18 @@ fn pane_content_offset(position_and_size: &PaneGeom, viewport: &Viewport) -> (us
     // if the pane is not on the bottom or right edge on the screen, we need to reserve one space
     // from its content to leave room for the boundary between it and the next pane (if it doesn't
     // draw its own frame)
-    let columns_offset = if position_and_size.x + position_and_size.cols.as_usize() < viewport.cols
-    {
-        1
-    } else {
-        0
-    };
-    let rows_offset = if position_and_size.y + position_and_size.rows.as_usize() < viewport.rows {
-        1
-    } else {
-        0
-    };
+    let columns_offset =
+        if position_and_size.x + position_and_size.cols.as_usize() < viewport.x + viewport.cols {
+            1
+        } else {
+            0
+        };
+    let rows_offset =
+        if position_and_size.y + position_and_size.rows.as_usize() < viewport.y + viewport.rows {
+            1
+        } else {
+            0
+        };
     (columns_offset, rows_offset)
 }
 
@@ -1618,6 +1619,71 @@ impl TiledPanes {
             },
         }
     }
+    /// Change a fixed column constraint and solve transactionally. Rejected widths preserve
+    /// every pane's geometry, including overrides used by fullscreen.
+    pub fn set_pane_width(&mut self, pane_id: PaneId, columns: usize) -> bool {
+        if columns == 0
+            || columns >= self.display_area.borrow().cols
+            || self.panes_to_hide.contains(&pane_id)
+        {
+            return false;
+        }
+        let Some(pane) = self.panes.get_mut(&pane_id) else {
+            return false;
+        };
+        if pane.current_geom().is_stacked() {
+            return false;
+        }
+        let mut geom = pane.current_geom();
+        if geom.cols.as_usize() == columns && geom.cols.is_fixed() {
+            return false;
+        }
+        let saved: Vec<_> = self
+            .panes
+            .iter()
+            .map(|(id, pane)| (*id, pane.position_and_size(), pane.geom_override()))
+            .collect();
+        geom.cols.constraint = zellij_utils::pane_size::Constraint::Fixed(columns);
+        let pane = self.panes.get_mut(&pane_id).unwrap();
+        let mut underlying = pane.position_and_size();
+        underlying.cols.constraint = zellij_utils::pane_size::Constraint::Fixed(columns);
+        pane.set_geom(underlying);
+        if pane.geom_override().is_some() {
+            pane.set_geom_override(geom);
+        }
+        let result = TiledPaneGrid::new(
+            &mut self.panes,
+            &self.panes_to_hide,
+            *self.display_area.borrow(),
+            *self.viewport.borrow(),
+        )
+        .layout(SplitDirection::Horizontal, self.display_area.borrow().cols);
+        let solved = result.is_ok()
+            || result
+                .as_ref()
+                .err()
+                .and_then(|err| err.downcast_ref::<ZellijError>())
+                .is_some_and(|err| matches!(err, ZellijError::PaneSizeUnchanged));
+        if solved && self.panes[&pane_id].current_geom().cols.as_usize() == columns {
+            // UI panes can be pinned outside the fullscreen viewport. Keep the
+            // underlying width current too, for viewport calculation and restoration.
+            let pane = self.panes.get_mut(&pane_id).unwrap();
+            let mut underlying = pane.position_and_size();
+            underlying.cols = pane.current_geom().cols;
+            pane.set_geom(underlying);
+            return true;
+        }
+        for (id, geom, override_geom) in saved {
+            let pane = self.panes.get_mut(&id).unwrap();
+            pane.set_geom(geom);
+            match override_geom {
+                Some(geom) => pane.set_geom_override(geom),
+                None => pane.reset_size_and_position_override(),
+            }
+        }
+        false
+    }
+
     pub fn set_geom_for_pane_with_id(&mut self, pane_id: &PaneId, geom: PaneGeom) {
         match self.panes.get_mut(pane_id) {
             Some(pane) => {
@@ -3017,6 +3083,15 @@ impl TiledPanes {
     }
 
     pub(crate) fn reenter_active_pane_fullscreen(&mut self, client_id: ClientId, covers_ui: bool) {
+        // Selectable UI (such as a sidebar) stays anchored when directional or
+        // cyclic navigation leaves fullscreen content and gives the UI focus.
+        if self
+            .get_active_pane_id(client_id)
+            .and_then(|id| self.panes.get(&id))
+            .is_some_and(|pane| !is_inside_viewport(&self.viewport.borrow(), pane))
+        {
+            return;
+        }
         if covers_ui {
             self.toggle_active_pane_no_ui_fullscreen(client_id);
         } else {
@@ -3485,10 +3560,7 @@ impl TiledPanes {
 
 #[allow(clippy::borrowed_box)]
 pub fn is_inside_viewport(viewport: &Viewport, pane: &Box<dyn Pane>) -> bool {
-    let pane_position_and_size = pane.current_geom();
-    pane_position_and_size.y >= viewport.y
-        && pane_position_and_size.y + pane_position_and_size.rows.as_usize()
-            <= viewport.y + viewport.rows
+    pane_geom_is_inside_viewport(viewport, &pane.current_geom())
 }
 
 pub fn pane_geom_is_inside_viewport(viewport: &Viewport, geom: &PaneGeom) -> bool {
@@ -3578,4 +3650,28 @@ fn fit_stack_members_into(
             (*pane_id, fitted)
         })
         .collect()
+}
+
+#[test]
+fn sidebar_offsets_preserve_content_separators_inside_the_viewport() {
+    let viewport = Viewport {
+        x: 22,
+        y: 1,
+        cols: 78,
+        rows: 23,
+    };
+    let interior = PaneGeom {
+        x: 80,
+        y: 20,
+        cols: zellij_utils::pane_size::Dimension::fixed(10),
+        rows: zellij_utils::pane_size::Dimension::fixed(3),
+        ..Default::default()
+    };
+    assert_eq!(pane_content_offset(&interior, &viewport), (1, 1));
+    let edge = PaneGeom {
+        x: 90,
+        y: 21,
+        ..interior
+    };
+    assert_eq!(pane_content_offset(&edge, &viewport), (0, 0));
 }

@@ -1130,6 +1130,8 @@ pub struct TabInfo {
     pub other_focused_client_slots: ::prost::alloc::vec::Vec<u32>,
     #[prost(message, optional, tag = "21")]
     pub attention: ::core::option::Option<TabAttention>,
+    #[prost(message, optional, tag = "22")]
+    pub focused_pane: ::core::option::Option<PaneId>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ModeUpdatePayload {

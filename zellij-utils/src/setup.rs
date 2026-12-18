@@ -58,6 +58,16 @@ pub const DEFAULT_LAYOUT: &[u8] = include_bytes!(concat!(
     "assets/layouts/default.kdl"
 ));
 
+pub const SIDEBAR_LAYOUT: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/layouts/sidebar.kdl"
+));
+
+pub const SIDEBAR_WITH_BARS_LAYOUT: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/layouts/sidebar-with-bars.kdl"
+));
+
 pub const DEFAULT_SWAP_LAYOUT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/",
@@ -171,6 +181,8 @@ pub fn dump_specified_layout(layout: &str) -> std::io::Result<()> {
         "strider" => dump_asset(STRIDER_LAYOUT),
         "default" => dump_asset(DEFAULT_LAYOUT),
         "compact" => dump_asset(COMPACT_BAR_LAYOUT),
+        "sidebar" => dump_asset(SIDEBAR_LAYOUT),
+        "sidebar-with-bars" => dump_asset(SIDEBAR_WITH_BARS_LAYOUT),
         "disable-status" => dump_asset(NO_STATUS_LAYOUT),
         "classic" => dump_asset(CLASSIC_LAYOUT),
         custom => {

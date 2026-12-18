@@ -1,0 +1,151 @@
+# Sidebar
+
+The sidebar is an optional, selectable view of running sessions, tabs, and panes. It
+uses the bundled `bars` WASM plugin and can replace the horizontal bars or run beside
+them.
+
+Start a session with either bundled layout:
+
+```sh
+zellij --new-session-with-layout sidebar
+zellij --new-session-with-layout sidebar-with-bars
+```
+
+To use it for new sessions, add `default_layout "sidebar"` to your configuration.
+Both layouts include a default tab template, so newly created tabs retain the sidebar.
+The existing default layout stays the same.
+
+## Navigation
+
+Use your usual pane navigation to focus the sidebar: with the default bindings,
+`Ctrl p`, then `h` or Left. Up/Down pane movements, including custom bindings, move
+through its entries. Right moves focus back into the content panes. In normal or
+locked mode, Up/Down and `j`/`k` move through entries. The hierarchy stays expanded;
+Left or `h` leaves it unchanged. Right or `l` returns to content. Home/End and PageUp/PageDown navigate longer lists.
+
+Enter on a session, tab, or pane moves focus to that destination. Enter on the
+Inbox action opens the full session manager on its Inbox tab, including when the
+Inbox is empty or attention is disabled. This also works in the compact
+sidebar. No tooltip is opened when navigating the sidebar.
+
+The framed panel has a full-width mode header using the same mode colors as the
+horizontal bars. Its `‹` control collapses the sidebar. The Inbox action has a `›`
+marker and separate counts below it:
+
+```text
+Inbox:
+  1 working
+  5 running
+```
+
+Working counts unmuted panes actively working, including remote panes. Running
+counts local sessions, including the current session and detached sessions.
+A separate warning reports items needing input. Working shows `-` while attention
+tracking is disabled or its first update is pending. Running stays available.
+Clicking the Inbox label or either count opens the full Inbox. The Sessions
+heading shows the number of running local sessions. These controls stay pinned while
+the hierarchy scrolls. Below them, the tree lists running sessions, including detached
+sessions, with tabs and content panes underneath. UI
+bars themselves are omitted from the pane list. `*` marks the current session,
+active tabs, and their focused panes; inactive tabs’ remembered pane focus is not
+marked. Panes needing input use `!`. A full-row background marks the navigation
+selection; active locations and urgency remain visible through `*` and `!`.
+The frame accent indicates keyboard focus.
+
+## Collapse and configuration
+
+While the sidebar is focused in normal or locked mode, Tab toggles between the default
+22 columns and a 4-column rail. You can also click the expanded header’s `‹` or the
+compact mode indicator to toggle. Compact mode shows a bracketed mode letter such as
+`[N]│`, followed by the same counts:
+
+```text
+i:
+1w
+5r
+```
+
+Counts above 99 use `+w` or `+r`; expand the sidebar for exact values. Disabled or
+pending attention tracking shows `-w`. Session and tab initials with one-based indices
+follow the Inbox block. Pane entries are hidden,
+and gaps separate sessions. Three cells hold each label; the fourth draws the right
+boundary. Enter keeps the same activation behavior.
+
+Mouse controls follow the pane click preference: with the default
+`mouse_click_through false`, first click to focus the sidebar, then click the control.
+With `mouse_click_through true`, a control also acts on the click that focuses it.
+
+The pane width is shared by attached clients. Each client keeps its own selection and
+scroll position. A width request that cannot fit preserves the existing layout.
+
+The `sidebar` alias can be configured in your `plugins` block:
+
+```kdl
+plugins {
+    sidebar location="zellij:bars" {
+        role "sidebar"
+        width "22"
+        collapsed_width "4" // default; 3 keeps the legacy rail without a boundary
+        toggle_key "Tab"
+    }
+}
+```
+
+To compose your own layout, place the sidebar at the left of a vertical split. Keep it
+borderless (the plugin draws its own frame) so fullscreen content and floating panes
+respect the space it reserves:
+
+```kdl
+layout {
+    default_tab_template {
+        pane split_direction="vertical" {
+            pane size=22 borderless=true {
+                plugin location="sidebar"
+            }
+            children
+        }
+    }
+    tab {
+        pane focus=true
+    }
+}
+```
+
+The layout's initial size should match the configured expanded width. Top and bottom
+bars can be placed around this split, as in `sidebar-with-bars`; neither is required.
+
+## Testing a development build
+
+For a debug host with optimized bundled plugins, build with:
+
+```sh
+cargo build --bin zellij --no-default-features \
+    --features vendored_curl,web_server_capability,terminal
+```
+
+Then start a fresh server session with `target/debug/zellij --new-session-with-layout sidebar`.
+Existing servers keep the plugins they loaded at startup.
+
+The default Cargo features include `plugins_from_target`: debug builds embed the WASM
+files from `target/wasm32-wasip1/debug`, rather than the optimized bundled assets.
+Rebuilding only the release WASM assets does not update that default debug executable.
+Unoptimized WASM is substantially slower under the interpreter, so use the command
+above when evaluating responsiveness with the bundled plugins.
+
+The development profile also optimizes the KDL dependency: parsing the bundled
+themes and configuration otherwise adds seconds to debug-build startup.
+
+Run the sidebar integration checks serially because their inventories include all
+sessions created by the test process:
+
+```sh
+ZELLIJ_TEST_SERIAL=1 cargo test -p zellij-integration-tests --test sidebar \
+    -- --test-threads=1
+```
+
+The performance checks require startup within 1.5 seconds and the final selection
+after a 33-key burst through a 12-tab, 36-pane hierarchy within 500 milliseconds.
+They also measure 64 individual arrow-key movements at 256×66 across periodic
+refreshes, requiring 95% of the visible selection updates within 50 milliseconds.
+That check parses each incoming frame incrementally so terminal history replay
+does not inflate the input-to-display measurement.

@@ -608,6 +608,8 @@ pub enum ScreenContext {
     SessionSharingStatusChange,
     SetMouseSelectionSupport,
     SetPaneCollapsed,
+    SetPaneWidth,
+    SidebarInput,
     InterceptKeyPresses,
     ClearKeyPressesIntercepts,
     ReplacePaneWithExistingPane,

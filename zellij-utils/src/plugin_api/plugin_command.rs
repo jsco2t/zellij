@@ -141,8 +141,8 @@ pub use super::generated_api::api::{
         SetFloatingPanePinnedPayload, SetLiveViewInputPayload, SetLiveViewPayload,
         SetPaneBorderStylePayload, SetPaneBorderlessPayload, SetPaneColorPayload,
         SetPaneFrameStylePayload as ProtobufSetPaneFrameStylePayload,
-        SetPaneRegexHighlightsPayload, SetPopupSizePayload, SetSelectableSlotPayload,
-        SetSelfCollapsedPayload, SetSelfMouseSelectionSupportPayload,
+        SetPaneRegexHighlightsPayload, SetPaneWidthPayload, SetPopupSizePayload,
+        SetSelectableSlotPayload, SetSelfCollapsedPayload, SetSelfMouseSelectionSupportPayload,
         SetSoftKeyboardPayload as ProtobufSetSoftKeyboardPayload, SetTimeoutPayload,
         ShowCursorPayload, ShowFloatingPanesPayload as ProtobufShowFloatingPanesPayload,
         ShowFloatingPanesResponse as ProtobufShowFloatingPanesResponse, ShowPaneWithIdPayload,
@@ -2491,6 +2491,19 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                     _ => Err("SetSelfMouseSelectionSupport requires a payload"),
                 }
             },
+            Some(CommandName::SetPaneWidth) => match protobuf_plugin_command.payload {
+                Some(Payload::SetPaneWidthPayload(payload)) => {
+                    let pane = payload.pane_id.ok_or("SetPaneWidth requires a pane id")?;
+                    if payload.columns == 0 {
+                        return Err("SetPaneWidth requires positive columns");
+                    }
+                    Ok(PluginCommand::SetPaneWidth(
+                        pane.try_into()?,
+                        payload.columns as usize,
+                    ))
+                },
+                _ => Err("SetPaneWidth requires a payload"),
+            },
             Some(CommandName::SetSelfCollapsed) => match protobuf_plugin_command.payload {
                 Some(Payload::SetSelfCollapsedPayload(set_self_collapsed_payload)) => Ok(
                     PluginCommand::SetSelfCollapsed(set_self_collapsed_payload.collapsed),
@@ -4759,6 +4772,20 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                             support_mouse_selection,
                         },
                     )),
+                })
+            },
+            PluginCommand::SetPaneWidth(pane_id, columns) => {
+                let columns =
+                    u32::try_from(columns).map_err(|_| "SetPaneWidth columns overflow")?;
+                if columns == 0 {
+                    return Err("SetPaneWidth requires positive columns");
+                }
+                Ok(ProtobufPluginCommand {
+                    name: CommandName::SetPaneWidth as i32,
+                    payload: Some(Payload::SetPaneWidthPayload(SetPaneWidthPayload {
+                        pane_id: Some(pane_id.try_into()?),
+                        columns,
+                    })),
                 })
             },
             PluginCommand::SetSelfCollapsed(collapsed) => Ok(ProtobufPluginCommand {
@@ -7471,4 +7498,32 @@ fn contextual_client_timer_command_uses_an_additive_payload_without_changing_leg
         legacy.payload,
         Some(Payload::SetTimeoutPayload(_))
     ));
+}
+
+#[test]
+fn set_pane_width_command_roundtrips_and_rejects_invalid_widths() {
+    use prost::Message;
+    for pane in [PaneId::Plugin(42), PaneId::Terminal(7)] {
+        for columns in [3, 22] {
+            let encoded: ProtobufPluginCommand = PluginCommand::SetPaneWidth(pane, columns)
+                .try_into()
+                .unwrap();
+            let decoded =
+                ProtobufPluginCommand::decode(encoded.encode_to_vec().as_slice()).unwrap();
+            assert!(
+                matches!(PluginCommand::try_from(decoded).unwrap(), PluginCommand::SetPaneWidth(id, width) if id == pane && width == columns)
+            );
+        }
+    }
+    assert!(
+        ProtobufPluginCommand::try_from(PluginCommand::SetPaneWidth(PaneId::Plugin(1), 0)).is_err()
+    );
+    let invalid = ProtobufPluginCommand {
+        name: CommandName::SetPaneWidth as i32,
+        payload: Some(Payload::SetPaneWidthPayload(SetPaneWidthPayload {
+            pane_id: None,
+            columns: 3,
+        })),
+    };
+    assert!(PluginCommand::try_from(invalid).is_err());
 }

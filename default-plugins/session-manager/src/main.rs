@@ -57,6 +57,8 @@ impl Default for ActiveScreen {
 pub(crate) struct State {
     app_quit: bool,
     app_panel_initial_view: Option<String>,
+    // An explicit sidebar Inbox request remains available even with attention disabled.
+    explicit_inbox: bool,
     app_panel_auto_pending: bool,
     app_panel_view_shown: bool,
     app_panel_cols: usize,
@@ -226,13 +228,7 @@ impl ZellijPlugin for State {
                         .and_then(|v| v.parse::<u64>().ok());
                 },
                 Some("manager_focused") => {
-                    self.panel.popup_focused = true;
-                    self.panel.is_popup = false;
-                    self.panel.size = Some(PanelSize::Manager);
-                    self.panel.needs_initial_layout = false;
-                    self.inbox.tab = BrowserTab::Sessions;
-                    self.inbox.tab_chosen = true;
-                    self.inbox.select_newest_on_arrival = true;
+                    self.initialize_focused_manager(&configuration);
                 },
                 _ => {
                     self.panel.size = Some(PanelSize::Manager);
@@ -505,7 +501,7 @@ impl State {
                         close_self();
                         return false;
                     }
-                    if self.inbox.tab == BrowserTab::Inbox {
+                    if self.inbox.tab == BrowserTab::Inbox && !self.explicit_inbox {
                         self.switch_browser_tab(BrowserTab::Sessions);
                         should_render = true;
                     }
@@ -636,6 +632,22 @@ impl State {
             _ => (),
         };
         should_render
+    }
+
+    fn initialize_focused_manager(&mut self, configuration: &BTreeMap<String, String>) {
+        self.panel.popup_focused = true;
+        self.panel.is_popup = false;
+        self.panel.size = Some(PanelSize::Manager);
+        self.panel.needs_initial_layout = false;
+        self.explicit_inbox =
+            configuration.get("initial_view").map(String::as_str) == Some("inbox");
+        self.inbox.tab = if self.explicit_inbox {
+            BrowserTab::Inbox
+        } else {
+            BrowserTab::Sessions
+        };
+        self.inbox.tab_chosen = true;
+        self.inbox.select_newest_on_arrival = true;
     }
 
     fn render_plugin(&mut self, rows: usize, cols: usize) {
@@ -3926,7 +3938,7 @@ impl State {
         }
     }
     fn shows_browser_tabs(&self) -> bool {
-        !self.is_welcome_screen && !self.attention_disabled()
+        !self.is_welcome_screen && (self.explicit_inbox || !self.attention_disabled())
     }
     fn attention_disabled(&self) -> bool {
         self.inbox
@@ -4555,6 +4567,59 @@ mod live_view_state_tests {
             "the inbox shows the live view"
         );
         state
+    }
+
+    fn explicit_manager() -> State {
+        let mut state = State::default();
+        state.is_visible = true;
+        state.initialize_focused_manager(&[("initial_view".into(), "inbox".into())].into());
+        state
+    }
+
+    #[test]
+    fn sidebar_inbox_opens_empty_before_and_after_attention_arrives() {
+        let mut state = explicit_manager();
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.update(Event::GlobalAttentionUpdate(nothing_is_left()));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.render_plugin(16, 88);
+    }
+
+    #[test]
+    fn sidebar_inbox_remains_visible_when_attention_is_disabled() {
+        let mut state = explicit_manager();
+        state.update(Event::GlobalAttentionUpdate(with_attention_off(
+            nothing_is_left(),
+        )));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.render_plugin(16, 88);
+    }
+
+    #[test]
+    fn sidebar_inbox_selects_items_but_does_not_override_later_user_choice() {
+        let mut state = explicit_manager();
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        state.update(Event::GlobalAttentionUpdate(only_web_is_left()));
+        assert!(state.inbox.is_selected(&key_of("web", 2)));
+        state.switch_browser_tab(BrowserTab::Sessions);
+        state.update(Event::GlobalAttentionUpdate(nothing_is_left()));
+        state.update(Event::GlobalAttentionUpdate(only_web_is_left()));
+        assert_eq!(state.inbox.tab, BrowserTab::Sessions);
+    }
+
+    #[test]
+    fn ordinary_focused_manager_still_starts_on_sessions() {
+        let mut state = State::default();
+        state.initialize_focused_manager(&BTreeMap::new());
+        assert_eq!(state.inbox.tab, BrowserTab::Sessions);
+        assert!(state.inbox.select_newest_on_arrival);
+        state.update(Event::GlobalAttentionUpdate(with_attention_off(
+            nothing_is_left(),
+        )));
+        assert!(!state.shows_browser_tabs());
     }
 
     #[test]

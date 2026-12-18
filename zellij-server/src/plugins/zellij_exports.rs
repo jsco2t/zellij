@@ -1579,6 +1579,9 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     PluginCommand::SetSelfMouseSelectionSupport(selection_support) => {
                         set_self_mouse_selection_support(env, selection_support);
                     },
+                    PluginCommand::SetPaneWidth(pane_id, columns) => {
+                        env.senders.send_to_screen(ScreenInstruction::SetPaneWidth(pane_id.into(), columns)).non_fatal();
+                    },
                     PluginCommand::SetSelfCollapsed(collapsed) => {
                         set_self_collapsed(env, collapsed);
                     },
@@ -7227,6 +7230,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::ShowPaneWithId(..)
         | PluginCommand::HidePaneWithId(..)
         | PluginCommand::RerunCommandPane(..)
+        | PluginCommand::SetPaneWidth(..)
         | PluginCommand::ResizePaneIdWithDirection(..)
         | PluginCommand::CloseTabWithIndex(..)
         | PluginCommand::BreakPanesToNewTab(..)

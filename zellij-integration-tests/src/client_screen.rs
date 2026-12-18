@@ -533,7 +533,8 @@ pub fn render_bytes(bytes: &[u8], win_size: Size) -> GridSnapshot {
     }
 }
 
-fn build_terminal_pane(win_size: Size) -> TerminalPane {
+/// An incremental terminal for tests that measure incoming frames without replaying output history.
+pub fn build_terminal_pane(win_size: Size) -> TerminalPane {
     let mut rows = Dimension::fixed(win_size.rows);
     let mut cols = Dimension::fixed(win_size.cols);
     rows.set_inner(win_size.rows);

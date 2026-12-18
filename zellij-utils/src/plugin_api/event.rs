@@ -2705,6 +2705,10 @@ impl TryFrom<ProtobufTabInfo> for TabInfo {
     type Error = &'static str;
     fn try_from(protobuf_tab_info: ProtobufTabInfo) -> Result<Self, &'static str> {
         Ok(TabInfo {
+            focused_pane: protobuf_tab_info
+                .focused_pane
+                .map(TryInto::try_into)
+                .transpose()?,
             position: protobuf_tab_info.position as usize,
             name: protobuf_tab_info.name,
             active: protobuf_tab_info.active,
@@ -2746,6 +2750,7 @@ impl TryFrom<TabInfo> for ProtobufTabInfo {
     type Error = &'static str;
     fn try_from(tab_info: TabInfo) -> Result<Self, &'static str> {
         Ok(ProtobufTabInfo {
+            focused_pane: tab_info.focused_pane.map(TryInto::try_into).transpose()?,
             position: tab_info.position as u32,
             name: tab_info.name,
             active: tab_info.active,
@@ -3400,6 +3405,7 @@ fn serialize_tab_update_event_with_non_default_values() {
     use prost::Message;
     let tab_update_event = Event::TabUpdate(vec![
         TabInfo {
+            focused_pane: None,
             position: 0,
             name: "First tab".to_owned(),
             active: true,
@@ -3423,6 +3429,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             attention: Default::default(),
         },
         TabInfo {
+            focused_pane: None,
             position: 1,
             name: "Secondtab".to_owned(),
             active: false,
@@ -3750,6 +3757,7 @@ fn serialize_session_update_event_with_non_default_values() {
     use prost::Message;
     let tab_infos = vec![
         TabInfo {
+            focused_pane: None,
             position: 0,
             name: "First tab".to_owned(),
             active: true,
@@ -3773,6 +3781,7 @@ fn serialize_session_update_event_with_non_default_values() {
             attention: Default::default(),
         },
         TabInfo {
+            focused_pane: None,
             position: 1,
             name: "Secondtab".to_owned(),
             active: false,
@@ -5947,4 +5956,22 @@ fn contextual_client_timer_wire_preserves_precision_and_is_distinct_from_legacy_
         legacy.payload,
         Some(event::Payload::TimerPayload(_))
     ));
+}
+
+#[cfg(test)]
+mod focused_tab_tests {
+    use super::*;
+    #[test]
+    fn tab_focus_metadata_round_trips() {
+        let tab = TabInfo {
+            focused_pane: Some(crate::data::PaneId::Plugin(71)),
+            active: true,
+            ..Default::default()
+        };
+        let wire: ProtobufTabInfo = tab.clone().try_into().unwrap();
+        let decoded: TabInfo = wire.try_into().unwrap();
+        assert_eq!(decoded, tab);
+        let old: TabInfo = ProtobufTabInfo::default().try_into().unwrap();
+        assert_eq!(old.focused_pane, None);
+    }
 }

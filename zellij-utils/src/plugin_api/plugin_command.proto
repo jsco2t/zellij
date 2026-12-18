@@ -276,6 +276,7 @@ enum CommandName {
   UnregisterSettingsEntry = 285;
   RemoteConnections = 286;
   RequestDiagnostics = 287;
+  SetPaneWidth = 288;
 }
 
 message PluginCommand {
@@ -490,6 +491,7 @@ message PluginCommand {
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
     double set_client_timeout_payload = 229;
+    SetPaneWidthPayload set_pane_width_payload = 230;
   }
 }
 
@@ -1823,4 +1825,9 @@ message SetLiveViewInputPayload {
 
 message BarNamesPayload {
   repeated string bar_names = 1;
+}
+
+message SetPaneWidthPayload {
+  PaneId pane_id = 1;
+  uint32 columns = 2;
 }

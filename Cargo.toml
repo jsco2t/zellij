@@ -155,6 +155,10 @@ opt-level = 3
 [profile.dev.package.vte]
 opt-level = 3
 
+# Configuration and bundled theme parsing are on the startup path.
+[profile.dev.package.kdl]
+opt-level = 3
+
 [profile.dev-opt]
 inherits = "dev"
 

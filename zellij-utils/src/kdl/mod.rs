@@ -8636,6 +8636,7 @@ impl TabInfo {
             optional_int_node!("selectable_floating_panes_count", usize).unwrap_or(0);
         let tab_id = optional_int_node!("tab_id", usize).unwrap_or(0);
         Ok(TabInfo {
+            focused_pane: None,
             position,
             name,
             active,
@@ -9092,6 +9093,7 @@ fn serialize_and_deserialize_session_info_with_data() {
         name: "my session name".to_owned(),
         tabs: vec![
             TabInfo {
+                focused_pane: None,
                 position: 0,
                 name: "tab 1".to_owned(),
                 active: true,
@@ -9115,6 +9117,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 attention: Default::default(),
             },
             TabInfo {
+                focused_pane: None,
                 position: 1,
                 name: "tab 2".to_owned(),
                 active: true,

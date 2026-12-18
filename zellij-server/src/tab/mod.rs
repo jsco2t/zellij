@@ -6374,13 +6374,25 @@ impl Tab {
         self.get_floating_panes().filter(|(_, p)| p.selectable())
     }
     pub fn preview_panes(&self) -> Vec<(PaneId, String)> {
+        // A selectable navigation surface is still UI chrome. Live previews do
+        // not carry plugin role metadata, so filter it before exporting panes.
+        fn is_content(pane: &dyn Pane) -> bool {
+            !pane.invoked_with().as_ref().is_some_and(|run| {
+                run.bar_names().iter().any(|name| {
+                    bar_role_label(name).is_some()
+                        || matches!(name.as_str(), "mode-hints" | "contextual-help" | "link")
+                })
+            })
+        }
         let mut tiled: Vec<(PaneId, String, usize, usize)> = self
             .get_selectable_tiled_panes()
+            .filter(|(_, pane)| is_content(pane.as_ref()))
             .map(|(id, pane)| (*id, pane.current_title(), pane.y(), pane.x()))
             .collect();
         tiled.sort_by_key(|(_, _, y, x)| (*y, *x));
         let mut floating: Vec<(PaneId, String, usize, usize)> = self
             .get_selectable_floating_panes()
+            .filter(|(_, pane)| is_content(pane.as_ref()))
             .map(|(id, pane)| (*id, pane.current_title(), pane.y(), pane.x()))
             .collect();
         floating.sort_by_key(|(_, _, y, x)| (*y, *x));
@@ -6668,6 +6680,9 @@ impl Tab {
         }
     }
     pub fn move_focus_down(&mut self, client_id: ClientId) -> Result<bool> {
+        if self.forward_sidebar_key(client_id, BareKey::Down)? {
+            return Ok(true);
+        }
         let err_context = || format!("failed to move focus down for client {}", client_id);
 
         if self.floating_panes.panes_are_visible() {
@@ -6698,6 +6713,9 @@ impl Tab {
         }
     }
     pub fn move_focus_up(&mut self, client_id: ClientId) -> Result<bool> {
+        if self.forward_sidebar_key(client_id, BareKey::Up)? {
+            return Ok(true);
+        }
         let err_context = || format!("failed to move focus up for client {}", client_id);
 
         if self.floating_panes.panes_are_visible() {
@@ -7099,7 +7117,15 @@ impl Tab {
                 let is_at_top = geom.y == 0;
                 let is_at_bottom = geom.y + geom.rows.as_usize() == display_area.rows;
                 let is_strip = geom.rows.as_usize() < display_area.rows;
-                spans_full_width && is_strip && (is_at_top || is_at_bottom)
+                let viewport = *self.viewport.borrow();
+                let spans_full_height = (geom.y == 0 && geom.rows.as_usize() == display_area.rows)
+                    || (geom.y == viewport.y && geom.rows.as_usize() == viewport.rows);
+                let vertical_edge =
+                    geom.x == 0 || geom.x + geom.cols.as_usize() == display_area.cols;
+                (spans_full_width && is_strip && (is_at_top || is_at_bottom))
+                    || (spans_full_height
+                        && geom.cols.as_usize() < display_area.cols
+                        && vertical_edge)
             })
             .map(|(pane_id, _)| *pane_id)
             .collect()
@@ -7177,6 +7203,46 @@ impl Tab {
                     .unwrap_or(false)
         })
     }
+    pub fn set_pane_width(&mut self, pane_id: PaneId, columns: usize) {
+        if !self.tiled_panes.set_pane_width(pane_id, columns) {
+            return;
+        }
+        LayoutApplier::offset_viewport(
+            self.viewport.clone(),
+            self.display_area.clone(),
+            &mut self.tiled_panes,
+            self.pane_frame_style,
+        );
+        self.tiled_panes.resize_pty_all_panes().non_fatal();
+        self.set_force_render();
+        self.set_should_clear_display_before_rendering();
+    }
+
+    pub fn forward_sidebar_key(&self, client_id: ClientId, key: BareKey) -> Result<bool> {
+        let Some(PaneId::Plugin(id)) = self.get_active_pane_id(client_id) else {
+            return Ok(false);
+        };
+        let is_sidebar = self
+            .get_pane_with_id(PaneId::Plugin(id))
+            .and_then(|pane| pane.invoked_with().as_ref())
+            .map(|run| {
+                run.bar_names()
+                    .iter()
+                    .any(|name| name == zellij_utils::data::SIDEBAR)
+            })
+            .unwrap_or(false);
+        if !is_sidebar {
+            return Ok(false);
+        }
+        self.senders
+            .send_to_plugin(PluginInstruction::Update(vec![(
+                Some(id),
+                Some(client_id),
+                Event::Key(KeyWithModifier::new(key)),
+            )]))?;
+        Ok(true)
+    }
+
     pub fn set_pane_collapsed(&mut self, pane_id: PaneId, collapsed: bool) {
         if !self.tiled_panes.panes_contain(&pane_id) {
             return;

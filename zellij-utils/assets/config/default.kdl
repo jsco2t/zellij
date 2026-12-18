@@ -30,6 +30,9 @@ plugins {
     compact-bar location="zellij:bars" {
         role "compact-bar"
     }
+    sidebar location="zellij:bars" {
+        role "sidebar"
+    }
     session-manager location="zellij:session-manager"
     welcome-screen location="zellij:session-manager" {
         welcome_screen true

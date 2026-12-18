@@ -10,6 +10,26 @@ fn defaults() -> Config {
     Config::from_default_assets().unwrap()
 }
 
+#[test]
+fn the_sidebar_alias_uses_the_bundled_bars_role() {
+    let config = defaults();
+    let sidebar = config.plugins.aliases.get("sidebar");
+    assert!(
+        sidebar.is_some(),
+        "the sidebar must be addressable by its alias"
+    );
+    let sidebar = sidebar.unwrap();
+    assert_eq!(sidebar.location.to_string(), "bars");
+    assert_eq!(
+        sidebar
+            .configuration
+            .inner()
+            .get("role")
+            .map(String::as_str),
+        Some("sidebar")
+    );
+}
+
 fn load(text: &str) -> Config {
     Config::from_kdl(text, Some(defaults())).unwrap()
 }

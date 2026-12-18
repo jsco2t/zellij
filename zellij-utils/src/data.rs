@@ -2901,18 +2901,20 @@ pub const ALL_BARS: &str = "all";
 pub const TAB_BAR: &str = "tab-bar";
 pub const STATUS_BAR: &str = "status-bar";
 pub const COMPACT_BAR: &str = "compact-bar";
+pub const SIDEBAR: &str = "sidebar";
 
 pub fn bar_role_label(bar_name: &str) -> Option<&'static str> {
     match bar_name {
         TAB_BAR => Some("tab bar"),
         STATUS_BAR => Some("status bar"),
         COMPACT_BAR => Some("compact bar"),
+        SIDEBAR => Some("sidebar"),
         _ => None,
     }
 }
 
 pub fn bar_shows_mode(bar_name: &str) -> bool {
-    matches!(bar_name, STATUS_BAR | COMPACT_BAR)
+    matches!(bar_name, STATUS_BAR | COMPACT_BAR | SIDEBAR)
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3549,6 +3551,10 @@ impl SessionInfo {
 /// Contains all the information for a currently opened tab.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct TabInfo {
+    /// Exact focused pane for the viewing client in an active tab. Absent in
+    /// unscoped session metadata or when supplied by an older host.
+    #[serde(default)]
+    pub focused_pane: Option<PaneId>,
     /// The Tab's 0 indexed position
     pub position: usize,
     /// The name of the tab as it appears in the UI (if there's enough room for it)
@@ -5368,6 +5374,8 @@ pub enum PluginCommand {
     /// nothing to draw, and take it again when it does. The pane keeps its place in the layout
     /// the whole time, so expanding restores exactly the size the layout asked for.
     SetSelfCollapsed(bool),
+    /// Set the fixed width of a tiled pane, preserving its layout position.
+    SetPaneWidth(PaneId, usize),
     GenerateWebLoginToken(Option<String>, bool), // (token_label, read_only)
     RevokeWebLoginToken(String), // String -> token id (provided name or generated id)
     ListWebLoginTokens,

@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10792
 expression: fake_config_stringified
 ---
 
@@ -20,6 +19,9 @@ plugins {
     plugin-manager location="zellij:plugin-manager"
     prompt location="zellij:prompt"
     session-manager location="zellij:session-manager"
+    sidebar location="zellij:bars" {
+        role "sidebar"
+    }
     status-bar location="zellij:bars" {
         role "status-bar"
     }

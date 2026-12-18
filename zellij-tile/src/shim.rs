@@ -3248,6 +3248,17 @@ pub fn set_self_mouse_selection_support(selection_support: bool) {
     unsafe { host_run_plugin_command() };
 }
 
+/// Request an exact fixed width for a tiled pane. Infeasible widths leave the layout unchanged.
+/// Floating panes are unaffected. Requires ChangeApplicationState.
+pub fn set_pane_width(pane_id: PaneId, columns: usize) {
+    let plugin_command = PluginCommand::SetPaneWidth(pane_id, columns);
+    let Ok(protobuf_plugin_command) = ProtobufPluginCommand::try_from(plugin_command) else {
+        return;
+    };
+    object_to_stdout(&protobuf_plugin_command.encode_to_vec());
+    unsafe { host_run_plugin_command() };
+}
+
 /// Give this plugin's pane back to its neighbors while it has nothing to draw, or take it
 /// again when it does.
 ///

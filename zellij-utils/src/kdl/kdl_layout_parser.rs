@@ -1899,12 +1899,9 @@ impl<'a> KdlLayoutParser<'a> {
         match &self.default_tab_template {
             Some((template, _template_floating_panes, _kdl_node)) => {
                 let mut template = template.clone();
-                if let Some(children_index) = template.external_children_index {
-                    template
-                        .children
-                        .insert(children_index, TiledPaneLayout::default())
-                }
-                template.external_children_index = None;
+                // A content placeholder may sit inside a split (for example, beside a
+                // sidebar), so fill it using the same recursive insertion as named tabs.
+                template.insert_children_nodes(&mut vec![TiledPaneLayout::default()])?;
                 Ok(Some(template))
             },
             None => Ok(None),

@@ -2762,3 +2762,22 @@ fn plugin_aliases_with_different_names_are_not_equivalent() {
     );
     assert!(!requested.is_equivalent_to_run(&running));
 }
+#[test]
+fn sidebar_layouts_are_builtin_and_keep_the_sidebar_in_new_tabs() {
+    for name in ["sidebar", "sidebar-with-bars"] {
+        let resolved = Layout::stringified_from_default_assets(&std::path::PathBuf::from(name));
+        assert!(
+            resolved.is_ok(),
+            "{name} must be a bundled layout: {resolved:?}"
+        );
+        let (_, text, _) = resolved.unwrap();
+        let layout = Layout::from_kdl(&text, Some(name.into()), None, None).unwrap();
+        let (new_tab, _) = layout.new_tab();
+        assert!(
+            new_tab.pane_count() >= 2,
+            "new tabs must contain sidebar and content"
+        );
+        assert!(text.contains("default_tab_template"));
+        assert!(text.contains("size=22"));
+    }
+}

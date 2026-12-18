@@ -3223,6 +3223,12 @@ pub(crate) fn route_thread_main(
                                             continue;
                                         },
                                     };
+                                    // Pane-mode Enter normally only returns to Normal. A focused
+                                    // sidebar also activates its selected destination on that press.
+                                    if key.bare_key == BareKey::Enter && matches!(action,
+                                        Action::SwitchToMode { input_mode: InputMode::Normal }) {
+                                        let _ = senders.send_to_screen(ScreenInstruction::SidebarInput(client_id, BareKey::Enter));
+                                    }
                                     let _ = senders.send_to_plugin(PluginInstruction::UserInput {
                                         client_id,
                                         action: action.clone(),

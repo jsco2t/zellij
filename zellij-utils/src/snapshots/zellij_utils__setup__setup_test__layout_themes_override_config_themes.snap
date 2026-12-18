@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 993
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -9122,6 +9121,20 @@ Config {
                 ),
                 configuration: PluginUserConfiguration(
                     {},
+                ),
+                initial_cwd: None,
+            },
+            "sidebar": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "bars",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {
+                        "role": "sidebar",
+                    },
                 ),
                 initial_cwd: None,
             },

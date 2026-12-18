@@ -1404,6 +1404,8 @@ impl Layout {
         available_layouts.push(LayoutInfo::BuiltIn("disable-status-bar".to_owned()));
         available_layouts.push(LayoutInfo::BuiltIn("compact".to_owned()));
         available_layouts.push(LayoutInfo::BuiltIn("classic".to_owned()));
+        available_layouts.push(LayoutInfo::BuiltIn("sidebar".to_owned()));
+        available_layouts.push(LayoutInfo::BuiltIn("sidebar-with-bars".to_owned()));
         available_layouts.sort_by(|a, b| {
             let a_name = a.name();
             let b_name = b.name();
@@ -1716,6 +1718,16 @@ impl Layout {
             ));
         }
         match path.to_str() {
+            Some("sidebar") => Ok((
+                "Sidebar layout".into(),
+                String::from_utf8(setup::SIDEBAR_LAYOUT.to_vec())?,
+                None,
+            )),
+            Some("sidebar-with-bars") => Ok((
+                "Sidebar with bars layout".into(),
+                String::from_utf8(setup::SIDEBAR_WITH_BARS_LAYOUT.to_vec())?,
+                None,
+            )),
             Some("default") => Ok((
                 "Default layout".into(),
                 Self::stringified_default_from_assets()?,

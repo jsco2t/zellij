@@ -51,14 +51,14 @@ mod popups;
 
 use log::{debug, warn};
 use zellij_utils::data::{
-    BorderStyle, BorderStyleOverride, CommandOrPlugin, ContextMenuContext, ContextMenuEntry,
-    ContextMenuTarget, Direction, EventType, FloatingPaneCoordinates, GetFocusedPaneInfoResponse,
-    HiddenBars, HostTerminalThemeMode, KeyWithModifier, KeybindsVec, LayoutInfo, LayoutWithError,
-    ListPanesResponse, ListTabsResponse, NestedSessionEndReason, NestedSessionKeybinds,
-    NestedSessionKeybindsError, NestedSessionKeybindsResponse, NewPanePlacement, PaneContents,
-    PaneInfo, PaneListEntry, PaneManifest, PaneRenderReport, PaneScrollbackResponse,
-    PluginPermission, RegexHighlight, Resize, ResizeStrategy, SessionInfo, Styling, TabInfo,
-    ThemeHue, WebSharing,
+    BareKey, BorderStyle, BorderStyleOverride, CommandOrPlugin, ContextMenuContext,
+    ContextMenuEntry, ContextMenuTarget, Direction, EventType, FloatingPaneCoordinates,
+    GetFocusedPaneInfoResponse, HiddenBars, HostTerminalThemeMode, KeyWithModifier, KeybindsVec,
+    LayoutInfo, LayoutWithError, ListPanesResponse, ListTabsResponse, NestedSessionEndReason,
+    NestedSessionKeybinds, NestedSessionKeybindsError, NestedSessionKeybindsResponse,
+    NewPanePlacement, PaneContents, PaneInfo, PaneListEntry, PaneManifest, PaneRenderReport,
+    PaneScrollbackResponse, PluginPermission, RegexHighlight, Resize, ResizeStrategy, SessionInfo,
+    Styling, TabInfo, ThemeHue, WebSharing,
 };
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::actions::Action;
@@ -980,6 +980,8 @@ pub enum ScreenInstruction {
     SessionSharingStatusChange(bool),
     SetMouseSelectionSupport(PaneId, bool),
     SetPaneCollapsed(PaneId, bool),
+    SetPaneWidth(PaneId, usize),
+    SidebarInput(ClientId, BareKey),
     InterceptKeyPresses(PluginId, ClientId),
     ClearKeyPressesIntercepts(ClientId),
     TogglePaneIdInGroup(PaneId, ClientId, Option<NotificationEnd>),
@@ -1616,6 +1618,8 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::SetMouseSelectionSupport
             },
             ScreenInstruction::SetPaneCollapsed(..) => ScreenContext::SetPaneCollapsed,
+            ScreenInstruction::SetPaneWidth(..) => ScreenContext::SetPaneWidth,
+            ScreenInstruction::SidebarInput(..) => ScreenContext::SidebarInput,
             ScreenInstruction::InterceptKeyPresses(..) => ScreenContext::InterceptKeyPresses,
             ScreenInstruction::ClearKeyPressesIntercepts(..) => {
                 ScreenContext::ClearKeyPressesIntercepts
@@ -7275,6 +7279,7 @@ impl Screen {
             let selectable_tiled_panes_count = tab.get_selectable_tiled_panes_count();
             let selectable_floating_panes_count = tab.get_selectable_floating_panes_count();
             let tab_info_for_screen = TabInfo {
+                focused_pane: None,
                 position: tab.position,
                 name: tab.name.clone(),
                 active: self.active_tab_ids.values().any(|i| i == &tab.id),
@@ -7322,6 +7327,11 @@ impl Screen {
                 let selectable_tiled_panes_count = tab.get_selectable_tiled_panes_count();
                 let selectable_floating_panes_count = tab.get_selectable_floating_panes_count();
                 let tab_info_for_plugins = TabInfo {
+                    focused_pane: if *active_tab_index == tab.id {
+                        self.get_active_pane_id(client_id).map(Into::into)
+                    } else {
+                        None
+                    },
                     position: tab.position,
                     name: tab
                         .single_pane_tab_name()
@@ -10562,6 +10572,7 @@ impl Screen {
             let selectable_floating_panes_count = tab.get_selectable_floating_panes_count();
 
             TabInfo {
+                focused_pane: None,
                 position: tab.position,
                 name: tab.name.clone(),
                 active: self.active_tab_ids.values().any(|i| i == &tab.id),
@@ -12748,6 +12759,21 @@ pub(crate) fn screen_thread_main(
                     pending_events_waiting_for_tab.push(
                         ScreenInstruction::SetMouseSelectionSupport(pid, selection_support),
                     );
+                }
+                screen.render(None)?;
+                screen.log_and_report_session_state()?;
+            },
+            ScreenInstruction::SidebarInput(client_id, key) => {
+                if let Ok(tab) = screen.get_active_tab_mut(client_id) {
+                    tab.forward_sidebar_key(client_id, key)?;
+                }
+            },
+            ScreenInstruction::SetPaneWidth(pid, columns) => {
+                for tab in screen.get_tabs_mut().values_mut() {
+                    if tab.has_pane_with_pid(&pid) {
+                        tab.set_pane_width(pid, columns);
+                        break;
+                    }
                 }
                 screen.render(None)?;
                 screen.log_and_report_session_state()?;

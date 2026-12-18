@@ -9,6 +9,7 @@ mod mode_hints;
 mod output;
 mod painting;
 mod session_indicator;
+mod sidebar;
 mod status_bar;
 mod tab_bar;
 mod tab_drag;
@@ -34,6 +35,7 @@ use timers::{TimerOwner, Timers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     TabBar,
+    Sidebar,
     StatusBar,
     CompactBar,
     Link,
@@ -44,6 +46,7 @@ enum Role {
 impl Role {
     fn from_configuration(configuration: &BTreeMap<String, String>) -> Role {
         match configuration.get("role").map(|r| r.as_str()) {
+            Some("sidebar") => Role::Sidebar,
             Some("status-bar") => Role::StatusBar,
             Some("compact-bar") => Role::CompactBar,
             Some("link") => Role::Link,
@@ -95,6 +98,7 @@ struct State {
     slots: BTreeMap<SlotId, Role>,
     pending: BTreeMap<ClientId, ClientSeed>,
     tab_bar: TabBar,
+    sidebar: sidebar::Sidebar,
     status_bar: StatusBar,
     compact_bar: CompactBar,
     link: Link,
@@ -107,8 +111,17 @@ struct State {
 register_shared_plugin!(State);
 
 impl State {
+    fn refresh_sidebar_focus(&mut self, client: ClientId) {
+        if let Some(focused) = self.sidebar.focused_for_client(client) {
+            self.compact_bar
+                .set_sidebar_focused(client, focused, &mut self.keybinds);
+            self.contextual_help
+                .set_sidebar_focused(client, focused, timers::now_ms());
+        }
+    }
     fn role_has_slots(&self, role: Role) -> bool {
         match role {
+            Role::Sidebar => self.sidebar.has_slots(),
             Role::TabBar => self.tab_bar.has_slots(),
             Role::StatusBar => self.status_bar.has_slots(),
             Role::CompactBar => self.compact_bar.has_slots(),
@@ -119,7 +132,10 @@ impl State {
     }
 
     fn any_bar_has_slots(&self) -> bool {
-        self.tab_bar.has_slots() || self.status_bar.has_slots() || self.compact_bar.has_slots()
+        self.tab_bar.has_slots()
+            || self.status_bar.has_slots()
+            || self.compact_bar.has_slots()
+            || self.sidebar.has_slots()
     }
 
     fn snapshot_for(&self, role: Role) -> BTreeMap<ClientId, ClientSeed> {
@@ -129,6 +145,8 @@ impl State {
             self.status_bar.snapshot()
         } else if role != Role::CompactBar && self.compact_bar.has_slots() {
             self.compact_bar.snapshot()
+        } else if role != Role::Sidebar && self.sidebar.has_slots() {
+            self.sidebar.snapshot()
         } else {
             self.pending.clone()
         }
@@ -144,6 +162,7 @@ impl State {
                 let mut client_ids: Vec<ClientId> = self.keybinds.client_ids().collect();
                 client_ids.extend(self.pending.keys().copied());
                 client_ids.extend(self.tab_bar.client_ids());
+                client_ids.extend(self.sidebar.client_ids());
                 client_ids.extend(self.status_bar.client_ids());
                 client_ids.extend(self.compact_bar.client_ids());
                 client_ids.sort_unstable();
@@ -156,6 +175,12 @@ impl State {
     }
 
     fn start_requested_timers(&mut self) {
+        for seconds in self.sidebar.take_frame_timer_requests() {
+            self.timers.start(TimerOwner::SidebarFrame, seconds);
+        }
+        for seconds in self.sidebar.take_timer_requests() {
+            self.timers.start(TimerOwner::Sidebar, seconds);
+        }
         for seconds in self.tab_bar.take_timer_requests() {
             self.timers.start(TimerOwner::TabBar, seconds);
         }
@@ -169,6 +194,8 @@ impl State {
 
     fn dispatch_timer(&mut self, event: &Event, context: EventContext) -> RenderResponse {
         match self.timers.fired() {
+            Some(TimerOwner::Sidebar) => self.sidebar.update(event, context),
+            Some(TimerOwner::SidebarFrame) => self.sidebar.flush_pending_frame(),
             Some(TimerOwner::TabBar) => {
                 let render = self.tab_bar.update(event, context);
                 if self.tab_bar.has_slots() {
@@ -192,6 +219,7 @@ impl State {
                     .slot_id
                     .and_then(|slot_id| self.slots.get(&slot_id).copied());
                 match role {
+                    Some(Role::Sidebar) => self.sidebar.update(event, context),
                     Some(Role::TabBar) => self.tab_bar.update(event, context),
                     Some(Role::StatusBar) => self.status_bar.update(event, context),
                     Some(Role::CompactBar) => {
@@ -211,6 +239,9 @@ impl State {
                             self.pending.entry(client_id).or_default().apply(event);
                         }
                     }
+                }
+                if self.sidebar.has_slots() {
+                    render = render.merge(self.sidebar.update(event, context));
                 }
                 if self.tab_bar.has_slots() {
                     render = render.merge(self.tab_bar.update(event, context));
@@ -233,6 +264,7 @@ impl State {
 
     fn snapshot_of(&self, role: Role) -> BTreeMap<ClientId, ClientSeed> {
         match role {
+            Role::Sidebar => self.sidebar.snapshot(),
             Role::TabBar => self.tab_bar.snapshot(),
             Role::StatusBar => self.status_bar.snapshot(),
             Role::CompactBar => self.compact_bar.snapshot(),
@@ -244,7 +276,9 @@ impl State {
 impl ZellijSharedPlugin for State {
     fn slot_added(&mut self, slot: Slot) {
         let role = Role::from_configuration(&slot.configuration);
-        if slot.kind == SlotKind::Pane && !matches!(role, Role::ModeHints | Role::ContextualHelp) {
+        if slot.kind == SlotKind::Pane
+            && !matches!(role, Role::Sidebar | Role::ModeHints | Role::ContextualHelp)
+        {
             set_selectable(false);
         }
         if !matches!(role, Role::Link | Role::ModeHints | Role::ContextualHelp)
@@ -252,6 +286,7 @@ impl ZellijSharedPlugin for State {
         {
             let seeds = self.snapshot_for(role);
             match role {
+                Role::Sidebar => self.sidebar.seed(&seeds),
                 Role::TabBar => self.tab_bar.seed(&seeds),
                 Role::StatusBar => self.status_bar.seed(&seeds),
                 Role::CompactBar => self.compact_bar.seed(&seeds),
@@ -283,6 +318,7 @@ impl ZellijSharedPlugin for State {
             ]);
         }
         match role {
+            Role::Sidebar => self.sidebar.slot_added(&slot),
             Role::TabBar => self.tab_bar.slot_added(&slot),
             Role::StatusBar => self.status_bar.slot_added(&slot),
             Role::CompactBar => self.compact_bar.slot_added(&slot),
@@ -302,6 +338,7 @@ impl ZellijSharedPlugin for State {
         };
         self.contextual_help.slot_removed(slot_id);
         match role {
+            Role::Sidebar => self.sidebar.slot_removed(slot_id),
             Role::TabBar => self.tab_bar.slot_removed(slot_id),
             Role::StatusBar => self.status_bar.slot_removed(slot_id),
             Role::CompactBar => self.compact_bar.slot_removed(slot_id),
@@ -316,6 +353,7 @@ impl ZellijSharedPlugin for State {
                 self.pending = self.snapshot_of(role);
             }
             match role {
+                Role::Sidebar => self.sidebar.reset(),
                 Role::TabBar => self.tab_bar.reset(),
                 Role::StatusBar => self.status_bar.reset(),
                 Role::CompactBar => self.compact_bar.reset(),
@@ -326,6 +364,9 @@ impl ZellijSharedPlugin for State {
     }
 
     fn client_connected(&mut self, client_id: ClientId) {
+        if self.sidebar.has_slots() {
+            self.sidebar.client_connected(client_id);
+        }
         if self.tab_bar.has_slots() {
             self.tab_bar.client_connected(client_id);
         }
@@ -340,6 +381,7 @@ impl ZellijSharedPlugin for State {
     fn client_disconnected(&mut self, client_id: ClientId) {
         self.pending.remove(&client_id);
         self.keybinds.remove(client_id);
+        self.sidebar.client_disconnected(client_id);
         self.tab_bar.client_disconnected(client_id);
         self.status_bar.client_disconnected(client_id);
         self.compact_bar.client_disconnected(client_id);
@@ -349,6 +391,10 @@ impl ZellijSharedPlugin for State {
     }
 
     fn update(&mut self, mut event: Event, context: EventContext) -> RenderResponse {
+        self.sidebar.invalidate_focus(&event);
+        if let (Event::TabUpdate(tabs), Some(client)) = (&event, context.client_id) {
+            self.sidebar.prime_tab_focus(client, tabs);
+        }
         if let Event::PluginConfigurationChanged(config) = &event {
             if let Some(slot) = context.slot_id {
                 let enabled = config.get("contextual_help").map(String::as_str) == Some("true");
@@ -356,6 +402,14 @@ impl ZellijSharedPlugin for State {
                 if enabled {
                     subscribe(&[EventType::ResolvedKeybinds, EventType::ClientTimer]);
                 }
+            }
+        }
+        if matches!(
+            event,
+            Event::ModeUpdate(_) | Event::TabUpdate(_) | Event::PaneUpdate(_) | Event::Visible(_)
+        ) {
+            if let Some(client) = context.client_id {
+                self.refresh_sidebar_focus(client);
             }
         }
         self.store_keybinds(&mut event, context.client_id);
@@ -376,6 +430,22 @@ impl ZellijSharedPlugin for State {
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
+        if let Some(client) = context.client_id {
+            self.refresh_sidebar_focus(client);
+        }
+        if context
+            .client_id
+            .map(|id| self.contextual_help.sidebar_focused(id))
+            .unwrap_or(false)
+            && pipe_message.name.contains("tooltip")
+        {
+            self.contextual_help.flush();
+            return RenderResponse::Nothing;
+        }
+        let sidebar_render = self.sidebar.pipe(&pipe_message);
+        if pipe_message.name == sidebar::TOGGLE_PIPE {
+            return sidebar_render;
+        }
         if self
             .contextual_help
             .pipe(&pipe_message, context, timers::now_ms())
@@ -402,7 +472,7 @@ impl ZellijSharedPlugin for State {
             if self.compact_bar.has_slots() {
                 render = render.merge(self.compact_bar.session_indicator_pipe(&pipe_message));
             }
-            return render;
+            return render.merge(sidebar_render);
         }
         if self.compact_bar.has_slots() {
             self.compact_bar
@@ -413,7 +483,10 @@ impl ZellijSharedPlugin for State {
     }
 
     fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+        self.refresh_sidebar_focus(client_id);
+        self.contextual_help.flush();
         match self.slots.get(&slot_id) {
+            Some(Role::Sidebar) => self.sidebar.render(rows, cols, slot_id, client_id),
             Some(Role::TabBar) => {
                 self.tab_bar
                     .render(rows, cols, slot_id, client_id, &mut self.keybinds)

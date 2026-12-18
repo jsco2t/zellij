@@ -2,7 +2,7 @@ use super::interaction::{Gesture, Outcome, Target};
 use super::layout::{self, DisplayRow};
 use super::model::{self, HelpEntry};
 use super::state::{automatic_mode, Visit};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use zellij_tile::prelude::*;
 
 pub const ROLE: &str = "contextual-help";
@@ -45,6 +45,7 @@ struct Client {
 #[derive(Default)]
 pub struct ContextualHelp {
     bars: BTreeMap<SlotId, BarConfig>,
+    sidebar_clients: BTreeSet<ClientId>,
     slot_tabs: BTreeMap<SlotId, usize>,
     popup_owners: BTreeMap<SlotId, ClientId>,
     clients: BTreeMap<ClientId, Client>,
@@ -54,6 +55,28 @@ pub struct ContextualHelp {
 }
 
 impl ContextualHelp {
+    pub fn set_sidebar_focused(&mut self, client: ClientId, focused: bool, now: u64) {
+        let changed = if focused {
+            self.sidebar_clients.insert(client)
+        } else {
+            self.sidebar_clients.remove(&client)
+        };
+        if !changed {
+            return;
+        }
+        if let Some(state) = self.clients.get(&client) {
+            let (mode, tab) = (state.visit.mode, state.visit.tab);
+            self.close_visit(client, mode, tab);
+        }
+        if focused {
+            self.effects.retain(|effect|!matches!(effect,Effect::Open(config,..) if config.get("owner_client")==Some(&client.to_string())));
+        } else {
+            self.sync(client, now);
+        }
+    }
+    pub fn sidebar_focused(&self, client: ClientId) -> bool {
+        self.sidebar_clients.contains(&client)
+    }
     pub fn has_slots(&self) -> bool {
         !self.popup_owners.is_empty()
     }
@@ -160,6 +183,7 @@ impl ContextualHelp {
     }
 
     pub fn client_disconnected(&mut self, client: ClientId) {
+        self.sidebar_clients.remove(&client);
         if let Some(client) = self.clients.remove(&client) {
             if let Some(slot) = client.visit.slot {
                 self.popup_owners.remove(&slot);
@@ -181,6 +205,9 @@ impl ContextualHelp {
     }
 
     fn delay(&self, client: ClientId) -> Option<u64> {
+        if self.sidebar_clients.contains(&client) {
+            return None;
+        }
         let tab = self.clients.get(&client)?.visit.tab?;
         self.bars
             .iter()
@@ -1066,5 +1093,101 @@ mod tests {
             .take_effects()
             .iter()
             .any(|effect| matches!(effect, Effect::Open(..))));
+    }
+    #[test]
+    fn sidebar_focus_suppresses_and_closes_only_that_clients_help() {
+        let mut help = setup(0);
+        help.set_sidebar_focused(1, true, 1);
+        help.update(&mode(InputMode::Pane), context(1), 2);
+        assert!(!help
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Open(..))));
+        help.set_sidebar_focused(1, false, 3);
+        let configuration = open(&mut help);
+        attach(&mut help, configuration, 20);
+        help.set_sidebar_focused(1, true, 4);
+        assert!(help
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Close(20))));
+        help.update(
+            &Event::TabUpdate(vec![TabInfo {
+                position: 0,
+                active: true,
+                ..Default::default()
+            }]),
+            context(2),
+            5,
+        );
+        help.update(&mode(InputMode::Pane), context(2), 6);
+        assert!(help
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Open(..))));
+    }
+    #[test]
+    fn sidebar_focus_is_routed_through_shared_state_before_automatic_help() {
+        let mut state = crate::State::default();
+        state.slot_added(Slot {
+            id: 10,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([
+                ("role".into(), "compact-bar".into()),
+                ("contextual_help".into(), "true".into()),
+            ]),
+        });
+        state.slot_added(Slot {
+            id: 30,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([("role".into(), "sidebar".into())]),
+        });
+        state.update(
+            Event::PaneUpdate(PaneManifest {
+                panes: [(
+                    0,
+                    vec![
+                        PaneInfo {
+                            id: 10,
+                            is_plugin: true,
+                            ..Default::default()
+                        },
+                        PaneInfo {
+                            id: 30,
+                            is_plugin: true,
+                            ..Default::default()
+                        },
+                    ],
+                )]
+                .into_iter()
+                .collect(),
+            }),
+            context(1),
+        );
+        state.update(
+            Event::TabUpdate(vec![TabInfo {
+                position: 0,
+                active: true,
+                viewport_rows: 23,
+                viewport_columns: 80,
+                ..Default::default()
+            }]),
+            context(1),
+        );
+        state.contextual_help.take_effects();
+        state.sidebar.test_focused_clients.insert(1);
+        state.update(mode(InputMode::Pane), context(1));
+        assert!(!state
+            .contextual_help
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Open(..))));
+        state.sidebar.test_focused_clients.remove(&1);
+        state.update(mode(InputMode::Pane), context(1));
+        assert!(state
+            .contextual_help
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Open(..))));
     }
 }
