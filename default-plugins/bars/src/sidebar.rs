@@ -33,6 +33,7 @@ struct Client {
 struct SlotConfig {
     width: usize,
     collapsed_width: usize,
+    auto_collapse_below: Option<usize>,
     toggle: KeyWithModifier,
 }
 impl SlotConfig {
@@ -48,6 +49,10 @@ impl SlotConfig {
                 .and_then(|s| s.parse().ok())
                 .filter(|w| matches!(*w, 3 | 4))
                 .unwrap_or(4),
+            auto_collapse_below: config
+                .get("auto_collapse_below")
+                .and_then(|value| value.parse().ok())
+                .filter(|columns| *columns > 0),
             toggle: config
                 .get("toggle_key")
                 .and_then(|s| s.parse().ok())
@@ -78,6 +83,7 @@ pub struct Sidebar {
     broadcast_mode: Option<ModeInfo>,
     broadcast_tabs: Option<Vec<TabInfo>>,
     dimensions: BTreeMap<(SlotId, ClientId), (usize, usize)>,
+    opening_decisions: BTreeSet<(SlotId, ClientId)>,
     indicator: SessionIndicator,
     focused_panes: std::cell::RefCell<BTreeMap<ClientId, (usize, PaneId)>>,
     preview_requests: BTreeSet<String>,
@@ -247,8 +253,10 @@ impl Sidebar {
             .retain(|(client, _), _| *client != id);
         self.focused_panes.borrow_mut().remove(&id);
         self.dimensions.retain(|(_, client), _| *client != id);
+        self.opening_decisions.retain(|(_, client)| *client != id);
     }
     pub fn slot_added(&mut self, slot: &Slot) {
+        self.opening_decisions.retain(|(id, _)| *id != slot.id);
         self.row_cache.borrow_mut().clear();
         if self.slots.is_empty() {
             self.timer_requests.push(1.0);
@@ -280,6 +288,7 @@ impl Sidebar {
         self.focused_panes.borrow_mut().clear();
         self.slots.remove(&id);
         self.dimensions.retain(|(slot, _), _| *slot != id);
+        self.opening_decisions.retain(|(slot, _)| *slot != id);
     }
     fn dispatch(&mut self, intent: Intent) {
         #[cfg(test)]
@@ -315,7 +324,17 @@ impl Sidebar {
         }
     }
     fn toggle(&mut self) {
-        self.compact = !self.compact;
+        // A manual choice applies to the current session's openings. A delayed
+        // initial tab snapshot must not reverse it after the user has acted.
+        for slot in self.slots.keys() {
+            for client in self.clients.keys() {
+                self.opening_decisions.insert((*slot, *client));
+            }
+        }
+        self.set_compact(!self.compact);
+    }
+    fn set_compact(&mut self, compact: bool) {
+        self.compact = compact;
         let widths: Vec<_> = self
             .slots
             .iter()
@@ -332,6 +351,32 @@ impl Sidebar {
             .collect();
         for intent in widths {
             self.dispatch(intent);
+        }
+    }
+    fn auto_collapse_on_open(&mut self, slot: SlotId, client: ClientId) -> bool {
+        if self.opening_decisions.contains(&(slot, client)) {
+            return false;
+        }
+        let Some(threshold) = self.slots.get(&slot).and_then(|c| c.auto_collapse_below) else {
+            self.opening_decisions.insert((slot, client));
+            return false;
+        };
+        let Some(columns) = self
+            .clients
+            .get(&client)
+            .and_then(|c| c.tabs.as_ref())
+            .and_then(|tabs| tabs.iter().find(|tab| tab.active))
+            .map(|tab| tab.display_area_columns)
+            .filter(|columns| *columns > 0)
+        else {
+            return false;
+        };
+        self.opening_decisions.insert((slot, client));
+        if columns < threshold {
+            self.set_compact(true);
+            true
+        } else {
+            false
         }
     }
     pub fn pipe(&mut self, message: &PipeMessage) -> RenderResponse {
@@ -1056,7 +1101,8 @@ impl Sidebar {
         if rows == 0 || cols == 0 {
             return;
         }
-        if first_render {
+        let automatic = self.auto_collapse_on_open(slot, id);
+        if first_render && !automatic {
             if let Some(config) = self.slots.get(&slot) {
                 let target = if self.compact {
                     config.collapsed_width
@@ -2008,6 +2054,181 @@ mod tests {
         let mut bar = example();
         bar.slots.insert(1, SlotConfig::new(&BTreeMap::new()));
         bar
+    }
+    fn opening_width(bar: &mut Sidebar, client: ClientId, columns: usize) {
+        let mut tab = bar.sessions[0].tabs[0].clone();
+        tab.display_area_columns = columns;
+        tab.viewport_columns = columns.saturating_sub(22);
+        bar.update(
+            &Event::TabUpdate(vec![tab]),
+            EventContext {
+                slot_id: None,
+                client_id: Some(client),
+            },
+        );
+    }
+    fn automatic_sidebar(value: Option<&str>, columns: usize) -> Sidebar {
+        let mut bar = ready();
+        let config = value
+            .map(|v| BTreeMap::from([("auto_collapse_below".into(), v.into())]))
+            .unwrap_or_default();
+        bar.slots.insert(1, SlotConfig::new(&config));
+        opening_width(&mut bar, 1, columns);
+        bar.intents.clear();
+        bar
+    }
+    #[test]
+    fn automatic_opening_uses_full_width_and_is_opt_in() {
+        for (value, columns, collapse) in [
+            (Some("80"), 52, true),
+            (Some("80"), 80, false),
+            (Some("80"), 120, false),
+            (None, 52, false),
+            (Some("0"), 52, false),
+            (Some("invalid"), 52, false),
+        ] {
+            let mut bar = automatic_sidebar(value, columns);
+            bar.render(24, 22, 1, 1);
+            assert_eq!(
+                bar.intents.contains(&Intent::Width(1, 4)),
+                collapse,
+                "setting={value:?}, full width={columns}"
+            );
+        }
+    }
+    #[test]
+    fn automatic_opening_waits_for_usable_tab_metadata() {
+        let mut bar = automatic_sidebar(Some("80"), 0);
+        bar.render(24, 22, 1, 1);
+        assert!(!bar.intents.contains(&Intent::Width(1, 4)));
+        let tabs = bar.clients.get_mut(&1).unwrap().tabs.as_mut().unwrap();
+        tabs[0].active = false;
+        tabs[0].display_area_columns = 52;
+        bar.render(24, 22, 1, 1);
+        assert!(
+            !bar.intents.contains(&Intent::Width(1, 4)),
+            "inactive metadata is not an opening snapshot"
+        );
+        opening_width(&mut bar, 1, 52);
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.contains(&Intent::Width(1, 4)));
+    }
+    #[test]
+    fn automatic_opening_does_not_repeat_or_reverse_manual_changes() {
+        let mut bar = automatic_sidebar(Some("80"), 52);
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.contains(&Intent::Width(1, 4)));
+        bar.intents.clear();
+        bar.render(24, 22, 1, 1); // The host has not applied the requested width yet.
+        assert!(bar.intents.is_empty());
+        bar.render(24, 4, 1, 1);
+        press(&mut bar, 1, "Tab");
+        assert_eq!(bar.intents.last(), Some(&Intent::Width(1, 22)));
+        bar.render(24, 22, 1, 1);
+        bar.intents.clear();
+        opening_width(&mut bar, 1, 40);
+        bar.render(24, 22, 1, 1);
+        assert!(
+            bar.intents.is_empty(),
+            "later updates must preserve manual expansion"
+        );
+        press(&mut bar, 1, "Tab");
+        assert_eq!(bar.intents.last(), Some(&Intent::Width(1, 4)));
+    }
+    #[test]
+    fn automatic_opening_rechecks_new_clients_but_not_later_resizes() {
+        let mut bar = automatic_sidebar(Some("80"), 120);
+        bar.render(24, 22, 1, 1);
+        opening_width(&mut bar, 1, 52);
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.is_empty());
+        bar.client_connected(2);
+        opening_width(&mut bar, 2, 52);
+        bar.render(24, 22, 1, 2);
+        assert!(bar.intents.contains(&Intent::Width(1, 4)));
+        bar.render(24, 4, 1, 1);
+        press(&mut bar, 1, "Tab");
+        bar.render(24, 22, 1, 1);
+        bar.client_disconnected(2);
+        bar.client_connected(2);
+        opening_width(&mut bar, 2, 52);
+        bar.intents.clear();
+        bar.render(24, 22, 1, 2);
+        assert!(
+            bar.intents.contains(&Intent::Width(1, 4)),
+            "reconnected view is new"
+        );
+    }
+    #[test]
+    fn automatic_opening_respects_manual_controls_before_metadata_arrives() {
+        for control in 0..3 {
+            let mut bar = automatic_sidebar(Some("80"), 0);
+            bar.render(24, 4, 1, 1);
+            match control {
+                0 => press(&mut bar, 1, "Tab"),
+                1 => {
+                    bar.update(
+                        &Event::Mouse(Mouse::LeftClick(0, 1)),
+                        EventContext {
+                            slot_id: Some(1),
+                            client_id: Some(1),
+                        },
+                    );
+                },
+                _ => {
+                    bar.pipe(&PipeMessage {
+                        source: PipeSource::Keybind,
+                        name: TOGGLE_PIPE.into(),
+                        payload: None,
+                        args: BTreeMap::new(),
+                        is_private: true,
+                    });
+                },
+            }
+            assert_eq!(bar.intents.last(), Some(&Intent::Width(1, 22)));
+            bar.render(24, 22, 1, 1);
+            bar.intents.clear();
+            opening_width(&mut bar, 1, 52);
+            bar.render(24, 22, 1, 1);
+            assert!(
+                bar.intents.is_empty(),
+                "late metadata undid manual control {control}"
+            );
+        }
+    }
+    #[test]
+    fn automatic_opening_rechecks_replaced_slots() {
+        let mut bar = automatic_sidebar(Some("80"), 52);
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.contains(&Intent::Width(1, 4)));
+        bar.render(24, 4, 1, 1);
+        press(&mut bar, 1, "Tab");
+        bar.render(24, 22, 1, 1);
+        bar.slot_removed(1);
+        bar.slot_added(&Slot {
+            id: 1,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([("auto_collapse_below".into(), "80".into())]),
+        });
+        bar.intents.clear();
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.contains(&Intent::Width(1, 4)));
+    }
+    #[test]
+    fn automatic_opening_preserves_a_collapsed_layout_and_custom_rail_width() {
+        let mut bar = automatic_sidebar(Some("80"), 52);
+        bar.slots.insert(
+            1,
+            SlotConfig::new(&BTreeMap::from([
+                ("auto_collapse_below".into(), "80".into()),
+                ("collapsed_width".into(), "3".into()),
+            ])),
+        );
+        bar.render(24, 22, 1, 1);
+        assert!(bar.intents.contains(&Intent::Width(1, 3)));
+        let mut collapsed = automatic_sidebar(Some("80"), 52);
+        collapsed.render(24, 4, 1, 1);
+        assert!(!collapsed.intents.contains(&Intent::Width(1, 22)));
     }
     #[test]
     fn sidebar_collapse_requests_all_slots_and_keeps_client_cursors_separate() {

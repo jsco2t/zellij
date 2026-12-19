@@ -114,6 +114,35 @@ layout {
 The layout's initial size should match the configured expanded width. Top and bottom
 bars can be placed around this split, as in `sidebar-with-bars`; neither is required.
 
+## Automatic collapsed opening
+
+To open the sidebar collapsed on narrow terminals, add an optional column threshold:
+
+```kdl
+plugins {
+    sidebar location="zellij:bars" {
+        role "sidebar"
+        auto_collapse_below "80"
+    }
+}
+```
+
+This example opens the compact rail below 80 columns. At exactly 80 columns or above,
+it preserves the existing opening state. The threshold uses the full terminal area,
+including the sidebar, rather than only the columns left for content. It depends on
+available columns, so it also works when connecting over SSH from a phone.
+
+The option is off by default. Omit it or set it to `"0"` to disable it; invalid values
+are ignored. The rule is evaluated when a sidebar first opens for a client, including
+new sessions, new tabs, and newly attached clients. It waits until terminal dimensions
+are available. Later resizes and metadata updates do not undo a manual keyboard,
+mouse, or pipe toggle. A new opening or reattachment can evaluate the rule again.
+
+Sidebar widths and collapse state are shared within a session. The effective full
+terminal area follows the smallest participating attached client, so a narrow phone
+attachment can collapse the sidebars for desktop clients too. A wide attachment does
+not force an already collapsed sidebar to expand.
+
 ## Testing a development build
 
 For a debug host with optimized bundled plugins, build with:

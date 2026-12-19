@@ -92,6 +92,133 @@ fn sidebar_text(grid: &GridSnapshot, width: usize) -> String {
         .join("\n")
 }
 
+fn start_with_auto_collapse(size: Size, threshold: Option<&str>) -> (TestSession, FakePtyHandle) {
+    let layout = SIDEBAR_LAYOUT.replace(
+        "plugin location=\"zellij:bars\" { role \"sidebar\"; }",
+        "plugin location=\"sidebar\";",
+    );
+    let option = threshold
+        .map(|value| format!("auto_collapse_below \"{value}\";"))
+        .unwrap_or_default();
+    let config = format!(
+        "plugins {{\n sidebar location=\"zellij:bars\" {{\n role \"sidebar\"\n {option}\n }}\n}}\n"
+    );
+    let zellij = TestRunner::new(size)
+        .with_config(&config)
+        .with_layout(LayoutInfo::Stringified(layout))
+        .start();
+    let terminal = zellij.expect_pty_spawn();
+    terminal.disable_echo();
+    terminal.output(b"$ ");
+    zellij.wait_until("configured sidebar terminal starts", |grid| {
+        grid.contains("$ ")
+    });
+    (zellij, terminal)
+}
+
+#[test]
+fn automatic_sidebar_collapses_narrow_startup() {
+    let (mut zellij, terminal) = start_with_auto_collapse(Size { cols: 52, rows: 24 }, Some("80"));
+    terminal.wait_for_size("automatic collapse reclaims terminal columns", |cols, _| {
+        cols == 48
+    });
+    zellij.wait_until("narrow opening renders the existing compact rail", |grid| {
+        sidebar_text(grid, 4).contains("[N]│") && sidebar_text(grid, 4).contains("i:")
+    });
+    zellij.quit();
+}
+
+#[test]
+fn automatic_sidebar_preserves_wide_boundary_and_opt_out_openings() {
+    for (columns, value) in [
+        (120, Some("80")),
+        (80, Some("80")),
+        (52, None),
+        (52, Some("0")),
+        (52, Some("invalid")),
+    ] {
+        let (mut zellij, terminal) = start_with_auto_collapse(
+            Size {
+                cols: columns,
+                rows: 24,
+            },
+            value,
+        );
+        terminal.wait_for_size(
+            "nonqualifying opening retains expanded geometry",
+            |cols, _| usize::from(cols) == columns - 22,
+        );
+        ready(&zellij);
+        zellij.quit();
+    }
+}
+
+#[test]
+fn automatic_sidebar_applies_on_narrow_attachment_and_preserves_manual_override() {
+    let (mut zellij, terminal) = start_with_auto_collapse(SIZE, Some("80"));
+    ready(&zellij);
+    let peer = zellij.attach_client(Size { cols: 52, rows: 24 });
+    terminal.wait_for_size(
+        "narrow attachment collapses shared sidebar geometry",
+        |cols, _| cols == 48,
+    );
+    peer.wait_until("attached narrow client sees the rail", |grid| {
+        sidebar_text(grid, 4).contains("[N]│")
+    });
+    peer.send_action(Action::MoveFocus {
+        direction: Direction::Left,
+    });
+    peer.wait_until("peer focuses sidebar", |grid| grid.cursor.is_none());
+    peer.send_stdin(&keys::TAB);
+    terminal.wait_for_size(
+        "manual expansion is available after auto-collapse",
+        |cols, _| cols == 30,
+    );
+    peer.wait_until("manual expansion is drawn", |grid| {
+        sidebar_text(grid, 22).contains("NORMAL")
+    });
+    peer.resize(Size { cols: 54, rows: 24 });
+    terminal.wait_for_size(
+        "subsequent narrow resize preserves manual expansion",
+        |cols, _| cols == 32,
+    );
+    peer.wait_until("resized opening remains expanded", |grid| {
+        sidebar_text(grid, 22).contains("NORMAL")
+    });
+    peer.send_action(Action::MoveFocus {
+        direction: Direction::Left,
+    });
+    peer.wait_until(
+        "peer focuses sidebar for manual collapse after resize",
+        |grid| grid.cursor.is_none(),
+    );
+    peer.send_stdin(&keys::TAB);
+    terminal.wait_for_size("manual collapse still works", |cols, _| cols == 50);
+    zellij.kill_session();
+    peer.wait_for_client_to_exit();
+}
+
+#[test]
+fn automatic_sidebar_uses_opening_width_for_new_tabs_not_continuous_resize() {
+    let (mut zellij, first) = start_with_auto_collapse(SIZE, Some("80"));
+    ready(&zellij);
+    zellij.resize(Size { cols: 52, rows: 24 });
+    first.wait_for_size(
+        "old opening does not automatically collapse on resize",
+        |cols, _| cols == 30,
+    );
+    ready(&zellij);
+    zellij.send_stdin(&keys::ctrl('t'));
+    zellij.send_stdin(&keys::key('n'));
+    let second = zellij.expect_pty_spawn();
+    second.output(b"$ NEW");
+    second.wait_for_size("new narrow tab opens collapsed", |cols, _| cols == 48);
+    zellij.wait_until("new tab renders the compact sidebar", |grid| {
+        sidebar_text(grid, 4).contains("[N]│")
+    });
+    zellij.quit();
+}
+
 fn ready(zellij: &TestSession) -> GridSnapshot {
     zellij.wait_until("sidebar lists its content", |grid| {
         let text = sidebar_text(grid, 22);
