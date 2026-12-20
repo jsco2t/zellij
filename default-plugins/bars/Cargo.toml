@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+session-manager = { path = "../session-manager" }
 lazy_static = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true }

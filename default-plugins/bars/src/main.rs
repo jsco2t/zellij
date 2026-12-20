@@ -174,7 +174,16 @@ impl State {
         }
     }
 
+    fn start_sidebar_animation_timers(&mut self) {
+        for request in self.sidebar.take_animation_timer_requests() {
+            self.timers.start(
+                TimerOwner::SidebarAnimation(request.ticket),
+                request.seconds,
+            );
+        }
+    }
     fn start_requested_timers(&mut self) {
+        self.start_sidebar_animation_timers();
         for seconds in self.sidebar.take_frame_timer_requests() {
             self.timers.start(TimerOwner::SidebarFrame, seconds);
         }
@@ -196,6 +205,9 @@ impl State {
         match self.timers.fired() {
             Some(TimerOwner::Sidebar) => self.sidebar.update(event, context),
             Some(TimerOwner::SidebarFrame) => self.sidebar.flush_pending_frame(),
+            Some(TimerOwner::SidebarAnimation(ticket)) => {
+                self.sidebar.animation_tick(ticket, timers::now_ms())
+            },
             Some(TimerOwner::TabBar) => {
                 let render = self.tab_bar.update(event, context);
                 if self.tab_bar.has_slots() {
@@ -486,7 +498,11 @@ impl ZellijSharedPlugin for State {
         self.refresh_sidebar_focus(client_id);
         self.contextual_help.flush();
         match self.slots.get(&slot_id) {
-            Some(Role::Sidebar) => self.sidebar.render(rows, cols, slot_id, client_id),
+            Some(Role::Sidebar) => {
+                let output = self.sidebar.render_output(rows, cols, slot_id, client_id);
+                self.start_sidebar_animation_timers();
+                crate::output::emit(&output);
+            },
             Some(Role::TabBar) => {
                 self.tab_bar
                     .render(rows, cols, slot_id, client_id, &mut self.keybinds)

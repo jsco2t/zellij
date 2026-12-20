@@ -37,13 +37,13 @@ pub const LIVE_VIEW_REFUSED_TEXT: &str = "Typing was refused: focus the inbox an
 pub const TYPE_KEY: &str = "<Alt ENTER>";
 pub const TYPE_INTO_IT_HINT: &str = "<Alt ENTER> type into it";
 pub const SESSION_COLUMN_MAX: usize = 12;
+#[cfg(test)]
 pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-pub const SPINNER_FRAME_MS: u64 = 100;
 pub const WATCHING_EMPHASIS: usize = 3;
 pub const SESSION_EMPHASIS: usize = 1;
 
 pub fn spinner_frame(now: u64) -> &'static str {
-    SPINNER_FRAMES[((now / SPINNER_FRAME_MS) % SPINNER_FRAMES.len() as u64) as usize]
+    session_manager::attention::frame(now, false)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -361,7 +361,6 @@ pub struct Inbox {
     pub group_by_session: bool,
     pub selection: Option<ItemKey>,
     pub clock_armed: bool,
-    pub spinner_armed: bool,
     pub card_targets: Vec<(usize, Range<usize>, CardTarget)>,
     pub browser_targets: Vec<(usize, Range<usize>, BrowserTarget)>,
     pub card_hovered: Option<CardTarget>,
@@ -1303,17 +1302,6 @@ impl Inbox {
         self.ordered()
             .iter()
             .any(|index| Section::of(&self.items()[*index]) == Section::Working)
-    }
-
-    pub fn arm_spinner(&mut self) {
-        if self.spinner_armed || !self.has_working_items() {
-            return;
-        }
-        crate::timers::start(
-            crate::timers::TimerOwner::Spinner,
-            SPINNER_FRAME_MS as f64 / 1000.0,
-        );
-        self.spinner_armed = true;
     }
 
     pub fn arm_clock(&mut self, now: u64) {

@@ -6,6 +6,7 @@ pub enum TimerOwner {
     StatusBar,
     Sidebar,
     SidebarFrame,
+    SidebarAnimation(u64),
 }
 
 #[derive(Debug, Default)]

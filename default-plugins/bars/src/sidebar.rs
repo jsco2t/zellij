@@ -1,6 +1,9 @@
 //! A selectable, left-hand navigation surface. Geometry is shared by its pane slots;
 //! cursor, mode and the current-session overlays belong to the viewing client.
 use crate::{session_indicator::SessionIndicator, ClientSeed};
+use session_manager::attention::{AnimationGate, AttentionIndex, FrameCache, Mark, TimerRequest};
+use session_manager::browser::{pane_id, resolve_activation, same_preview_structure, BrowserModel};
+use session_manager::session_tree::{SessionTree, TreeNode, TreePane, TreeTab};
 use std::collections::{BTreeMap, BTreeSet};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
@@ -19,6 +22,8 @@ struct Row {
     text: String,
     active: bool,
     attention: bool,
+    mark: Mark,
+    marker_offset: Option<usize>,
 }
 #[derive(Debug, Default)]
 struct Client {
@@ -72,9 +77,15 @@ enum Intent {
 #[derive(Debug, Default)]
 pub struct Sidebar {
     slots: BTreeMap<SlotId, SlotConfig>,
-    sessions: Vec<SessionInfo>,
-    summaries: Vec<SessionSuggestion>,
-    previews: BTreeMap<String, Vec<SessionPreviewTab>>,
+    browser: BrowserModel,
+    attention_index: AttentionIndex,
+    animation_gate: AnimationGate,
+    animation_requests: Vec<TimerRequest>,
+    animation_time_ms: u64,
+    animation_views: BTreeSet<(SlotId, ClientId)>,
+    animation_frames: BTreeMap<(SlotId, ClientId), FrameCache>,
+    animation_pending_views: BTreeSet<(SlotId, ClientId)>,
+    invisible_views: BTreeSet<(Option<SlotId>, Option<ClientId>)>,
     pending_previews: BTreeSet<String>,
     timer_requests: Vec<f64>,
     clients: BTreeMap<ClientId, Client>,
@@ -99,6 +110,8 @@ pub struct Sidebar {
     focus_queries: std::cell::Cell<usize>,
     #[cfg(test)]
     row_builds: std::cell::Cell<usize>,
+    #[cfg(test)]
+    full_paints: usize,
 }
 impl Sidebar {
     pub fn invalidate_focus(&self, event: &Event) {
@@ -178,6 +191,53 @@ impl Sidebar {
         self.focused_pane(client)
             .map(|(_, pane)| matches!(pane, PaneId::Plugin(slot) if self.slots.contains_key(&slot)))
     }
+    pub fn take_animation_timer_requests(&mut self) -> Vec<TimerRequest> {
+        std::mem::take(&mut self.animation_requests)
+    }
+    fn animation_visible(&self, slot: SlotId, client: ClientId) -> bool {
+        ![
+            (None, None),
+            (Some(slot), None),
+            (None, Some(client)),
+            (Some(slot), Some(client)),
+        ]
+        .iter()
+        .any(|key| self.invisible_views.contains(key))
+    }
+    fn arm_animation(&mut self) {
+        if let Some(request) = self
+            .animation_gate
+            .arm(self.animation_time_ms, !self.animation_views.is_empty())
+        {
+            self.animation_requests.push(request);
+        }
+    }
+    fn invalidate_animation_frames(&mut self, client: Option<ClientId>) {
+        self.animation_frames
+            .retain(|(_, id), _| client.is_some_and(|client| client != *id));
+        self.animation_pending_views
+            .retain(|(_, id)| client.is_some_and(|client| client != *id));
+    }
+    pub fn animation_tick(&mut self, ticket: u64, now_ms: u64) -> RenderResponse {
+        if !self.animation_gate.fired(ticket, now_ms) {
+            return RenderResponse::Nothing;
+        }
+        self.animation_time_ms = now_ms;
+        let slots: BTreeSet<_> = self.animation_views.iter().map(|(slot, _)| *slot).collect();
+        // A slot response renders every visible client, including idle viewports.
+        self.animation_pending_views = self
+            .animation_frames
+            .keys()
+            .filter(|(slot, client)| slots.contains(slot) && self.animation_visible(*slot, *client))
+            .copied()
+            .collect();
+        self.arm_animation();
+        if slots.is_empty() {
+            RenderResponse::Nothing
+        } else {
+            RenderResponse::Slots(slots.into_iter().collect())
+        }
+    }
     pub fn take_frame_timer_requests(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.frame_timers)
     }
@@ -229,7 +289,10 @@ impl Sidebar {
             .collect()
     }
     pub fn reset(&mut self) {
+        let mut gate = std::mem::take(&mut self.animation_gate);
+        gate.reset();
         *self = Self::default();
+        self.animation_gate = gate;
     }
     pub fn client_connected(&mut self, id: ClientId) {
         let client = self.clients.entry(id).or_insert_with(|| Client {
@@ -248,6 +311,11 @@ impl Sidebar {
     }
     pub fn client_disconnected(&mut self, id: ClientId) {
         self.clients.remove(&id);
+        self.animation_views.retain(|(_, client)| *client != id);
+        self.invalidate_animation_frames(Some(id));
+        self.invisible_views
+            .retain(|(_, client)| *client != Some(id));
+        self.arm_animation();
         self.row_cache
             .borrow_mut()
             .retain(|(client, _), _| *client != id);
@@ -256,6 +324,12 @@ impl Sidebar {
         self.opening_decisions.retain(|(_, client)| *client != id);
     }
     pub fn slot_added(&mut self, slot: &Slot) {
+        self.animation_views.retain(|(id, _)| *id != slot.id);
+        self.animation_frames.retain(|(id, _), _| *id != slot.id);
+        self.animation_pending_views
+            .retain(|(id, _)| *id != slot.id);
+        self.invisible_views.retain(|(id, _)| *id != Some(slot.id));
+        self.arm_animation();
         self.opening_decisions.retain(|(id, _)| *id != slot.id);
         self.row_cache.borrow_mut().clear();
         if self.slots.is_empty() {
@@ -277,6 +351,7 @@ impl Sidebar {
             EventType::SessionCountsUpdate,
             EventType::Key,
             EventType::Mouse,
+            EventType::Visible,
         ]);
         request_permission(&[
             PermissionType::ReadApplicationState,
@@ -284,6 +359,11 @@ impl Sidebar {
         ]);
     }
     pub fn slot_removed(&mut self, id: SlotId) {
+        self.animation_views.retain(|(slot, _)| *slot != id);
+        self.animation_frames.retain(|(slot, _), _| *slot != id);
+        self.animation_pending_views.retain(|(slot, _)| *slot != id);
+        self.invisible_views.retain(|(slot, _)| *slot != Some(id));
+        self.arm_animation();
         self.row_cache.borrow_mut().clear();
         self.focused_panes.borrow_mut().clear();
         self.slots.remove(&id);
@@ -334,6 +414,7 @@ impl Sidebar {
         self.set_compact(!self.compact);
     }
     fn set_compact(&mut self, compact: bool) {
+        self.invalidate_animation_frames(None);
         self.compact = compact;
         let widths: Vec<_> = self
             .slots
@@ -380,6 +461,7 @@ impl Sidebar {
         }
     }
     pub fn pipe(&mut self, message: &PipeMessage) -> RenderResponse {
+        self.invalidate_animation_frames(None);
         if message.name == TOGGLE_PIPE {
             self.toggle();
             RenderResponse::All
@@ -392,6 +474,7 @@ impl Sidebar {
     }
     fn request_missing_previews(&mut self) {
         let names: BTreeSet<_> = self
+            .browser
             .sessions
             .iter()
             .filter(|session| !session.is_current_session && session.tabs.is_empty())
@@ -407,6 +490,7 @@ impl Sidebar {
                             && !entry.is_current
                             && !self.preview_requests.contains(&entry.name)
                             && !self
+                                .browser
                                 .sessions
                                 .iter()
                                 .any(|s| s.name == entry.name && !s.tabs.is_empty())
@@ -423,132 +507,51 @@ impl Sidebar {
         }
     }
     fn sessions_for(&self, id: ClientId) -> Vec<SessionInfo> {
-        let mut sessions = self.sessions.clone();
-        let inventory = self
-            .indicator
-            .global
-            .as_ref()
-            .filter(|g| !g.sessions.is_empty());
-        if let Some(global) = inventory {
-            sessions.retain(|s| {
-                s.is_current_session
-                    || global
-                        .sessions
-                        .iter()
-                        .any(|entry| entry.host.is_none() && entry.name == s.name)
-            });
-            for entry in global.sessions.iter().filter(|s| s.host.is_none()) {
-                if !sessions.iter().any(|s| s.name == entry.name) {
-                    sessions.push(SessionInfo {
-                        name: entry.name.clone(),
-                        is_current_session: entry.is_current,
-                        ..Default::default()
-                    });
-                }
-            }
-        }
-        for summary in self.summaries.iter().filter(|s| {
-            s.is_running
-                && inventory
-                    .map(|g| {
-                        g.sessions
-                            .iter()
-                            .any(|entry| entry.host.is_none() && entry.name == s.name)
-                    })
-                    .unwrap_or(true)
-        }) {
-            if let Some(session) = sessions.iter_mut().find(|s| s.name == summary.name) {
-                if session.tabs.is_empty() {
-                    let data = summary_session(summary);
-                    session.tabs = data.tabs;
-                    session.panes = data.panes;
-                }
-            } else {
-                sessions.push(summary_session(summary));
-            }
-        }
-        for (name, tabs) in &self.previews {
-            if !self
-                .sessions
-                .iter()
-                .any(|s| s.name == *name && !s.tabs.is_empty())
-            {
-                if let Some(session) = sessions.iter_mut().find(|s| s.name == *name) {
-                    let preview = summary_session(&SessionSuggestion {
-                        name: name.clone(),
-                        tabs: tabs.clone(),
-                        ..Default::default()
-                    });
-                    session.tabs = preview.tabs;
-                    session.panes = preview.panes;
-                }
-            }
-        }
-        if let Some(client) = self.clients.get(&id) {
-            let current = client.mode.session_name.as_deref().or_else(|| {
-                self.indicator
-                    .global
-                    .as_ref()
-                    .map(|g| g.current_session.as_str())
-                    .filter(|name| !name.is_empty())
-            });
-            if let Some(name) = current {
-                if !sessions.iter().any(|s| s.name == name) {
-                    sessions.push(SessionInfo {
-                        name: name.into(),
-                        ..Default::default()
-                    });
-                }
-            }
-            for session in &mut sessions {
-                // Session names may be absent during initialization.
-                // SessionUpdate still identifies the local session authoritatively.
-                if let Some(name) = current {
-                    session.is_current_session = session.name == name;
-                }
-                if session.is_current_session {
-                    if let Some(tabs) = &client.tabs {
-                        session.tabs = tabs.clone();
-                    }
-                    if let Some(panes) = &client.panes {
-                        session.panes = panes.clone();
-                    }
-                }
-            }
-        }
-        sessions.sort_by(|a, b| a.name.cmp(&b.name));
-        sessions
+        let client = self.clients.get(&id);
+        self.browser.sessions_for(
+            client.and_then(|c| c.mode.session_name.as_deref()),
+            client.and_then(|c| c.tabs.as_deref()),
+            client.and_then(|c| c.panes.as_ref()),
+            self.indicator.global.as_ref(),
+        )
     }
     fn content_pane(&self, session: &SessionInfo, pane: &PaneInfo) -> bool {
         if pane.is_plugin {
             if session.is_current_session && self.slots.contains_key(&pane.id) {
                 return false;
             }
-            if let Some(plugin) = session.plugins.get(&pane.id) {
-                let role = plugin.configuration.get("role").map(String::as_str);
-                if matches!(
-                    role,
-                    Some(
-                        "sidebar"
-                            | "tab-bar"
-                            | "status-bar"
-                            | "compact-bar"
-                            | "mode-hints"
-                            | "contextual-help"
-                            | "link"
-                    )
-                ) || matches!(
-                    plugin.location.as_str(),
-                    "zellij:tab-bar"
+            let plugin = session.plugins.get(&pane.id);
+            let role = plugin.and_then(|p| p.configuration.get("role").map(String::as_str));
+            // Persisted peer inventories omit plugin configuration, but retain
+            // each pane's URL, including hidden background and sidebar plugins.
+            let location = plugin
+                .map(|p| p.location.as_str())
+                .or(pane.plugin_url.as_deref());
+            if matches!(
+                role,
+                Some(
+                    "sidebar"
+                        | "tab-bar"
+                        | "status-bar"
+                        | "compact-bar"
+                        | "mode-hints"
+                        | "contextual-help"
+                        | "link"
+                )
+            ) || matches!(
+                location,
+                Some(
+                    "zellij:bars"
+                        | "zellij:tab-bar"
                         | "zellij:status-bar"
                         | "zellij:compact-bar"
                         | "tab-bar"
                         | "status-bar"
                         | "compact-bar"
                         | "sidebar"
-                ) {
-                    return false;
-                }
+                )
+            ) {
+                return false;
             }
         }
         true
@@ -563,77 +566,184 @@ impl Sidebar {
             .insert((id, compact), rows.clone());
         rows
     }
-    fn build_rows(&self, id: ClientId, compact: bool) -> Vec<Row> {
-        #[cfg(test)]
-        self.row_builds.set(self.row_builds.get() + 1);
-        let sessions = self.sessions_for(id);
-        let mut rows = vec![Row {
-            node: Some(Node::Inbox),
-            text: if compact { "i:".into() } else { "Inbox".into() },
-            active: false,
-            attention: false,
-        }];
-        for (session_index, session) in sessions.iter().enumerate() {
-            if session_index > 0 {
-                rows.push(Row {
-                    node: None,
-                    text: String::new(),
-                    active: false,
-                    attention: false,
-                });
+    fn pane_mark(&self, session: &SessionInfo, pane: &PaneInfo) -> Mark {
+        if self.indicator.global.is_some() {
+            self.attention_index
+                .pane(None, &session.name, &pane_id(pane))
+        } else {
+            Mark {
+                status: pane.attention.effective_status(),
+                muted: pane.attention.is_muted(),
             }
-            let node = Node::Session(session.name.clone());
-            rows.push(Row {
-                node: Some(node.clone()),
-                text: if compact {
-                    compact_label(&session.name, session_index + 1)
-                } else {
-                    format!(
-                        "{} {}",
-                        if session.is_current_session { "*" } else { " " },
-                        session.name
-                    )
-                },
-                active: session.is_current_session,
-                attention: false,
-            });
-            for (tab_index, tab) in session.tabs.iter().enumerate() {
-                let node = Node::Tab(session.name.clone(), tab.tab_id);
-                let active = tab.active;
-                rows.push(Row {
-                    node: Some(node.clone()),
-                    text: if compact {
-                        compact_label(&tab.name, tab_index + 1)
-                    } else {
-                        format!("  {} {}", if active { "*" } else { " " }, tab.name)
-                    },
-                    active,
-                    attention: false,
-                });
-                if compact {
-                    continue;
-                }
-                for pane in session
+        }
+    }
+    fn tab_mark(&self, session: &SessionInfo, tab: &TabInfo) -> Mark {
+        if self.indicator.global.is_some() {
+            self.attention_index.tab(
+                None,
+                &session.name,
+                session
                     .panes
                     .panes
                     .get(&tab.position)
                     .into_iter()
                     .flatten()
-                    .filter(|p| self.content_pane(session, p))
-                {
-                    let attention = pane.attention.effective_status() == AttentionStatus::NeedsYou
-                        || self
-                            .indicator
-                            .global
-                            .as_ref()
-                            .and_then(|g| g.find(&session.name, &pane_id(pane)))
-                            .map(|item| {
-                                item.item.attention.effective_status() == AttentionStatus::NeedsYou
+                    .filter(|pane| self.content_pane(session, pane))
+                    .map(pane_id),
+            )
+        } else {
+            session
+                .panes
+                .panes
+                .get(&tab.position)
+                .into_iter()
+                .flatten()
+                .filter(|pane| self.content_pane(session, pane))
+                .map(|pane| self.pane_mark(session, pane))
+                .max_by_key(|mark| mark.status)
+                .unwrap_or_default()
+        }
+    }
+    fn session_mark(&self, session: &SessionInfo) -> Mark {
+        if self.indicator.global.is_some() {
+            self.attention_index.session(None, &session.name)
+        } else {
+            session
+                .tabs
+                .iter()
+                .map(|tab| self.tab_mark(session, tab))
+                .max_by_key(|mark| mark.status)
+                .unwrap_or_default()
+        }
+    }
+    fn build_rows(&self, id: ClientId, compact: bool) -> Vec<Row> {
+        #[cfg(test)]
+        self.row_builds.set(self.row_builds.get() + 1);
+        let sessions = self.sessions_for(id);
+        let mut tree = SessionTree::default();
+        let mut listed = Vec::with_capacity(sessions.len());
+        for (index, session) in sessions.iter().enumerate() {
+            listed.push((index, session.name.clone(), false));
+            tree.expanded.insert(session.name.clone());
+            let tabs = session
+                .tabs
+                .iter()
+                .enumerate()
+                .map(|(tab_index, tab)| {
+                    if !compact {
+                        tree.expanded_tabs.insert((session.name.clone(), tab_index));
+                    }
+                    TreeTab {
+                        name: tab.name.clone(),
+                        active: tab.active,
+                        panes: session
+                            .panes
+                            .panes
+                            .get(&tab.position)
+                            .into_iter()
+                            .flatten()
+                            .filter(|pane| self.content_pane(session, pane))
+                            .map(|pane| TreePane {
+                                id: pane.id,
+                                is_plugin: pane.is_plugin,
+                                title: pane.title.clone(),
+                                focused: pane.is_focused,
                             })
-                            .unwrap_or(false);
-                    let active = tab.active && pane.is_focused;
+                            .collect(),
+                    }
+                })
+                .collect();
+            tree.set_children(&session.name, tabs);
+        }
+        let mut rows = vec![Row {
+            node: Some(Node::Inbox),
+            text: if compact { "i:".into() } else { "Inbox".into() },
+            active: false,
+            attention: false,
+            mark: Mark::default(),
+            marker_offset: None,
+        }];
+        for row in tree.flatten_grouped(&listed, false, 0) {
+            let session = &sessions[row.original_index];
+            match row.node {
+                TreeNode::Session => {
+                    let mark = self.session_mark(session);
+                    if row.original_index > 0 {
+                        rows.push(Row {
+                            node: None,
+                            text: String::new(),
+                            active: false,
+                            attention: false,
+                            mark: Mark::default(),
+                            marker_offset: None,
+                        });
+                    }
                     rows.push(Row {
-                        node: Some(Node::Pane(session.name.clone(), tab.tab_id, pane_id(pane))),
+                        node: Some(Node::Session(session.name.clone())),
+                        text: if compact {
+                            compact_label(&session.name, row.original_index + 1)
+                        } else {
+                            if mark.working() {
+                                format!(
+                                    "{}  {}",
+                                    if session.is_current_session { "*" } else { " " },
+                                    session.name
+                                )
+                            } else {
+                                format!(
+                                    "{} {}",
+                                    if session.is_current_session { "*" } else { " " },
+                                    session.name
+                                )
+                            }
+                        },
+                        active: session.is_current_session,
+                        attention: false,
+                        mark,
+                        marker_offset: Some(1),
+                    });
+                },
+                TreeNode::Tab(index) => {
+                    let tab = &session.tabs[index];
+                    let mark = self.tab_mark(session, tab);
+                    rows.push(Row {
+                        node: Some(Node::Tab(session.name.clone(), tab.tab_id)),
+                        text: if compact {
+                            compact_label(&tab.name, index + 1)
+                        } else {
+                            if mark.working() {
+                                format!("  {}  {}", if tab.active { "*" } else { " " }, tab.name)
+                            } else {
+                                format!("  {} {}", if tab.active { "*" } else { " " }, tab.name)
+                            }
+                        },
+                        active: tab.active,
+                        attention: false,
+                        mark,
+                        marker_offset: Some(3),
+                    });
+                },
+                TreeNode::Pane(tab_index, pane_index) => {
+                    let tab = &session.tabs[tab_index];
+                    let pane = &tree.children[&session.name][tab_index].panes[pane_index];
+                    let id = if pane.is_plugin {
+                        PaneId::Plugin(pane.id)
+                    } else {
+                        PaneId::Terminal(pane.id)
+                    };
+                    let mark = session
+                        .panes
+                        .panes
+                        .get(&tab.position)
+                        .into_iter()
+                        .flatten()
+                        .find(|p| pane_id(p) == id)
+                        .map(|p| self.pane_mark(session, p))
+                        .unwrap_or_default();
+                    let attention = mark.status == AttentionStatus::NeedsYou;
+                    let active = tab.active && pane.focused;
+                    rows.push(Row {
+                        node: Some(Node::Pane(session.name.clone(), tab.tab_id, id)),
                         text: format!(
                             "    {}{} {}",
                             if active { "*" } else { " " },
@@ -642,8 +752,11 @@ impl Sidebar {
                         ),
                         active,
                         attention,
+                        mark,
+                        marker_offset: Some(5),
                     });
-                }
+                },
+                TreeNode::Exited | TreeNode::Recent => {},
             }
         }
         rows
@@ -687,32 +800,10 @@ impl Sidebar {
             )
             .map(|node| (*node).clone());
     }
-    fn apply_session_snapshot(&mut self, mut sessions: Vec<SessionInfo>) {
+    fn apply_session_snapshot(&mut self, sessions: Vec<SessionInfo>) {
+        self.invalidate_animation_frames(None);
         self.row_cache.borrow_mut().clear();
-        // Disk-backed scans can omit this process when metadata persistence is
-        // disabled. They must not erase live focus history from SessionUpdate.
-        if !sessions.iter().any(|s| s.is_current_session) {
-            if let Some(current) = self.sessions.iter().find(|s| s.is_current_session) {
-                if let Some(scanned) = sessions.iter_mut().find(|s| s.name == current.name) {
-                    scanned.is_current_session = true;
-                    if scanned.tabs.is_empty() {
-                        scanned.tabs = current.tabs.clone();
-                    }
-                    if scanned.panes.panes.is_empty() {
-                        scanned.panes = current.panes.clone();
-                    }
-                    if scanned.pane_history.is_empty() {
-                        scanned.pane_history = current.pane_history.clone();
-                    }
-                    if scanned.plugins.is_empty() {
-                        scanned.plugins = current.plugins.clone();
-                    }
-                } else {
-                    sessions.push(current.clone());
-                }
-            }
-        }
-        self.sessions = sessions;
+        self.browser.replace_sessions(sessions);
     }
     fn activate(&mut self, id: ClientId) {
         let node = self
@@ -784,22 +875,61 @@ impl Sidebar {
                     .find(|id| panes.iter().any(|pane| pane_id(pane) == **id))
             })
             .copied();
-        let pane = selected_pane.or(historical).or(remembered).or_else(|| {
-            panes
-                .iter()
-                .find(|p| p.is_focused)
-                .or_else(|| panes.first())
-                .map(|p| pane_id(p))
-        });
+        let Some(target) = resolve_activation(
+            session,
+            tab_id,
+            selected_pane.or(historical).or(remembered),
+            |pane| self.content_pane(session, pane),
+        ) else {
+            return;
+        };
+        let pane = target.pane_id;
         if session.is_current_session {
             if let Some(pane) = pane {
                 self.dispatch(Intent::Focus(pane));
             }
         } else {
-            self.dispatch(Intent::Switch(name, tab.position, pane));
+            self.dispatch(Intent::Switch(name, target.tab_position, pane));
         }
     }
     pub fn update(&mut self, event: &Event, context: EventContext) -> RenderResponse {
+        if matches!(event, Event::Visible(_))
+            && context
+                .slot_id
+                .is_some_and(|slot| !self.slots.contains_key(&slot))
+        {
+            return RenderResponse::Nothing;
+        }
+        if !matches!(event, Event::Timer(_)) {
+            self.invalidate_animation_frames(context.client_id);
+        }
+        if let Event::Visible(visible) = event {
+            let key = (context.slot_id, context.client_id);
+            if *visible {
+                self.invisible_views.remove(&key);
+            } else {
+                self.invisible_views.insert(key);
+                self.animation_views.retain(|(slot, id)| {
+                    !(context.slot_id.is_none_or(|s| s == *slot)
+                        && context.client_id.is_none_or(|c| c == *id))
+                });
+            }
+            self.arm_animation();
+            return if *visible {
+                RenderResponse::Slots(self.slots.keys().copied().collect())
+            } else {
+                RenderResponse::Nothing
+            };
+        }
+        if let Event::TabUpdate(_) = event {
+            self.animation_views
+                .retain(|(_, id)| context.client_id.is_some_and(|client| client != *id));
+            self.arm_animation();
+        }
+        if let Event::GlobalAttentionUpdate(global) = event {
+            self.attention_index.update(global);
+        }
+
         let cursor_input = context.client_id.is_some()
             && match event {
                 Event::Key(key) => {
@@ -849,12 +979,14 @@ impl Sidebar {
                 self.pending_previews.remove(&preview.session_name);
                 if preview.error.is_none() {
                     let changed = self
+                        .browser
                         .previews
                         .get(&preview.session_name)
                         .map(|old| !same_preview_structure(old, &preview.tabs))
                         .unwrap_or(false);
                     if changed
                         && !self
+                            .browser
                             .sessions
                             .iter()
                             .any(|s| s.name == preview.session_name && !s.tabs.is_empty())
@@ -866,20 +998,21 @@ impl Sidebar {
                             }
                         }
                     }
-                    self.previews
-                        .insert(preview.session_name.clone(), preview.tabs.clone());
+                    self.browser.set_preview(preview);
                 }
             },
             Event::SessionSuggestions(suggestions) => {
                 for summary in &suggestions.suggestions {
                     let changed = self
-                        .summaries
+                        .browser
+                        .suggestions
                         .iter()
                         .find(|old| old.name == summary.name)
                         .map(|old| !same_preview_structure(&old.tabs, &summary.tabs))
                         .unwrap_or(false);
                     if changed
                         && !self
+                            .browser
                             .sessions
                             .iter()
                             .any(|s| s.name == summary.name && !s.tabs.is_empty())
@@ -892,12 +1025,8 @@ impl Sidebar {
                         }
                     }
                 }
-                self.summaries = suggestions
-                    .suggestions
-                    .iter()
-                    .filter(|s| s.is_running)
-                    .cloned()
-                    .collect();
+                self.browser
+                    .set_suggestions(suggestions.suggestions.clone());
             },
             Event::Timer(_) if self.has_slots() => {
                 // Live previews fill metadata gaps. Refresh periodically, not on
@@ -1090,8 +1219,44 @@ impl Sidebar {
         }
         RenderResponse::Slots(self.slots.keys().copied().collect())
     }
+    #[cfg(test)]
     pub fn render(&mut self, rows: usize, cols: usize, slot: SlotId, id: ClientId) {
+        let output = self.render_output(rows, cols, slot, id);
+        crate::output::emit(&output);
+    }
+    // Host commands must precede frame bytes on the WASI stdout channel.
+    pub fn render_output(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        slot: SlotId,
+        id: ClientId,
+    ) -> String {
         self.client_connected(id);
+        let key = (slot, id);
+        #[cfg(not(test))]
+        {
+            self.animation_time_ms = crate::timers::now_ms();
+        }
+        if !self.animation_visible(slot, id) {
+            self.animation_views.remove(&key);
+            self.animation_frames.remove(&key);
+            self.arm_animation();
+            return String::new();
+        }
+        if self.dimensions.get(&key) == Some(&(rows, cols))
+            && self.animation_pending_views.remove(&key)
+        {
+            if let Some(cache) = self.animation_frames.get(&key) {
+                let output = cache.render(self.animation_time_ms);
+                self.arm_animation();
+                return output;
+            }
+        }
+        #[cfg(test)]
+        {
+            self.full_paints += 1;
+        }
         let first_render = !self
             .dimensions
             .get(&(slot, id))
@@ -1099,7 +1264,7 @@ impl Sidebar {
             .unwrap_or(false);
         self.dimensions.insert((slot, id), (rows, cols));
         if rows == 0 || cols == 0 {
-            return;
+            return String::new();
         }
         let automatic = self.auto_collapse_on_open(slot, id);
         if first_render && !automatic {
@@ -1127,6 +1292,9 @@ impl Sidebar {
             style.frame_unselected.unwrap_or(style.text_unselected).base
         };
         let mut output = String::with_capacity(rows.saturating_mul(cols).saturating_mul(8));
+        let simplified = !self.clients[&id].mode.capabilities.arrow_fonts;
+        let mut marker_ranges = Vec::new();
+        let mut emphasis_ranges = Vec::new();
         // Clear the full panel so disappeared sessions and short last pages leave no remnants.
         for y in 0..rows {
             ansi_line(
@@ -1366,8 +1534,25 @@ impl Sidebar {
         c.offset = c.offset.min(tree.len().saturating_sub(capacity));
         for (y, row) in tree.iter().skip(c.offset).take(capacity).enumerate() {
             let mut label = row.text.clone();
-            if compact && row.active && display_width(&label) < 3 {
+            let mut glyph_offset = None;
+            let style_animation = row.mark.working() && compact && display_width(&label) >= 3;
+            if row.mark.working() {
+                let glyph = row.mark.text(self.animation_time_ms, simplified);
+                if compact {
+                    if display_width(&label) < 3 {
+                        glyph_offset = Some(label.len());
+                        label.push_str(glyph);
+                    }
+                } else if let Some(offset) = row.marker_offset {
+                    label.replace_range(offset..offset + 1, glyph);
+                    glyph_offset = Some(offset);
+                }
+            } else if compact && row.active && display_width(&label) < 3 {
                 label.push('*');
+            }
+            let mut label = padded(&label, geometry.width);
+            if style_animation {
+                label.insert_str(0, "\u{1b}[24m");
             }
             let colors = if row.node.is_some() && row.node == c.cursor {
                 style.text_selected
@@ -1378,20 +1563,47 @@ impl Sidebar {
                 colors.emphasis_0
             } else if row.active {
                 colors.emphasis_2
+            } else if row.mark.working() {
+                colors.emphasis_1
             } else {
                 colors.base
             };
             ansi_styled_line(
                 &mut output,
-                &padded(&label, geometry.width),
+                &label,
                 geometry.x,
                 geometry.tree + y,
                 foreground,
                 colors.background,
                 matches!(row.node, Some(Node::Session(..))),
             );
+            let label_start = output.len() - "\u{1b}[0m".len() - label.len();
+            if let Some(offset) = glyph_offset {
+                let glyph = row.mark.text(self.animation_time_ms, simplified);
+                if offset + glyph.len() <= label.len() {
+                    marker_ranges.push(label_start + offset..label_start + offset + glyph.len());
+                }
+            }
+            if style_animation {
+                emphasis_ranges.push(label_start..label_start + "\u{1b}[24m".len());
+            }
         }
-        crate::output::emit(&output);
+        let cache = FrameCache {
+            bytes: output,
+            markers: marker_ranges,
+            emphasis: emphasis_ranges,
+            simplified,
+            encoding: session_manager::attention::MarkerEncoding::Ansi,
+        };
+        if cache.has_working() {
+            self.animation_views.insert(key);
+        } else {
+            self.animation_views.remove(&key);
+        }
+        let output = cache.render(self.animation_time_ms);
+        self.animation_frames.insert(key, cache);
+        self.arm_animation();
+        output
     }
 }
 // Shared screen regions keep pinned controls and mouse targets in agreement.
@@ -1506,64 +1718,6 @@ fn ansi_styled_line(
 }
 // Preview tabs have positional identifiers. Names alone cannot distinguish a
 // reorder of duplicate-named tabs; their pane identities distinguish the branches.
-fn same_preview_structure(left: &[SessionPreviewTab], right: &[SessionPreviewTab]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(a, b)| {
-            a.name == b.name
-                && a.panes
-                    .iter()
-                    .map(|p| (p.id, p.is_plugin))
-                    .eq(b.panes.iter().map(|p| (p.id, p.is_plugin)))
-        })
-}
-fn summary_session(summary: &SessionSuggestion) -> SessionInfo {
-    let tabs = summary
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(position, tab)| TabInfo {
-            name: tab.name.clone(),
-            active: tab.active,
-            position,
-            tab_id: position,
-            ..Default::default()
-        })
-        .collect();
-    let panes = summary
-        .tabs
-        .iter()
-        .enumerate()
-        .map(|(position, tab)| {
-            (
-                position,
-                tab.panes
-                    .iter()
-                    .map(|pane| PaneInfo {
-                        id: pane.id,
-                        is_plugin: pane.is_plugin,
-                        title: pane.title.clone(),
-                        is_focused: pane.focused,
-                        ..Default::default()
-                    })
-                    .collect(),
-            )
-        })
-        .collect();
-    SessionInfo {
-        name: summary.name.clone(),
-        tabs,
-        panes: PaneManifest { panes },
-        connected_clients: summary.connected_clients,
-        ..Default::default()
-    }
-}
-fn pane_id(pane: &PaneInfo) -> PaneId {
-    if pane.is_plugin {
-        PaneId::Plugin(pane.id)
-    } else {
-        PaneId::Terminal(pane.id)
-    }
-}
 fn fit(value: &str, columns: usize) -> String {
     let mut result = String::new();
     for ch in value.chars().filter(|c| !c.is_control()) {
@@ -1620,9 +1774,389 @@ mod tests {
             },
             ..Default::default()
         };
-        bar.sessions = vec![session];
+        bar.browser.sessions = vec![session];
         bar.clients.entry(1).or_default().mode.session_name = Some("alpha".into());
         bar
+    }
+    fn working_bar() -> Sidebar {
+        let mut bar = ready();
+        bar.browser.sessions[0].panes.panes.get_mut(&0).unwrap()[0]
+            .attention
+            .status = AttentionStatus::Working;
+        bar
+    }
+    #[test]
+    fn animation_advances_visible_markers_without_rebuilding_or_querying() {
+        let mut bar = working_bar();
+        crate::output::take_captured();
+        bar.render(24, 22, 1, 1);
+        let mut output = crate::output::take_captured();
+        assert!(
+            output.contains(session_manager::attention::frame(
+                0,
+                !bar.clients[&1].mode.capabilities.arrow_fonts
+            )),
+            "raw ANSI sidebar must display the working glyph, not protocol byte numbers: {output}"
+        );
+        let builds = bar.row_builds.get();
+        let queries = bar.focus_queries.get();
+        bar.intents.clear();
+        let mut requests = bar.take_animation_timer_requests();
+        assert_eq!(
+            requests.len(),
+            1,
+            "visible work needs exactly one animation timer"
+        );
+        let mut frames = BTreeSet::new();
+        for now in [100, 200, 300] {
+            assert!(
+                output.contains("shell"),
+                "a timer frame must replay the complete sidebar"
+            );
+            frames.insert(output.clone());
+            let ticket = requests.pop().unwrap().ticket;
+            assert_eq!(
+                bar.animation_tick(ticket, now),
+                RenderResponse::Slots(vec![1])
+            );
+            bar.render(24, 22, 1, 1);
+            output = crate::output::take_captured();
+            requests = bar.take_animation_timer_requests();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(
+                bar.row_builds.get(),
+                builds,
+                "animation must reuse the tree cache"
+            );
+            assert_eq!(
+                bar.focus_queries.get(),
+                queries,
+                "animation must not query focus"
+            );
+            assert!(
+                bar.intents.is_empty(),
+                "animation must not request previews or host actions"
+            );
+            assert!(
+                bar.take_timer_requests().is_empty(),
+                "animation must not create inventory timers"
+            );
+        }
+        assert_eq!(
+            frames.len(),
+            3,
+            "unchanging status must still produce different visible frames"
+        );
+    }
+    #[test]
+    fn animation_replays_idle_sibling_clients_without_formatting() {
+        let mut bar = working_bar();
+        for id in 8..40 {
+            bar.browser.sessions[0]
+                .panes
+                .panes
+                .get_mut(&0)
+                .unwrap()
+                .push(PaneInfo {
+                    id,
+                    title: format!("idle-{id}"),
+                    ..Default::default()
+                });
+        }
+        bar.render(24, 22, 1, 1);
+        bar.render(12, 22, 1, 2);
+        press(&mut bar, 2, "End");
+        bar.render(12, 22, 1, 2);
+        assert!(bar.animation_views.contains(&(1, 1)));
+        assert!(!bar.animation_views.contains(&(1, 2)));
+        let paints = bar.full_paints;
+        let timer = bar.take_animation_timer_requests().pop().unwrap();
+        bar.animation_tick(timer.ticket, 100);
+        bar.render(24, 22, 1, 1);
+        bar.render(12, 22, 1, 2);
+        assert_eq!(
+            bar.full_paints, paints,
+            "slot-wide animation must replay idle sibling frames too"
+        );
+    }
+    #[test]
+    fn visibility_for_other_bar_roles_keeps_sidebar_state_and_cache() {
+        let mut bar = working_bar();
+        bar.render(24, 22, 1, 1);
+        let response = bar.update(
+            &Event::Visible(false),
+            EventContext {
+                slot_id: Some(99),
+                client_id: Some(1),
+            },
+        );
+        assert_eq!(response, RenderResponse::Nothing);
+        assert!(
+            bar.invisible_views.is_empty(),
+            "sibling bar slots must not accumulate visibility state"
+        );
+        assert!(
+            bar.animation_frames.contains_key(&(1, 1)),
+            "sibling visibility must preserve cached sidebar frames"
+        );
+    }
+    #[test]
+    fn animation_stops_while_hidden_and_late_tickets_cannot_restart_removed_views() {
+        let mut bar = working_bar();
+        bar.render(24, 22, 1, 1);
+        let first = bar
+            .take_animation_timer_requests()
+            .pop()
+            .expect("working view arms animation");
+        bar.update(
+            &Event::Visible(false),
+            EventContext {
+                slot_id: Some(1),
+                client_id: Some(1),
+            },
+        );
+        assert_eq!(
+            bar.animation_tick(first.ticket, 100),
+            RenderResponse::Nothing
+        );
+        assert!(bar.take_animation_timer_requests().is_empty());
+        bar.update(
+            &Event::Visible(true),
+            EventContext {
+                slot_id: Some(1),
+                client_id: Some(1),
+            },
+        );
+        bar.render(24, 22, 1, 1);
+        let second = bar
+            .take_animation_timer_requests()
+            .pop()
+            .expect("visible already-working view restarts");
+        assert_ne!(first.ticket, second.ticket);
+        bar.slot_removed(1);
+        assert_eq!(
+            bar.animation_tick(second.ticket, 200),
+            RenderResponse::Nothing
+        );
+        assert!(bar.take_animation_timer_requests().is_empty());
+        bar.reset();
+        bar.slots.insert(1, SlotConfig::new(&BTreeMap::new()));
+        bar.client_connected(1);
+        assert_eq!(
+            bar.animation_tick(first.ticket, 300),
+            RenderResponse::Nothing
+        );
+    }
+    #[test]
+    fn animation_preserves_full_compact_labels_and_changes_their_style() {
+        for (name, cols) in [("z", 3), ("z", 4), ("界", 3), ("界", 4)] {
+            let mut bar = ready();
+            bar.clients.get_mut(&1).unwrap().mode.session_name = None;
+            bar.browser.sessions = (1..=10)
+                .map(|i| SessionInfo {
+                    name: if i == 10 {
+                        name.into()
+                    } else {
+                        format!("a{i:02}")
+                    },
+                    tabs: vec![TabInfo {
+                        tab_id: 42,
+                        name: "work".into(),
+                        ..Default::default()
+                    }],
+                    panes: PaneManifest {
+                        panes: [(
+                            0,
+                            vec![PaneInfo {
+                                id: 7,
+                                title: "agent".into(),
+                                attention: PaneAttention {
+                                    status: if i == 10 {
+                                        AttentionStatus::Working
+                                    } else {
+                                        AttentionStatus::Idle
+                                    },
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            }],
+                        )]
+                        .into_iter()
+                        .collect(),
+                    },
+                    ..Default::default()
+                })
+                .collect();
+            crate::output::take_captured();
+            bar.render(48, cols, 1, 1);
+            let before = crate::output::take_captured();
+            let ticket = bar
+                .take_animation_timer_requests()
+                .pop()
+                .expect("compact work must animate even with no free glyph cell")
+                .ticket;
+            bar.animation_tick(ticket, 100);
+            bar.render(48, cols, 1, 1);
+            let after = crate::output::take_captured();
+            let label = compact_label(name, 10);
+            let capture = |raw: &str| {
+                let grid = zellij_server::styled_snapshot::plugin_grid(
+                    raw,
+                    48,
+                    cols,
+                    Style::default(),
+                    false,
+                );
+                let lines = grid.as_character_lines();
+                let styled = zellij_server::styled_snapshot::styled_cells(&lines);
+                let row = styled
+                    .iter()
+                    .find(|row| {
+                        row.iter()
+                            .map(|cell| cell.text.as_str())
+                            .collect::<String>()
+                            .starts_with(&label)
+                    })
+                    .expect("compact identity label remains intact");
+                (
+                    row.iter()
+                        .map(|cell| cell.text.as_str())
+                        .collect::<String>(),
+                    row.iter()
+                        .map(|cell| cell.style.clone())
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let a = capture(&before);
+            let b = capture(&after);
+            assert_eq!(a.0, b.0, "animation cannot replace compact identity text");
+            assert_ne!(
+                a.1, b.1,
+                "a full compact label must visibly animate its style"
+            );
+        }
+    }
+    #[test]
+    fn animation_is_idle_for_muted_disabled_and_finished_work() {
+        for status in [
+            AttentionStatus::Idle,
+            AttentionStatus::Done,
+            AttentionStatus::NeedsYou,
+            AttentionStatus::Failed,
+        ] {
+            let mut bar = working_bar();
+            bar.browser.sessions[0].panes.panes.get_mut(&0).unwrap()[0]
+                .attention
+                .status = status;
+            bar.render(24, 22, 1, 1);
+            assert!(
+                bar.take_animation_timer_requests().is_empty(),
+                "{status:?} must not run the working timer"
+            );
+        }
+        let mut muted = working_bar();
+        muted.browser.sessions[0].panes.panes.get_mut(&0).unwrap()[0]
+            .attention
+            .muted = Some(MuteScope::Pane);
+        muted.render(24, 22, 1, 1);
+        assert!(muted.take_animation_timer_requests().is_empty());
+        let mut disabled = working_bar();
+        disabled.update(
+            &Event::GlobalAttentionUpdate(GlobalAttention {
+                attention_disabled: true,
+                ..Default::default()
+            }),
+            EventContext {
+                slot_id: None,
+                client_id: None,
+            },
+        );
+        disabled.render(24, 22, 1, 1);
+        assert!(disabled.take_animation_timer_requests().is_empty());
+        let mut stopped = working_bar();
+        stopped.render(24, 22, 1, 1);
+        let ticket = stopped
+            .take_animation_timer_requests()
+            .pop()
+            .unwrap()
+            .ticket;
+        let mut sessions = stopped.browser.sessions.clone();
+        sessions[0].panes.panes.get_mut(&0).unwrap()[0]
+            .attention
+            .status = AttentionStatus::Done;
+        stopped.update(
+            &Event::SessionUpdate(sessions, vec![]),
+            EventContext {
+                slot_id: None,
+                client_id: None,
+            },
+        );
+        stopped.render(24, 22, 1, 1);
+        assert_eq!(stopped.animation_tick(ticket, 100), RenderResponse::Nothing);
+        assert!(stopped.take_animation_timer_requests().is_empty());
+    }
+    #[test]
+    fn animation_shares_one_timer_across_slots_and_clients_and_survives_role_replacement() {
+        let mut bar = working_bar();
+        bar.slots.insert(2, SlotConfig::new(&BTreeMap::new()));
+        bar.client_connected(2);
+        for (slot, client) in [(1, 1), (2, 1), (2, 2)] {
+            bar.render(24, 22, slot, client);
+        }
+        let requests = bar.take_animation_timer_requests();
+        assert_eq!(requests.len(), 1);
+        bar.slot_removed(1);
+        bar.client_disconnected(1);
+        assert_eq!(
+            bar.animation_tick(requests[0].ticket, 100),
+            RenderResponse::Slots(vec![2])
+        );
+        let old = bar.take_animation_timer_requests().pop().unwrap();
+        bar.slot_removed(2);
+        bar.reset();
+        let mut replacement = working_bar();
+        replacement.animation_gate = std::mem::take(&mut bar.animation_gate);
+        replacement.render(24, 22, 1, 1);
+        let new = replacement.take_animation_timer_requests().pop().unwrap();
+        assert_ne!(old.ticket, new.ticket);
+        assert_eq!(
+            replacement.animation_tick(old.ticket, 200),
+            RenderResponse::Nothing
+        );
+        assert_eq!(
+            replacement.animation_tick(new.ticket, 200),
+            RenderResponse::Slots(vec![1])
+        );
+    }
+    #[test]
+    fn animation_timer_routing_does_not_poll_inventory_or_rebuild_rows() {
+        let mut state = crate::State::default();
+        state.slot_added(Slot {
+            id: 1,
+            kind: SlotKind::Pane,
+            configuration: [("role".into(), "sidebar".into())].into(),
+        });
+        state.sidebar = working_bar();
+        state.sidebar.take_timer_requests();
+        state.render(24, 22, 1, 1);
+        let builds = state.sidebar.row_builds.get();
+        let queries = state.sidebar.focus_queries.get();
+        state.sidebar.intents.clear();
+        assert_eq!(
+            state.dispatch_timer(
+                &Event::Timer(0.1),
+                EventContext {
+                    slot_id: None,
+                    client_id: None
+                }
+            ),
+            RenderResponse::Slots(vec![1])
+        );
+        state.render(24, 22, 1, 1);
+        assert_eq!(state.sidebar.row_builds.get(), builds);
+        assert_eq!(state.sidebar.focus_queries.get(), queries);
+        assert!(state.sidebar.intents.is_empty());
+        assert!(state.sidebar.take_timer_requests().is_empty());
     }
     #[test]
     fn missing_live_metadata_requests_a_preview_without_attention_inventory() {
@@ -1737,15 +2271,15 @@ mod tests {
     #[test]
     fn inactive_tabs_do_not_mark_their_remembered_pane_active() {
         let mut bar = ready();
-        let mut tab = bar.sessions[0].tabs[0].clone();
+        let mut tab = bar.browser.sessions[0].tabs[0].clone();
         tab.active = false;
         tab.position = 1;
         tab.tab_id = 99;
         tab.name = "background".into();
-        bar.sessions[0].tabs.push(tab);
-        let mut pane = bar.sessions[0].panes.panes[&0][0].clone();
+        bar.browser.sessions[0].tabs.push(tab);
+        let mut pane = bar.browser.sessions[0].panes.panes[&0][0].clone();
         pane.id = 8;
-        bar.sessions[0].panes.panes.insert(1, vec![pane]);
+        bar.browser.sessions[0].panes.panes.insert(1, vec![pane]);
         let rows = bar.rows(1, false);
         let row = rows
             .iter()
@@ -1793,7 +2327,7 @@ mod tests {
             bar.render(24, 22, 1, 1);
         }
         assert_eq!(bar.row_builds.get(), 0);
-        let mut sessions = bar.sessions.clone();
+        let mut sessions = bar.browser.sessions.clone();
         sessions[0].tabs[0].name = "renamed".into();
         bar.update(
             &Event::SessionUpdate(sessions, vec![]),
@@ -1917,7 +2451,7 @@ mod tests {
     fn sidebar_round2_pinned_action_and_scrolled_hit_mapping() {
         let mut bar = ready();
         for id in 10..35 {
-            bar.sessions[0]
+            bar.browser.sessions[0]
                 .panes
                 .panes
                 .get_mut(&0)
@@ -2005,10 +2539,10 @@ mod tests {
     #[test]
     fn sidebar_current_client_overlay_does_not_replace_other_sessions() {
         let mut bar = example();
-        let mut peer = bar.sessions[0].clone();
+        let mut peer = bar.browser.sessions[0].clone();
         peer.name = "beta".into();
         peer.is_current_session = false;
-        bar.sessions.push(peer);
+        bar.browser.sessions.push(peer);
         bar.clients.get_mut(&1).unwrap().tabs = Some(vec![TabInfo {
             name: "renamed".into(),
             tab_id: 42,
@@ -2028,7 +2562,7 @@ mod tests {
     #[test]
     fn sidebar_attention_and_activity_are_independent() {
         let mut bar = example();
-        bar.sessions[0].panes.panes.get_mut(&0).unwrap()[0]
+        bar.browser.sessions[0].panes.panes.get_mut(&0).unwrap()[0]
             .attention
             .status = AttentionStatus::NeedsYou;
         let rows = bar.rows(1, false);
@@ -2056,7 +2590,7 @@ mod tests {
         bar
     }
     fn opening_width(bar: &mut Sidebar, client: ClientId, columns: usize) {
-        let mut tab = bar.sessions[0].tabs[0].clone();
+        let mut tab = bar.browser.sessions[0].tabs[0].clone();
         tab.display_area_columns = columns;
         tab.viewport_columns = columns.saturating_sub(22);
         bar.update(
@@ -2247,7 +2781,7 @@ mod tests {
     #[test]
     fn sidebar_tab_activation_remembers_the_content_pane_before_sidebar_focus() {
         let mut bar = ready();
-        let mut manifest = bar.sessions[0].panes.clone();
+        let mut manifest = bar.browser.sessions[0].panes.clone();
         manifest.panes.get_mut(&0).unwrap()[0].is_focused = false;
         manifest.panes.get_mut(&0).unwrap().push(PaneInfo {
             id: 8,
@@ -2278,10 +2812,10 @@ mod tests {
     #[test]
     fn sidebar_activation_uses_stable_tab_identity_after_reordering() {
         let mut bar = ready();
-        let mut peer = bar.sessions[0].clone();
+        let mut peer = bar.browser.sessions[0].clone();
         peer.name = "beta".into();
         peer.tabs[0].position = 3;
-        bar.sessions.push(peer);
+        bar.browser.sessions.push(peer);
         bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Tab("beta".into(), 42));
         press(&mut bar, 1, "Enter");
         assert_eq!(
@@ -2310,9 +2844,68 @@ mod tests {
         assert_eq!(bar.intents.last(), Some(&Intent::Width(1, 22)));
     }
     #[test]
+    fn sidebar_persisted_peer_inventory_excludes_internal_plugins_but_keeps_content_plugins() {
+        let mut bar = ready();
+        let mut peer = bar.browser.sessions[0].clone();
+        peer.name = "beta".into();
+        peer.is_current_session = false;
+        for (index, url) in [
+            "zellij:bars",
+            "zellij:tab-bar",
+            "zellij:status-bar",
+            "zellij:compact-bar",
+            "sidebar",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let id = 10 + index as u32;
+            peer.panes.panes.get_mut(&0).unwrap().push(PaneInfo {
+                id,
+                is_plugin: true,
+                is_suppressed: index == 0,
+                plugin_url: Some((*url).into()),
+                title: format!("(.) - {url}"),
+                ..Default::default()
+            });
+            peer.plugins.insert(
+                id,
+                PluginInfo {
+                    location: (*url).into(),
+                    configuration: [("role".into(), "link".into())].into_iter().collect(),
+                },
+            );
+        }
+        peer.panes.panes.get_mut(&0).unwrap().push(PaneInfo {
+            id: 20,
+            is_plugin: true,
+            plugin_url: Some("zellij:strider".into()),
+            title: "files".into(),
+            ..Default::default()
+        });
+        // Peer snapshots preserve pane URLs but omit the plugin configuration map.
+        let peer = SessionInfo::from_string(&peer.to_string(), "alpha").unwrap();
+        assert!(peer.plugins.is_empty());
+        bar.browser.sessions.push(peer);
+        let rows = bar.rows(1, false);
+        assert!(rows.iter().any(|row| row.text.contains("files")));
+        assert!(rows.iter().any(|row| row.text.contains("shell")));
+        assert!(
+            !rows.iter().any(|row| row.text.contains("(.) -")),
+            "persisted peer UI panes must not become selectable sidebar entries"
+        );
+        bar.clients.get_mut(&1).unwrap().cursor =
+            Some(Node::Pane("beta".into(), 42, PaneId::Plugin(20)));
+        press(&mut bar, 1, "Enter");
+        assert_eq!(
+            bar.intents.last(),
+            Some(&Intent::Switch("beta".into(), 0, Some(PaneId::Plugin(20))))
+        );
+    }
+    #[test]
     fn sidebar_application_plugin_ids_are_scoped_to_their_session() {
         let mut bar = ready();
-        let mut peer = bar.sessions[0].clone();
+        let mut peer = bar.browser.sessions[0].clone();
         peer.name = "beta".into();
         peer.panes.panes.get_mut(&0).unwrap().push(PaneInfo {
             id: 1,
@@ -2320,7 +2913,7 @@ mod tests {
             title: "file picker".into(),
             ..Default::default()
         });
-        bar.sessions.push(peer);
+        bar.browser.sessions.push(peer);
         assert!(bar
             .rows(1, false)
             .iter()
@@ -2331,7 +2924,7 @@ mod tests {
         let mut bar = ready();
         bar.clients.get_mut(&1).unwrap().cursor =
             Some(Node::Pane("alpha".into(), 42, PaneId::Terminal(7)));
-        bar.sessions[0].panes.panes.clear();
+        bar.browser.sessions[0].panes.panes.clear();
         bar.reconcile(1, false);
         assert_eq!(bar.clients[&1].cursor, Some(Node::Tab("alpha".into(), 42)));
         press(&mut bar, 1, "Enter");
@@ -2339,7 +2932,7 @@ mod tests {
             .intents
             .iter()
             .any(|intent| matches!(intent, Intent::Focus(PaneId::Terminal(7)))));
-        bar.sessions.clear();
+        bar.browser.sessions.clear();
         let mut mode = bar.clients[&1].mode.clone();
         mode.session_name = None;
         bar.update(
@@ -2355,15 +2948,15 @@ mod tests {
     #[test]
     fn sidebar_each_tab_remembers_its_own_content_destination() {
         let mut bar = ready();
-        bar.sessions[0].tabs[0].active = false;
-        bar.sessions[0].tabs.push(TabInfo {
+        bar.browser.sessions[0].tabs[0].active = false;
+        bar.browser.sessions[0].tabs.push(TabInfo {
             name: "logs".into(),
             tab_id: 99,
             position: 1,
             active: true,
             ..Default::default()
         });
-        let mut panes = bar.sessions[0].panes.clone();
+        let mut panes = bar.browser.sessions[0].panes.clone();
         panes.panes.insert(
             1,
             vec![PaneInfo {
@@ -2453,14 +3046,14 @@ mod tests {
                 ..Default::default()
             },
         );
-        bar.sessions[0].connected_clients = 2;
-        bar.sessions[0]
+        bar.browser.sessions[0].connected_clients = 2;
+        bar.browser.sessions[0]
             .pane_history
             .insert(1, vec![PaneId::Terminal(7), PaneId::Plugin(1)]);
-        bar.sessions[0]
+        bar.browser.sessions[0]
             .pane_history
             .insert(2, vec![PaneId::Terminal(8), PaneId::Plugin(1)]);
-        let mut panes = bar.sessions[0].panes.clone();
+        let mut panes = bar.browser.sessions[0].panes.clone();
         panes.panes.get_mut(&0).unwrap().push(PaneInfo {
             id: 8,
             title: "client B".into(),
@@ -2510,11 +3103,11 @@ mod tests {
     #[test]
     fn sidebar_broadcast_panes_before_client_connection_are_retained() {
         let mut bar = Sidebar::default();
-        let mut session = example().sessions.remove(0);
+        let mut session = example().browser.sessions.remove(0);
         session.panes = PaneManifest::default();
-        bar.sessions = vec![session];
+        bar.browser.sessions = vec![session];
         bar.update(
-            &Event::PaneUpdate(example().sessions[0].panes.clone()),
+            &Event::PaneUpdate(example().browser.sessions[0].panes.clone()),
             EventContext::default(),
         );
         bar.client_connected(1);
@@ -2621,12 +3214,13 @@ mod tests {
     #[test]
     fn sidebar_disk_snapshot_cannot_drop_the_current_sessions_live_identity_and_history() {
         let mut bar = ready();
-        bar.sessions[0]
+        bar.browser.sessions[0]
             .pane_history
             .insert(1, vec![PaneId::Terminal(7), PaneId::Plugin(1)]);
         bar.clients.get_mut(&1).unwrap().mode.session_name = None;
         bar.apply_session_snapshot(vec![]);
         assert!(bar
+            .browser
             .sessions
             .iter()
             .any(|s| s.name == "alpha" && s.is_current_session));
@@ -2640,7 +3234,7 @@ mod tests {
     #[test]
     fn sidebar_peer_session_history_does_not_belong_to_the_local_numeric_client() {
         let mut bar = ready();
-        let mut peer = bar.sessions[0].clone();
+        let mut peer = bar.browser.sessions[0].clone();
         peer.name = "beta".into();
         peer.is_current_session = false;
         peer.pane_history.insert(1, vec![PaneId::Terminal(7)]);
@@ -2651,7 +3245,7 @@ mod tests {
             is_focused: true,
             ..Default::default()
         });
-        bar.sessions.push(peer);
+        bar.browser.sessions.push(peer);
         bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Session("beta".into()));
         press(&mut bar, 1, "Enter");
         assert_eq!(
@@ -2664,7 +3258,7 @@ mod tests {
         for (preview, incomplete) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut bar = ready();
             if incomplete {
-                bar.sessions.push(SessionInfo {
+                bar.browser.sessions.push(SessionInfo {
                     name: "beta".into(),
                     ..Default::default()
                 });

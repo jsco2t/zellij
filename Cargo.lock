@@ -469,6 +469,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "session-manager",
  "thiserror 2.0.19",
  "unicode-width 0.2.2",
  "zellij-server",

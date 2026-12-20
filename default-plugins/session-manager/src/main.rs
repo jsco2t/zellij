@@ -7,7 +7,7 @@ mod panel;
 mod remote;
 mod resurrectable_sessions;
 mod session_list;
-mod session_tree;
+use session_manager::session_tree;
 mod single_screen;
 mod timers;
 mod ui;
@@ -81,6 +81,9 @@ pub(crate) struct State {
     is_web_client: bool,
     current_session_last_saved_time: Option<u64>,
     is_visible: bool,
+    animation_gate: session_manager::attention::AnimationGate,
+    animation_only: bool,
+    rendered_dimensions: (usize, usize),
     pub(crate) panel: Panel,
     current_panes: PaneManifest,
     last_tab_count: Option<usize>,
@@ -263,6 +266,8 @@ impl ZellijPlugin for State {
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
+        self.animation_only = false;
+        self.panel.animation_only = false;
         app_panel::begin_event();
         if pipe_message.name == app_panel::VIEW_PIPE {
             if !app_panel::is_enabled() {
@@ -281,6 +286,8 @@ impl ZellijPlugin for State {
         should_render
     }
     fn update(&mut self, event: Event) -> bool {
+        self.animation_only = false;
+        self.panel.animation_only = false;
         app_panel::begin_event();
         let user_input = is_user_choice(&event);
         let attention = matches!(event, Event::GlobalAttentionUpdate(_));
@@ -288,6 +295,10 @@ impl ZellijPlugin for State {
             self.inbox.select_newest_on_arrival = false;
         }
         let mut should_render = self.handle_event(event);
+        if self.animation_only {
+            self.keep_ages_fresh();
+            return should_render;
+        }
         should_render |= self.settle_app_panel_view(user_input, attention);
         should_render |= self.settle_inbox_hold();
         self.keep_ages_fresh();
@@ -320,12 +331,61 @@ impl State {
             .collect();
         self.inbox.forget_closed_panes_here(&open_panes)
     }
+    fn visible_tree_working(&self) -> bool {
+        if self.remote.is_open()
+            || !matches!(self.panel.size, Some(PanelSize::Manager) | None)
+            || (self.panel.is_popup && self.panel.needs_initial_layout)
+            || self.app_quit
+            || self.pending_remote_window.is_some()
+            || self.show_all_keys
+            || self.active_screen != ActiveScreen::SingleScreen
+            || self.single_screen_state.mode != SingleScreenMode::SearchAndSelect
+            || self.renaming_session_name.is_some()
+            || self.show_kill_all_sessions_warning
+            || self.pending_delete_exited
+            || self.pending_session_stop.is_some()
+            || self.no_other_sessions()
+        {
+            return false;
+        }
+        let (rows, cols) = self.rendered_dimensions;
+        let list_cols = if self.panel.size == Some(PanelSize::Manager) && cols >= 60 {
+            Self::sessions_list_cols(cols)
+        } else {
+            cols
+        };
+        let top = if self.is_welcome_screen && self.panel.size.is_some() {
+            wrap_words(WELCOME_TEXT, list_cols.min(90).max(10)).len() + 2
+        } else if self.panel.size == Some(PanelSize::Manager) && self.shows_browser_tabs() {
+            1
+        } else {
+            0
+        };
+        self.panel.visible_tree_working(
+            &self.single_screen_state.render_cache,
+            !self.single_screen_state.search_term.is_empty(),
+            self.single_screen_state.selected_index,
+            rows.saturating_sub(top)
+                .saturating_sub(3 + self.footer_rows_for(cols)),
+        )
+    }
     fn keep_ages_fresh(&mut self) {
         if self.is_visible && self.shows_ages() {
             self.inbox.arm_clock(inbox::now_ms());
         }
-        if self.is_visible && self.inbox_is_shown() {
-            self.inbox.arm_spinner();
+        let tree_working = if self.animation_only {
+            self.panel.tree_drawn && self.panel.tree_paint.has_working()
+        } else {
+            self.visible_tree_working()
+        };
+        let active = self.is_visible
+            && ((self.inbox_is_shown() && self.inbox.has_working_items())
+                || (!self.inbox_is_shown() && tree_working));
+        if let Some(request) = self.animation_gate.arm(inbox::now_ms(), active) {
+            timers::start(
+                timers::TimerOwner::Animation(request.ticket),
+                request.seconds,
+            );
         }
     }
     fn handle_pipe(&mut self, pipe_message: PipeMessage) -> bool {
@@ -360,16 +420,21 @@ impl State {
         }
     }
     fn handle_event(&mut self, event: Event) -> bool {
+        if let Event::SessionUpdate(sessions, _) = &event {
+            self.panel.browser.replace_sessions(sessions.clone());
+        }
         let mut should_render = false;
         match event {
             Event::Timer(_) => match timers::fired() {
+                Some(timers::TimerOwner::Animation(ticket)) => {
+                    self.animation_only =
+                        self.animation_gate.fired(ticket, inbox::now_ms()) && self.is_visible;
+                    self.panel.animation_only = self.animation_only;
+                    return self.animation_only;
+                },
                 Some(timers::TimerOwner::Clock) => {
                     self.inbox.clock_armed = false;
                     return self.is_visible && self.shows_ages();
-                },
-                Some(timers::TimerOwner::Spinner) => {
-                    self.inbox.spinner_armed = false;
-                    return self.is_visible && self.inbox_is_shown();
                 },
                 None => return self.remote.handle_timer(),
             },
@@ -419,6 +484,7 @@ impl State {
                 }
                 self.colors = Colors::new(mode_info.style.colors);
                 self.simplified_ui = mode_info.capabilities.arrow_fonts;
+                self.panel.simplified_markers = !mode_info.capabilities.arrow_fonts;
                 self.inbox.shortcut = inbox::inbox_shortcut(&mode_info);
                 let was_web_client = self.is_web_client;
                 self.is_web_client = mode_info.is_web_client.unwrap_or(false);
@@ -493,6 +559,7 @@ impl State {
                 }
             },
             Event::GlobalAttentionUpdate(global) => {
+                self.panel.attention_index.update(&global);
                 badge_colors::set(&global.badge_colors);
                 self.panel.attention = Some(global.clone());
                 should_render = self.inbox.update_global(global);
@@ -560,6 +627,7 @@ impl State {
                 }
             },
             Event::SessionPreview(preview) => {
+                self.panel.browser.set_preview(&preview);
                 let known = self
                     .panel
                     .tree
@@ -651,6 +719,20 @@ impl State {
     }
 
     fn render_plugin(&mut self, rows: usize, cols: usize) {
+        if self.animation_only && self.rendered_dimensions == (rows, cols) {
+            self.render_plugin_body(rows, cols);
+            if app_panel::is_enabled() {
+                app_panel::render_close_button(cols);
+            }
+            return;
+        }
+        self.animation_only = false;
+        self.panel.animation_only = false;
+        self.panel.tree_drawn = false;
+        self.rendered_dimensions = (rows, cols);
+        self.last_cols = cols;
+        // Timer commands share stdout with UI rendering: schedule before the first UI byte.
+        self.keep_ages_fresh();
         self.inbox.live_view_drawn = false;
         self.inbox.live_layout = None;
         self.inbox.sessions_target = None;
@@ -816,7 +898,9 @@ impl State {
             self.inbox
                 .render_tabs_with(sessions, &remote_entry, 0, 0, cols);
             if self.inbox.tab == BrowserTab::Inbox {
-                self.refresh_inbox_window_help();
+                if !self.animation_only {
+                    self.refresh_inbox_window_help();
+                }
                 let simplified_ui = self.simplified_ui;
                 self.inbox
                     .render_browser(0, 1, cols, rows.saturating_sub(1), simplified_ui);
@@ -3376,6 +3460,13 @@ impl State {
         let Some(suggestions) = self.panel.suggestions.as_ref() else {
             return;
         };
+        self.panel
+            .browser
+            .set_suggestions(suggestions.suggestions.clone());
+        let normalized =
+            self.panel
+                .browser
+                .sessions_for(self.session_name.as_deref(), None, None, None);
         let mut running = vec![];
         let mut resumable = vec![];
         let previous = self.inbox.previous_session();
@@ -3428,39 +3519,12 @@ impl State {
         }
         for suggestion in &suggestions.suggestions {
             if suggestion.is_running {
-                let tab_count = suggestion.tabs.len();
-                let pane_count = suggestion
-                    .tabs
-                    .iter()
-                    .flat_map(|t| t.panes.iter())
-                    .filter(|p| !p.is_plugin)
-                    .count();
-                let connected_users = suggestion.connected_clients;
-                let tabs = (0..tab_count)
-                    .map(|position| crate::ui::TabUiInfo {
-                        name: format!("Tab #{}", position + 1),
-                        panes: if position == 0 {
-                            (0..pane_count)
-                                .map(|pane_id| crate::ui::PaneUiInfo {
-                                    name: String::new(),
-                                    exit_code: None,
-                                    pane_id: pane_id as u32,
-                                    is_plugin: false,
-                                })
-                                .collect()
-                        } else {
-                            vec![]
-                        },
-                        position,
-                    })
-                    .collect();
-                running.push(SessionUiInfo {
-                    name: suggestion.name.clone(),
-                    tabs,
-                    connected_users,
-                    is_current_session: false,
-                    creation_time: std::time::Duration::from_secs(suggestion.created_secs_ago),
-                });
+                if let Some(session) = normalized.iter().find(|s| s.name == suggestion.name) {
+                    let mut row = SessionUiInfo::from_session_info(session);
+                    row.creation_time = std::time::Duration::from_secs(suggestion.created_secs_ago);
+                    row.is_current_session = false;
+                    running.push(row);
+                }
             } else {
                 resumable.push((
                     suggestion.name.clone(),
@@ -3468,11 +3532,9 @@ impl State {
                 ));
             }
         }
-        for suggestion in &suggestions.suggestions {
-            if suggestion.is_running && !suggestion.tabs.is_empty() {
-                self.panel
-                    .tree
-                    .set_children_from_tabs(&suggestion.name, &suggestion.tabs);
+        for session in &normalized {
+            if !session.tabs.is_empty() {
+                self.panel.tree.set_children_from_session(session);
             }
         }
         let insert_at = ordered_names
@@ -3861,7 +3923,7 @@ impl State {
         else {
             return false;
         };
-        let (tab, pane) = match row.node {
+        let (_tab, pane) = match row.node {
             TreeNode::Exited => {
                 self.panel.tree.toggle(&row);
                 self.panel.tree.follow = true;
@@ -3875,16 +3937,18 @@ impl State {
         if !is_running {
             return false;
         }
-        let pane_id = pane.and_then(|pane| {
-            self.panel
-                .tree
-                .children
-                .get(&row.session)
-                .and_then(|tabs| tabs.get(tab))
-                .and_then(|t| t.panes.get(pane))
-                .map(|p| (p.id, p.is_plugin))
-        });
-        self.open_session_at(&row.session, true, Some(tab), pane_id);
+        let Some(target) = self.panel.tree.activation_target(&row.session, row.node) else {
+            return false;
+        };
+        let pane_id = if pane.is_some() {
+            target.pane_id.map(|id| match id {
+                PaneId::Terminal(id) => (id, false),
+                PaneId::Plugin(id) => (id, true),
+            })
+        } else {
+            None
+        };
+        self.open_session_at(&row.session, true, Some(target.tab_position), pane_id);
         if self.is_welcome_screen {
             quit_zellij();
             return true;
@@ -5611,5 +5675,25 @@ mod sessions_live_view_tests {
             .rows
             .iter()
             .any(|row| row.session == "here"));
+    }
+}
+
+#[cfg(test)]
+mod animation_routing_tests {
+    use super::*;
+    #[test]
+    fn pipe_events_leave_animation_only_mode_before_changing_the_view() {
+        let mut state = State::default();
+        state.animation_only = true;
+        state.panel.animation_only = true;
+        state.pipe(PipeMessage {
+            source: PipeSource::Keybind,
+            name: "unrelated".into(),
+            payload: None,
+            args: Default::default(),
+            is_private: true,
+        });
+        assert!(!state.animation_only);
+        assert!(!state.panel.animation_only);
     }
 }

@@ -541,6 +541,11 @@ impl GuestResizer {
 }
 
 impl TestClient {
+    /// Observe subsequent terminal output without repeatedly replaying screen history.
+    pub fn set_stdout_tap(&self, sender: crossbeam::channel::Sender<Vec<u8>>) {
+        self.fake_client_handle.client_screen.set_stdout_tap(sender);
+    }
+
     pub fn send_stdin(&self, bytes: &[u8]) {
         self.fake_client_handle
             .stdin_tx

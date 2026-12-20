@@ -52,6 +52,12 @@ marked. Panes needing input use `!`. A full-row background marks the navigation
 selection; active locations and urgency remain visible through `*` and `!`.
 The frame accent indicates keyboard focus.
 
+The sidebar and full session manager use the same session-tree, navigation-target,
+and attention rules. An entry whose attention state is Working has an animated
+marker beside its name. The animation continues without new pane-title or terminal
+output updates, including after switching or attaching to a session. It stops when
+the entry stops working or becomes muted; entries needing input retain their urgency.
+
 ## Collapse and configuration
 
 While the sidebar is focused in normal or locked mode, Tab toggles between the default
@@ -70,6 +76,11 @@ pending attention tracking shows `-w`. Session and tab initials with one-based i
 follow the Inbox block. Pane entries are hidden,
 and gaps separate sessions. Three cells hold each label; the fourth draws the right
 boundary. Enter keeps the same activation behavior.
+
+Working entries use a spare label cell for the animation. When the label fills all
+three cells, its underline animates instead, preserving the session or tab identity.
+Simplified UI uses ASCII spinner frames. Hidden views and views with no visible
+working entries do not run an animation timer.
 
 Mouse controls follow the pane click preference: with the default
 `mouse_click_through false`, first click to focus the sidebar, then click the control.
@@ -169,6 +180,8 @@ sessions created by the test process:
 
 ```sh
 ZELLIJ_TEST_SERIAL=1 cargo test -p zellij-integration-tests --test sidebar \
+    --test sidebar_dynamic \
+    --test sidebar_peer_inventory \
     -- --test-threads=1
 ```
 
@@ -178,3 +191,20 @@ They also measure 64 individual arrow-key movements at 256×66 across periodic
 refreshes, requiring 95% of the visible selection updates within 50 milliseconds.
 That check parses each incoming frame incrementally so terminal history replay
 does not inflate the input-to-display measurement.
+
+The dynamic checks also exercise those individual-arrow timings while an agent is
+working in a long hierarchy. They verify that markers keep advancing without new
+status updates and that switching preserves the source session and agent.
+
+The peer-inventory check enables saved metadata and background plugins. It verifies
+that internal UI plugins stay out of the tree after activating a sidebar entry.
+
+Run the native animation checks separately:
+
+```sh
+cargo test -p bars animation_
+cargo test -p session-manager
+```
+
+These check cached-frame reuse, timer lifecycle, and the absence of inventory,
+preview, focus, or geometry requests during sidebar animation ticks.

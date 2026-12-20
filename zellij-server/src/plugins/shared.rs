@@ -802,15 +802,27 @@ pub fn resize_job(
     }
 }
 
+fn visibility_changes(
+    before: &HashSet<(PluginId, ClientId)>,
+    after: &HashSet<(PluginId, ClientId)>,
+) -> Vec<((PluginId, ClientId), bool)> {
+    before
+        .difference(after)
+        .map(|target| (*target, false))
+        .chain(after.difference(before).map(|target| (*target, true)))
+        .collect()
+}
+
 pub fn visibility_job(
     senders: ThreadSenders,
     plugin_map: Arc<Mutex<PluginMap>>,
     instance_id: PluginId,
     visible_slots: HashMap<ClientId, HashSet<PluginId>>,
 ) {
-    let Some((running_plugin, _subscriptions)) = lookup(&plugin_map, instance_id) else {
+    let Some((running_plugin, subscriptions)) = lookup(&plugin_map, instance_id) else {
         return;
     };
+    let observes_visibility = subscriptions.lock().unwrap().contains(&EventType::Visible);
     let mut running_plugin = running_plugin.lock().unwrap();
     let before: HashSet<(PluginId, ClientId)> = targets_for(&running_plugin, &RenderResponse::All)
         .into_iter()
@@ -818,12 +830,33 @@ pub fn visibility_job(
     if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
         shared.visible_slots = visible_slots;
     }
-    let newly_visible: Vec<(PluginId, ClientId)> =
-        targets_for(&running_plugin, &RenderResponse::All)
-            .into_iter()
-            .filter(|target| !before.contains(target))
-            .collect();
-    if let Err(e) = render_and_send(&senders, &mut running_plugin, newly_visible) {
+    let after: HashSet<_> = targets_for(&running_plugin, &RenderResponse::All)
+        .into_iter()
+        .collect();
+    let mut render = RenderResponse::Nothing;
+    if observes_visibility {
+        for ((slot_id, client_id), visible) in visibility_changes(&before, &after) {
+            match call_update(
+                &mut running_plugin,
+                &Event::Visible(visible),
+                None,
+                EventContext {
+                    slot_id: Some(slot_id),
+                    client_id: Some(client_id),
+                },
+            ) {
+                Ok(Some(requested)) => render = render.merge(requested),
+                Ok(None) => {},
+                Err(e) => {
+                    report_instance_error(&senders, &running_plugin, e);
+                    return;
+                },
+            }
+        }
+    }
+    let mut targets: HashSet<_> = targets_for(&running_plugin, &render).into_iter().collect();
+    targets.extend(after.difference(&before).copied());
+    if let Err(e) = render_and_send(&senders, &mut running_plugin, targets.into_iter().collect()) {
         report_instance_error(&senders, &running_plugin, e);
     }
 }
@@ -959,6 +992,22 @@ mod tests {
         bytes.push(section.len() as u8);
         bytes.extend(section);
         bytes
+    }
+
+    #[test]
+    fn shared_visibility_notifies_hidden_and_restored_clients_once() {
+        let before = [(1, 1), (1, 2), (2, 1)].into_iter().collect();
+        let after = [(1, 2), (2, 2)].into_iter().collect();
+        let changes: std::collections::BTreeSet<_> =
+            visibility_changes(&before, &after).into_iter().collect();
+        assert_eq!(
+            changes,
+            [((1, 1), false), ((2, 1), false), ((2, 2), true)]
+                .into_iter()
+                .collect()
+        );
+        assert!(visibility_changes(&after, &after).is_empty());
+        assert_eq!(visibility_changes(&after, &HashSet::new()).len(), 2);
     }
 
     #[test]

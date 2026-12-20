@@ -50,6 +50,7 @@ pub struct DetailsColorRanges {
 /// and timer re-renders reuse the cached data.
 #[derive(Default)]
 pub struct UnifiedResultsRenderCache {
+    pub revision: u64,
     /// Filtered rows (current session excluded), with pre-formatted strings.
     pub rows: Vec<CachedRowData>,
     /// Max column widths across all cached rows.
@@ -61,6 +62,7 @@ pub struct UnifiedResultsRenderCache {
 impl UnifiedResultsRenderCache {
     /// Rebuild the cache from the current `unified_results`.
     pub fn rebuild(&mut self, results: &[UnifiedSearchResult]) {
+        self.revision = self.revision.wrapping_add(1);
         self.rows.clear();
         self.full_name_width = 0;
         self.full_details_width = 0;
