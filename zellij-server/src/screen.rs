@@ -5966,7 +5966,7 @@ impl Screen {
                 self.pane_render_subscribers.values().any(|s| s.ansi);
 
             for (tab_index, tab) in &mut self.tabs {
-                if tab.has_selectable_tiled_panes() {
+                if tab.has_selectable_content_panes() {
                     // Pass None for normal client rendering
                     tab.render(&mut output, None)
                         .context(err_context)

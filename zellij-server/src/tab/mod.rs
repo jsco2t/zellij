@@ -6450,6 +6450,28 @@ impl Tab {
         let selectable_tiled_panes = self.tiled_panes.get_panes().filter(|(_, p)| p.selectable());
         selectable_tiled_panes.count() > 0
     }
+    /// Navigation UI must not keep an otherwise empty tab alive. Floating panes
+    /// and hidden stack members still own content even without a tiled terminal.
+    pub fn has_selectable_content_panes(&self) -> bool {
+        self.get_selectable_tiled_panes()
+            .chain(self.get_selectable_floating_panes())
+            .chain(
+                self.suppressed_stack_list_members()
+                    .filter(|(_, p)| p.selectable()),
+            )
+            .any(|(_, pane)| {
+                !pane.invoked_with().as_ref().is_some_and(|run| {
+                    run.get_run_plugin().is_some_and(|plugin| {
+                        zellij_utils::input::plugins::canonical_plugin_location(&plugin.location)
+                            .display()
+                            == "zellij:bars"
+                    }) && run.bar_names().iter().any(|name| {
+                        bar_role_label(name).is_some()
+                            || matches!(name.as_str(), "mode-hints" | "contextual-help" | "link")
+                    })
+                })
+            })
+    }
     pub fn resize_pty_all_panes(&mut self) -> Result<()> {
         let err_context = || format!("failed to resize PTYs of all panes in tab {}", self.id);
         self.tiled_panes

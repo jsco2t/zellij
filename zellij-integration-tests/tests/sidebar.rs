@@ -13,6 +13,160 @@ const SIZE: Size = Size {
     cols: 120,
     rows: 24,
 };
+
+#[test]
+fn sidebar_last_content_exit_closes_all_clients() {
+    let (mut zellij, terminal) = start(SIDEBAR_LAYOUT, "");
+    ready(&zellij);
+    let peer = zellij.attach_client(SIZE);
+    peer.wait_until("attached client sees content", |grid| {
+        grid.contains("shell-one")
+    });
+    terminal.exit(Some(0));
+    zellij_integration_tests::wait_for("last content exit closes main client", || {
+        zellij.main_client().has_exited()
+    });
+    zellij_integration_tests::wait_for("last content exit closes attached client", || {
+        peer.has_exited()
+    });
+    peer.wait_for_client_to_exit();
+    zellij.wait_for_main_client_to_exit();
+}
+
+#[test]
+fn sidebar_last_content_close_focus_and_explicit_tab_close_exit() {
+    for (collapsed, close_tab, legacy) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let layout = if legacy {
+            SIDEBAR_LAYOUT.replace("zellij:bars", "zellij:compact-bar")
+        } else {
+            SIDEBAR_LAYOUT.to_owned()
+        };
+        let (mut zellij, terminal) = start(&layout, "");
+        ready(&zellij);
+        if collapsed {
+            enter_sidebar(&zellij);
+            zellij.send_stdin(&keys::TAB);
+            terminal.wait_for_size("sidebar collapsed before close", |cols, _| cols == 116);
+            zellij.main_client().send_action(Action::MoveFocus {
+                direction: Direction::Right,
+            });
+        }
+        zellij.main_client().send_action(if close_tab {
+            Action::CloseTab
+        } else {
+            Action::CloseFocus
+        });
+        zellij_integration_tests::wait_for("final close exits client", || {
+            zellij.main_client().has_exited()
+        });
+        zellij.wait_for_main_client_to_exit();
+    }
+}
+
+#[test]
+fn sidebar_empty_tab_closes_and_preserves_other_content_tab() {
+    let (mut zellij, first) = start(SIDEBAR_LAYOUT, "");
+    ready(&zellij);
+    zellij.send_stdin(&keys::ctrl('t'));
+    zellij.send_stdin(&keys::key('n'));
+    let second = zellij.expect_pty_spawn();
+    second.output(b"$ SECOND");
+    zellij.wait_until("second tab ready", |grid| grid.contains("SECOND"));
+    second.exit(Some(0));
+    zellij.wait_until("surviving first tab regains focus", |grid| {
+        grid.contains("$ ") && !grid.contains("SECOND")
+    });
+    assert!(!zellij.main_client().has_exited());
+    first.output(b"SURVIVED");
+    zellij.wait_until("first content remains usable", |grid| {
+        grid.contains("SURVIVED")
+    });
+    zellij.quit();
+}
+
+#[test]
+fn sidebar_keeps_remaining_borderless_and_stacked_content() {
+    for content in [
+        "pane borderless=true name=\"other\"",
+        "pane stacked=true { pane name=\"other\"; pane name=\"hidden\"; }",
+    ] {
+        let layout = SIDEBAR_LAYOUT.replace(
+            "pane name=\"shell-one\" focus=true;",
+            &format!("pane name=\"shell-one\" focus=true; {content};"),
+        );
+        let (mut zellij, first) = start(&layout, "");
+        let other = zellij.expect_pty_spawn();
+        other.output(b"REMAINING");
+        let stacked = if content.contains("stacked") {
+            let active = zellij.expect_pty_spawn();
+            active.output(b"STACK ACTIVE");
+            Some(active)
+        } else {
+            None
+        };
+        first.exit(Some(0));
+        if let Some(active) = stacked {
+            zellij.wait_until("active stack survives", |grid| {
+                grid.contains("STACK ACTIVE")
+            });
+            active.exit(Some(0));
+        }
+        zellij.wait_until("remaining content stays alive", |grid| {
+            grid.contains("REMAINING") && !sidebar_text(grid, 22).contains("shell-one")
+        });
+        assert!(!zellij.main_client().has_exited());
+        zellij.quit();
+    }
+}
+
+#[test]
+fn sidebar_keeps_floating_content_after_last_tiled_terminal_exits() {
+    let layout = SIDEBAR_LAYOUT.replace(
+        "pane name=\"shell-one\" focus=true; }",
+        "pane name=\"shell-one\" focus=true;\n floating_panes {\n pane name=\"floating\"\n }\n }",
+    );
+    let (mut zellij, first) = start(&layout, "");
+    let floating = zellij.expect_pty_spawn();
+    floating.output(b"FLOATING CONTENT");
+    first.exit(Some(0));
+    zellij.wait_until("floating content keeps tab alive", |grid| {
+        grid.contains("FLOATING CONTENT") && !sidebar_text(grid, 22).contains("shell-one")
+    });
+    assert!(!zellij.main_client().has_exited());
+    floating.exit(Some(0));
+    zellij_integration_tests::wait_for("last floating content exit closes tab", || {
+        zellij.main_client().has_exited()
+    });
+    zellij.wait_for_main_client_to_exit();
+}
+
+#[test]
+fn sidebar_keeps_genuine_application_plugin_content() {
+    for location in ["zellij:configuration", "sidebar"] {
+        let layout = SIDEBAR_LAYOUT.replace(
+            "pane name=\"shell-one\" focus=true;",
+            &format!(
+                "pane name=\"shell-one\" focus=true;\n pane {{\n plugin location=\"{location}\"\n }}\n"
+            ),
+        );
+        let (mut zellij, first) = start(
+            &layout,
+            "plugins { sidebar location=\"zellij:configuration\"; }",
+        );
+        zellij.wait_until("application plugin loads", |grid| grid.contains("Settings"));
+        first.exit(Some(0));
+        zellij.wait_until("application plugin survives terminal exit", |grid| {
+            grid.contains("unsaved change")
+        });
+        assert!(!zellij.main_client().has_exited());
+        zellij.quit();
+    }
+}
 const SIDEBAR_LAYOUT: &str = r#"
 layout {
     default_tab_template {
