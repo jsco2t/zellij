@@ -58,7 +58,7 @@ pub struct FloatingPanes {
     // initial_position,
     // last_position)
     senders: ThreadSenders,
-    window_title: Option<String>,
+    window_title: HashMap<ClientId, String>,
     dimmed_clients: HashSet<ClientId>,
     panes_with_logged_render_errors: HashSet<PaneId>,
     fullscreen_covers_ui: Rc<RefCell<bool>>,
@@ -108,7 +108,7 @@ impl FloatingPanes {
             active_panes: ActivePanes::new(&os_input),
             pane_being_moved_with_mouse: None,
             senders,
-            window_title: None,
+            window_title: HashMap::new(),
             dimmed_clients: HashSet::new(),
             panes_with_logged_render_errors: HashSet::new(),
             fullscreen_covers_ui,
@@ -371,7 +371,7 @@ impl FloatingPanes {
         self.z_indices.iter().position(|id| id == &pane_id)
     }
     pub fn toggle_show_panes(&mut self, should_show_floating_panes: bool) {
-        self.window_title = None; // clear so that it will be re-rendered once we toggle back
+        self.window_title.clear(); // clear so that it will be re-rendered once we toggle back
         self.show_panes = should_show_floating_panes;
         if should_show_floating_panes {
             let connected_clients = self.connected_clients.borrow().clone();
@@ -506,6 +506,7 @@ impl FloatingPanes {
             .is_some()
     }
     pub fn set_force_render(&mut self) {
+        self.window_title.clear();
         for pane in self.panes.values_mut() {
             pane.set_should_render(true);
             pane.set_should_render_boundaries(true);

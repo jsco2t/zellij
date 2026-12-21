@@ -265,7 +265,7 @@ impl Pane for MockPane {
     ) -> Option<crate::output::CharacterChunk> {
         unimplemented!()
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
         unimplemented!()
     }
     fn update_name(&mut self, _name: &str) {

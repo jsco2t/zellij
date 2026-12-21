@@ -493,7 +493,7 @@ impl Pane for PluginPane {
     ) -> Option<crate::output::CharacterChunk> {
         None
     }
-    fn render_terminal_title(&mut self, input_mode: InputMode) -> String {
+    fn render_terminal_title(&mut self, input_mode: InputMode, hostname: Option<&str>) -> String {
         let pane_title = if self.pane_name.is_empty() && input_mode == InputMode::RenamePane {
             "Enter name..."
         } else if self.pane_name.is_empty() {
@@ -501,7 +501,7 @@ impl Pane for PluginPane {
         } else {
             &self.pane_name
         };
-        make_terminal_title(pane_title)
+        make_terminal_title(pane_title, hostname)
     }
     fn update_name(&mut self, name: &str) {
         match name {
@@ -1127,6 +1127,21 @@ mod loading_indication_tests {
         );
         pane.set_content_offset(Offset::default());
         pane
+    }
+
+    #[test]
+    fn window_title_hostname_prefixes_plugin_titles_without_changing_the_pane_name() {
+        let mut pane = plugin_pane(vec![1]);
+        for title in ["Plugin title", "Updated plugin title"] {
+            pane.pane_name = title.to_owned();
+            let normal = pane.render_terminal_title(InputMode::Normal, None);
+            let prefixed = pane.render_terminal_title(InputMode::Normal, Some("foo.bar"));
+            assert_eq!(
+                prefixed,
+                normal.replacen("\u{1b}]0;", "\u{1b}]0;[foo.bar] ", 1)
+            );
+            assert_eq!(pane.pane_name, title);
+        }
     }
 
     fn shown_to(pane: &PluginPane, client_id: ClientId) -> String {

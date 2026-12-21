@@ -501,6 +501,7 @@ fn test_client_messages() {
             config_dir: Some(PathBuf::from("/path/to/config/dir")),
             should_ignore_config: true,
             configuration_options: Some(Options {
+                window_title_hostname: None,
                 simplified_ui: Some(true),
                 theme: Some("theme".to_owned()),
                 theme_dark: Some("theme_dark".to_owned()),
@@ -4995,4 +4996,22 @@ fn clear_resurrect_command_wire_roundtrip() {
         pane_id: PaneId::Terminal(3),
         resurrect: None,
     });
+}
+
+#[test]
+fn window_title_hostname_survives_options_protobuf_transport() {
+    use crate::client_server_contract::client_server_contract::Options as ProtoOptions;
+    use prost::Message;
+    for value in [None, Some(false), Some(true)] {
+        let options = Options {
+            window_title_hostname: value,
+            ..Default::default()
+        };
+        let wire = ProtoOptions::from(options).encode_to_vec();
+        let restored: Options = ProtoOptions::decode(wire.as_slice())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(restored.window_title_hostname, value);
+    }
 }

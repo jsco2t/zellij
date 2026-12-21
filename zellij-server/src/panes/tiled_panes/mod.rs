@@ -92,7 +92,7 @@ pub struct TiledPanes {
     fullscreen_is_active: Option<PaneId>,
     fullscreen_covers_ui: Rc<RefCell<bool>>,
     senders: ThreadSenders,
-    window_title: Option<String>,
+    window_title: HashMap<ClientId, String>,
     client_id_to_boundaries: HashMap<ClientId, Boundaries>,
     tombstones_before_increase: Option<(PaneId, Vec<HashMap<PaneId, PaneGeom>>)>,
     tombstones_before_decrease: Option<(PaneId, Vec<HashMap<PaneId, PaneGeom>>)>,
@@ -144,7 +144,7 @@ impl TiledPanes {
             fullscreen_is_active: None,
             fullscreen_covers_ui,
             senders,
-            window_title: None,
+            window_title: HashMap::new(),
             client_id_to_boundaries: HashMap::new(),
             tombstones_before_increase: None,
             tombstones_before_decrease: None,
@@ -1218,6 +1218,7 @@ impl TiledPanes {
         self.panes.contains_key(pane_id)
     }
     pub fn set_force_render(&mut self) {
+        self.window_title.clear();
         for pane in self.panes.values_mut() {
             pane.set_should_render(true);
             pane.set_should_render_boundaries(true);
@@ -1574,7 +1575,7 @@ impl TiledPanes {
         }
         if floating_panes_are_visible {
             // we do this here so that when they are toggled off, we will make sure to re-render the title
-            self.window_title = None;
+            self.window_title.clear();
         }
         Ok(())
     }

@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10638
 expression: fake_document.to_string()
 ---
  
@@ -80,6 +79,10 @@ theme_dir "/tmp/themes"
 //   - false
 // 
 mouse_mode false
+
+// Prefix window titles with the server hostname: [hostname] Normal Window Title
+// Disabled by default. Missing hostnames leave the normal title unchanged.
+// window_title_hostname false
  
 // Toggle having pane frames around the panes
 // Options:

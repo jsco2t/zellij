@@ -878,6 +878,7 @@ pub enum ScreenInstruction {
         simplified_ui: bool,
         default_shell: Option<PathBuf>,
         pane_frame_style: PaneFrameStyle,
+        window_title_hostname: bool,
         copy_command: Option<String>,
         copy_to_clipboard: Option<Clipboard>,
         copy_on_select: bool,
@@ -2159,6 +2160,7 @@ pub(crate) struct Screen {
     default_layout: Box<Layout>,
     default_shell: PathBuf,
     styled_underlines: bool,
+    window_title_hostname: Option<String>,
     osc8_hyperlinks: bool,
     arrow_fonts: bool,
     #[cfg_attr(test, allow(dead_code))]
@@ -2639,6 +2641,7 @@ impl Screen {
             client_host_focused: HashMap::new(),
             hidden_plugins: HashSet::new(),
             client_notification_protocols: HashMap::new(),
+            window_title_hostname: None,
             host_notification_protocol: HostNotificationProtocol::default(),
             client_host_terminal_env: HashMap::new(),
             last_forwarded_osc7: HashMap::new(),
@@ -5958,6 +5961,7 @@ impl Screen {
                 self.structured_render_clients.clone(),
             );
 
+            output.window_title_hostname = self.window_title_hostname.clone();
             output.collect_ansi_pane_contents =
                 self.pane_render_subscribers.values().any(|s| s.ansi);
 
@@ -6137,6 +6141,7 @@ impl Screen {
                     self.structured_render_clients.clone(),
                 );
 
+                watcher_output.window_title_hostname = self.window_title_hostname.clone();
                 let focused_tab_index_of_followed_client_id =
                     *self.active_tab_ids.get(&followed_client_id).unwrap_or(&0);
                 let followed_content_size = self
@@ -9618,6 +9623,14 @@ impl Screen {
         }
         let _ = self.log_and_report_session_state();
     }
+    fn set_window_title_hostname(&mut self, enabled: bool) {
+        if !enabled {
+            self.window_title_hostname = None;
+        } else if self.window_title_hostname.is_none() {
+            self.window_title_hostname = zellij_utils::session_index::hostname();
+        }
+    }
+
     pub fn reconfigure(
         &mut self,
         new_keybinds: SharedKeybinds,
@@ -9626,6 +9639,7 @@ impl Screen {
         simplified_ui: bool,
         default_shell: Option<PathBuf>,
         pane_frame_style: PaneFrameStyle,
+        window_title_hostname: bool,
         copy_command: Option<String>,
         copy_to_clipboard: Option<Clipboard>,
         copy_on_select: bool,
@@ -9690,6 +9704,7 @@ impl Screen {
         self.set_host_notification_protocol(host_notification_protocol);
         self.nested_session_handling = nested_session_handling;
         self.paste_buffer_read_enabled = dangerously_enable_paste_buffer_read;
+        self.set_window_title_hostname(window_title_hostname);
         self.default_mode_info
             .update_arrow_fonts(should_support_arrow_fonts);
         self.default_mode_info
@@ -11169,6 +11184,7 @@ pub(crate) fn screen_thread_main(
     screen.host_theme_dark_styling = host_theme_dark_styling;
     screen.host_theme_light_styling = host_theme_light_styling;
     screen.paste_buffer_read_enabled = dangerously_enable_paste_buffer_read;
+    screen.set_window_title_hostname(config_options.window_title_hostname.unwrap_or(false));
     screen.swap_layout_notification = config_options.swap_layout_notification.unwrap_or(true);
     screen.update_grapheme_clusters(config_options.grapheme_clusters.unwrap_or(true));
     screen
@@ -15010,6 +15026,7 @@ pub(crate) fn screen_thread_main(
                 simplified_ui,
                 default_shell,
                 pane_frame_style,
+                window_title_hostname,
                 copy_to_clipboard,
                 copy_command,
                 copy_on_select,
@@ -15047,6 +15064,7 @@ pub(crate) fn screen_thread_main(
                         simplified_ui,
                         default_shell,
                         pane_frame_style,
+                        window_title_hostname,
                         copy_command,
                         copy_to_clipboard,
                         copy_on_select,

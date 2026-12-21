@@ -103,6 +103,7 @@ fn cursor_inactive_style_text(value: &CursorInactiveStyle) -> String {
 
 fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<String>>) {
     let Options {
+        window_title_hostname,
         simplified_ui,
         theme,
         theme_dark,
@@ -202,6 +203,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::ThemeDir, path_text(theme_dir)),
         (SettingKey::KeybindsDir, path_text(keybinds_dir)),
         (SettingKey::MouseMode, display_text(mouse_mode)),
+        (
+            SettingKey::WindowTitleHostname,
+            display_text(window_title_hostname),
+        ),
         (SettingKey::PaneFrames, display_text(pane_frames)),
         (
             SettingKey::PaneFrameStyle,
@@ -938,6 +943,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::ThemeDir => options.theme_dir = from.theme_dir.clone(),
         SettingKey::KeybindsDir => options.keybinds_dir = from.keybinds_dir.clone(),
         SettingKey::MouseMode => options.mouse_mode = from.mouse_mode,
+        SettingKey::WindowTitleHostname => {
+            options.window_title_hostname = from.window_title_hostname
+        },
         SettingKey::PaneFrames => options.pane_frames = from.pane_frames,
         SettingKey::PaneFrameStyle => options.pane_frame_style = from.pane_frame_style,
         SettingKey::MirrorSession => options.mirror_session = from.mirror_session,

@@ -257,6 +257,13 @@ context_menu {
 //     }
 // }
 
+// Prefix terminal window titles with the server machine's OS hostname.
+// Example: [foo.bar] Normal Window Title
+// Disabled by default; omit or set false to keep existing titles.
+// If no hostname is available, the normal title is preserved.
+//
+// window_title_hostname false
+
 // Toggle between having Zellij lay out panes according to a predefined set of layouts whenever possible
 // Options:
 //   - true (default)

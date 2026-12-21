@@ -1381,6 +1381,10 @@ impl SessionMetaData {
                         .default_shell
                         .or_else(|| env_value(&pane_env, "SHELL").map(PathBuf::from)),
                     pane_frame_style,
+                    window_title_hostname: new_config
+                        .options
+                        .window_title_hostname
+                        .unwrap_or(false),
                     copy_command: new_config.options.copy_command,
                     copy_to_clipboard: new_config.options.copy_clipboard,
                     copy_on_select: new_config.options.copy_on_select.unwrap_or(true),

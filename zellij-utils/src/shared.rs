@@ -133,11 +133,21 @@ pub fn truncate_ansi_line_to_width(line: &str, columns: usize) -> String {
     out
 }
 
-pub fn make_terminal_title(pane_title: &str) -> String {
+pub fn make_terminal_title(pane_title: &str, hostname: Option<&str>) -> String {
+    terminal_title(pane_title, get_session_name().ok().as_deref(), hostname)
+}
+
+fn terminal_title(pane_title: &str, session_name: Option<&str>, hostname: Option<&str>) -> String {
+    let hostname = hostname.map(crate::graphemes::strip_control_characters);
+    let prefix = hostname
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("[{name}] "))
+        .unwrap_or_default();
     let pane_title = crate::graphemes::strip_control_characters(pane_title);
     format!(
-        "\u{1b}]0;{}{}\u{07}",
-        get_session_name()
+        "\u{1b}]0;{}{}{}\u{07}",
+        prefix,
+        session_name
             .map(|n| {
                 let n = crate::graphemes::strip_control_characters(&n).into_owned();
                 if pane_title.is_empty() {
@@ -444,8 +454,48 @@ mod adjust_to_size_tests {
     }
 
     #[test]
+    fn window_title_hostname_prefixes_the_complete_normal_title() {
+        assert_eq!(
+            terminal_title("Normal Window Title", None, Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] Normal Window Title\u{7}"
+        );
+        assert_eq!(
+            terminal_title("編集中", Some("work"), Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] work | 編集中\u{7}"
+        );
+        assert_eq!(
+            terminal_title("", Some("work"), Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] work\u{7}"
+        );
+    }
+
+    #[test]
+    fn window_title_hostname_preserves_disabled_and_missing_host_titles() {
+        for host in [None, Some(""), Some("\u{7}\u{1b}")] {
+            assert_eq!(
+                terminal_title("Normal Window Title", None, host),
+                "\u{1b}]0;Normal Window Title\u{7}"
+            );
+            assert_eq!(terminal_title("", Some("work"), host), "\u{1b}]0;work\u{7}");
+        }
+        assert_eq!(terminal_title("", None, None), "\u{1b}]0;\u{7}");
+    }
+
+    #[test]
+    fn window_title_hostname_strips_controls_without_changing_normal_text() {
+        assert_eq!(
+            terminal_title(
+                "a\u{7}b\u{1b}c",
+                Some("s\u{7}e"),
+                Some("foo\u{1b}.bar\u{7}")
+            ),
+            "\u{1b}]0;[foo.bar] se | abc\u{7}"
+        );
+    }
+
+    #[test]
     fn terminal_title_has_no_control_characters() {
-        let title = make_terminal_title("a\u{7}b\u{1b}c");
+        let title = make_terminal_title("a\u{7}b\u{1b}c", None);
         assert!(title.ends_with("abc\u{7}"));
         assert_eq!(title.matches('\u{1b}').count(), 1);
     }

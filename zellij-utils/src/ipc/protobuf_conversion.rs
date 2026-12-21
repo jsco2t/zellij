@@ -1156,6 +1156,7 @@ impl From<crate::input::options::Options>
         };
 
         Self {
+            window_title_hostname: options.window_title_hostname,
             simplified_ui: options.simplified_ui,
             theme: options.theme,
             theme_dark: options.theme_dark,
@@ -1304,6 +1305,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
         };
 
         Ok(Self {
+            window_title_hostname: options.window_title_hostname,
             simplified_ui: options.simplified_ui,
             theme: options.theme,
             theme_dark: options.theme_dark,

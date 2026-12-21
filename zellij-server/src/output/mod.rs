@@ -1959,6 +1959,7 @@ fn append_sideband_instruction(sideband: &mut Vec<u8>, instruction: &str) {
 
 #[derive(Clone, Debug, Default)]
 pub struct Output {
+    pub(crate) window_title_hostname: Option<String>,
     pre_vte_instructions: HashMap<ClientId, Vec<String>>,
     post_vte_instructions: HashMap<ClientId, Vec<String>>,
     client_character_chunks: HashMap<ClientId, Vec<CharacterChunk>>,

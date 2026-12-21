@@ -3282,6 +3282,9 @@ impl Options {
                 .map(|(string, _entry)| PathBuf::from(string));
         let default_cwd = kdl_property_first_arg_as_string_or_error!(kdl_options, "default_cwd")
             .map(|(string, _entry)| PathBuf::from(string));
+        let window_title_hostname =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "window_title_hostname")
+                .map(|(v, _)| v);
         let pane_frames =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "pane_frames").map(|(v, _)| v);
         let pane_frame_style =
@@ -3590,6 +3593,7 @@ impl Options {
                 .map(|(v, _)| v);
 
         Ok(Options {
+            window_title_hostname,
             simplified_ui,
             theme,
             theme_dark,
@@ -4067,6 +4071,22 @@ impl Options {
         } else {
             None
         }
+    }
+    fn window_title_hostname_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        if self.window_title_hostname.is_none() && !add_comments {
+            return None;
+        }
+        let mut node = KdlNode::new("window_title_hostname");
+        node.push(KdlValue::Bool(self.window_title_hostname.unwrap_or(false)));
+        if add_comments {
+            let commented = if self.window_title_hostname.is_none() {
+                "// "
+            } else {
+                ""
+            };
+            node.set_leading(format!("\n// Prefix window titles with the server hostname: [hostname] Normal Window Title\n// Disabled by default. Missing hostnames leave the normal title unchanged.\n{commented}"));
+        }
+        Some(node)
     }
     fn pane_frames_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
@@ -5857,6 +5877,9 @@ impl Options {
         }
         if let Some(mouse_mode) = self.mouse_mode_to_kdl(add_comments) {
             nodes.push(mouse_mode);
+        }
+        if let Some(window_title_hostname) = self.window_title_hostname_to_kdl(add_comments) {
+            nodes.push(window_title_hostname);
         }
         if let Some(pane_frames) = self.pane_frames_to_kdl(add_comments) {
             nodes.push(pane_frames);
@@ -11641,4 +11664,33 @@ fn the_default_config_offers_to_hide_and_show_bars_in_the_right_click_menu() {
         &config.context_menu.common,
         &ContextMenuAction::Action(Action::ShowBars)
     ));
+}
+
+#[test]
+fn window_title_hostname_config_parses_and_round_trips() {
+    for (source, expected) in [
+        ("window_title_hostname true", Some(true)),
+        ("window_title_hostname false", Some(false)),
+        ("", None),
+    ] {
+        let document: KdlDocument = source.parse().unwrap();
+        let options = Options::from_kdl(&document).unwrap();
+        assert_eq!(options.window_title_hostname, expected, "{source}");
+        let mut serialized = KdlDocument::new();
+        serialized.nodes_mut().extend(options.to_kdl(false));
+        assert_eq!(
+            Options::from_kdl(&serialized)
+                .unwrap()
+                .window_title_hostname,
+            expected
+        );
+    }
+}
+
+#[test]
+fn window_title_hostname_config_rejects_non_boolean_values() {
+    for source in ["window_title_hostname \"true\"", "window_title_hostname 1"] {
+        let document: KdlDocument = source.parse().unwrap();
+        assert!(Options::from_kdl(&document).is_err(), "{source}");
+    }
 }

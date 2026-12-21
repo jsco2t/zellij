@@ -99,8 +99,8 @@ impl Pane for FailingRenderPane {
     ) -> Option<crate::output::CharacterChunk> {
         self.inner.render_fake_cursor(cursor_color, text_color)
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
-        self.inner.render_terminal_title(_input_mode)
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
+        self.inner.render_terminal_title(_input_mode, _hostname)
     }
     fn update_name(&mut self, name: &str) {
         self.inner.update_name(name)
@@ -305,8 +305,8 @@ impl Pane for FocusReportingPane {
     ) -> Option<crate::output::CharacterChunk> {
         self.inner.render_fake_cursor(cursor_color, text_color)
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
-        self.inner.render_terminal_title(_input_mode)
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
+        self.inner.render_terminal_title(_input_mode, _hostname)
     }
     fn update_name(&mut self, name: &str) {
         self.inner.update_name(name)

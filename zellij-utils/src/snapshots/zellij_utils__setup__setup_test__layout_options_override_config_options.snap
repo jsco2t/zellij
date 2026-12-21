@@ -1,9 +1,9 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 917
 expression: "format!(\"{:#?}\", options)"
 ---
 Options {
+    window_title_hostname: None,
     simplified_ui: None,
     theme: None,
     theme_dark: None,

@@ -342,6 +342,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "false",
             Everyone,
         ),
+        SettingKey::WindowTitleHostname => info(
+            "Hostname in window title",
+            "Prefix window titles with the server hostname in brackets",
+            Toggle,
+            "false",
+            Everyone,
+        ),
         SettingKey::PaneFrames => info(
             "Pane frames",
             "Draw frames around panes",
@@ -1909,7 +1916,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         DefaultShell | DefaultCwd | DefaultLayout => (C::General, "Starting points"),
         NestedSessionHandling => (C::General, "Nested sessions"),
         Theme | ThemeDark | ThemeLight | ExplicitThemeHue => (C::Appearance, "Theme"),
-        SimplifiedUi | VisualBell => (C::Appearance, "Interface"),
+        SimplifiedUi | VisualBell | WindowTitleHostname => (C::Appearance, "Interface"),
         PaneFrames | PaneFrameStyle | FrameRoundedCorners | FrameHideSessionName => {
             (C::Appearance, "Pane frames")
         },

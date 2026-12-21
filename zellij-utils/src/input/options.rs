@@ -206,6 +206,10 @@ impl FromStr for StackListOrientation {
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
 pub struct Options {
+    /// Prefix terminal window titles with the server machine's hostname (true or false)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub window_title_hostname: Option<bool>,
     /// Allow plugins to use a more simplified layout
     /// that is compatible with more fonts (true or false)
     #[clap(long, value_parser)]
@@ -742,6 +746,7 @@ impl Options {
     /// will supersede a `Some` in `self`
     // TODO: Maybe a good candidate for a macro?
     pub fn merge(&self, other: Options) -> Options {
+        let window_title_hostname = other.window_title_hostname.or(self.window_title_hostname);
         let mouse_mode = other.mouse_mode.or(self.mouse_mode);
         let pane_frames = other.pane_frames.or(self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
@@ -878,6 +883,7 @@ impl Options {
             .or(self.mode_hints_when_bars_hidden);
 
         Options {
+            window_title_hostname,
             stacked_pane_list_orientation,
             simplified_ui,
             theme,
@@ -1086,6 +1092,38 @@ mod tests {
             Options::default()
                 .merge(Options::default())
                 .host_notification_protocol,
+            None
+        );
+    }
+}
+
+#[cfg(test)]
+mod hostname_title_tests {
+    use super::Options;
+
+    #[test]
+    fn window_title_hostname_merge_preserves_explicit_false_and_inherits_unset() {
+        let enabled = Options {
+            window_title_hostname: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            enabled.merge(Options::default()).window_title_hostname,
+            Some(true)
+        );
+        assert_eq!(
+            enabled
+                .merge(Options {
+                    window_title_hostname: Some(false),
+                    ..Default::default()
+                })
+                .window_title_hostname,
+            Some(false)
+        );
+        assert_eq!(
+            Options::default()
+                .merge(Options::default())
+                .window_title_hostname,
             None
         );
     }

@@ -5853,6 +5853,7 @@ setting_keys! {
     AttentionBadgeColorWorking => (AttentionBadgeColors, "working", false, Colour),
     AttentionBadgeColorQuiet => (AttentionBadgeColors, "quiet", false, Colour),
     AttentionBadgeColorNewOutput => (AttentionBadgeColors, "new_output", false, Colour),
+    WindowTitleHostname => (TopLevel, "window_title_hostname", false, Flag),
 }
 
 impl SettingKey {

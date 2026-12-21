@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 fn every_option_set() -> Options {
     Options {
+        window_title_hostname: Some(true),
         simplified_ui: Some(true),
         theme: Some("dracula".to_owned()),
         theme_dark: Some("nord".to_owned()),
