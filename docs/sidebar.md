@@ -120,12 +120,23 @@ The `sidebar` alias can be configured in your `plugins` block:
 plugins {
     sidebar location="zellij:bars" {
         role "sidebar"
-        width "22"
+        width "30"
         collapsed_width "4" // default; 3 keeps the legacy rail without a boundary
         toggle_key "Tab"
     }
 }
 ```
+
+`width` is the default expanded width in terminal columns. It defaults to `22`
+and accepts values of at least `5`; missing, invalid, or smaller values use `22`.
+The sidebar applies it when its pane opens, including in newly created tabs,
+and uses it again when expanding from the collapsed rail.
+
+With the bundled `sidebar` layout, the configuration above is enough to use
+30 columns. Its initial layout size of 22 does not need to be edited. This sets
+the opening and expansion target; live configuration resizing is not guaranteed.
+Terminal size changes and automatic relayout can apply the layout's initial width
+again. Collapse and expand the sidebar to reapply the configured target.
 
 To compose your own layout, place the sidebar at the left of a vertical split. Keep it
 borderless (the plugin draws its own frame) so fullscreen content and floating panes
@@ -147,8 +158,9 @@ layout {
 }
 ```
 
-The layout's initial size should match the configured expanded width. Top and bottom
-bars can be placed around this split, as in `sidebar-with-bars`; neither is required.
+The sidebar applies the configured width after opening even if the layout's initial
+size differs. Top and bottom bars can be placed around this split, as in
+`sidebar-with-bars`; neither is required.
 
 ## Automatic collapsed opening
 
