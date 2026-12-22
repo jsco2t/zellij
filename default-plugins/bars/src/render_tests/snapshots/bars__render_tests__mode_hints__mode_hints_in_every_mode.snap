@@ -1,5 +1,6 @@
 ---
 source: default-plugins/bars/src/render_tests/mode_hints.rs
+assertion_line: 31
 expression: report.finish()
 ---
 == Rgb, Default, Normal
@@ -169,26 +170,24 @@ d: fg=table_cell_unselected.base bold
 == Rgb, Default, RenameTab
  0 │╭─ RENAMETAB ─────╮│
    │aaabbbbbbbbbaaaaaaa│
- 1 ││ Renaming tab... ││
-   │a.ccccccccccccccc.a│
+ 1 ││ Enter name...   ││
+   │a.aaaaaaaaaaaaaaa.a│
  2 │╰─────────────────╯│
    │aaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == Rgb, Default, RenamePane
  0 │╭─ RENAMEPANE ─────╮│
    │aaabbbbbbbbbbaaaaaaa│
- 1 ││ Renaming pane... ││
-   │a.cccccccccccccccc.a│
+ 1 ││ Enter name...    ││
+   │a.aaaaaaaaaaaaaaaa.a│
  2 │╰──────────────────╯│
    │aaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == Rgb, Default, Session
  0 │╭─ SESSION ─────────────╮│
@@ -255,14 +254,13 @@ c: fg=table_cell_unselected.e0 bold
 == Rgb, Default, RenameSession
  0 │╭─ RENAMESESSION ─────╮│
    │aaabbbbbbbbbbbbbaaaaaaa│
- 1 ││ Renaming session... ││
-   │a.ccccccccccccccccccc.a│
+ 1 ││ Enter name...       ││
+   │a.aaaaaaaaaaaaaaaaaaa.a│
  2 │╰─────────────────────╯│
    │aaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == EightBit, UnlockFirst, Normal
  0 │╭─ NORMAL ────────────────────────────────────────────────────────────────────────────────────────────────╮│
@@ -431,26 +429,24 @@ d: fg=table_cell_unselected.base bold
 == EightBit, UnlockFirst, RenameTab
  0 │╭─ RENAMETAB ─────╮│
    │aaabbbbbbbbbaaaaaaa│
- 1 ││ Renaming tab... ││
-   │a.ccccccccccccccc.a│
+ 1 ││ Enter name...   ││
+   │a.aaaaaaaaaaaaaaa.a│
  2 │╰─────────────────╯│
    │aaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == EightBit, UnlockFirst, RenamePane
  0 │╭─ RENAMEPANE ─────╮│
    │aaabbbbbbbbbbaaaaaaa│
- 1 ││ Renaming pane... ││
-   │a.cccccccccccccccc.a│
+ 1 ││ Enter name...    ││
+   │a.aaaaaaaaaaaaaaaa.a│
  2 │╰──────────────────╯│
    │aaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == EightBit, UnlockFirst, Session
  0 │╭─ SESSION ─────────────╮│
@@ -517,14 +513,13 @@ c: fg=table_cell_unselected.e0 bold
 == EightBit, UnlockFirst, RenameSession
  0 │╭─ RENAMESESSION ─────╮│
    │aaabbbbbbbbbbbbbaaaaaaa│
- 1 ││ Renaming session... ││
-   │a.ccccccccccccccccccc.a│
+ 1 ││ Enter name...       ││
+   │a.aaaaaaaaaaaaaaaaaaa.a│
  2 │╰─────────────────────╯│
    │aaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
 
 == too small for content
  0 │╭──╮│

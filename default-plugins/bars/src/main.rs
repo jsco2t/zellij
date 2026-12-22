@@ -325,6 +325,9 @@ impl ZellijSharedPlugin for State {
                 subscribe(&[EventType::ResolvedKeybinds, EventType::ClientTimer]);
             }
         }
+        if role == Role::ModeHints {
+            subscribe(&[EventType::HintText]);
+        }
         if role == Role::ContextualHelp {
             subscribe(&[
                 EventType::ModeUpdate,

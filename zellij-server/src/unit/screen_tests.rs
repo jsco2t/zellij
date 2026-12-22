@@ -22146,3 +22146,229 @@ fn current_session_snapshot_stays_owned_and_fresh_when_advisory_scan_is_stale() 
     first.session_id = "replacement-id".to_owned();
     assert!(first.current_session_info().is_none());
 }
+
+#[test]
+fn global_rename_requests_nonfocused_hints_without_hidden_bars() {
+    for mode in [
+        InputMode::RenameTab,
+        InputMode::RenamePane,
+        InputMode::RenameSession,
+    ] {
+        let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+        new_tab(&mut screen, 1, 0);
+        let (sender, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+        screen
+            .bus
+            .senders
+            .replace_to_plugin(SenderWithContext::new(sender));
+        screen.mode_hints_when_bars_hidden = false;
+        screen
+            .change_mode(mode, Some(InputMode::Normal), 1)
+            .unwrap();
+        assert!(receiver.try_iter().any(|(instruction, _)| matches!(instruction,
+            PluginInstruction::LoadPopup { run_plugin_or_alias, client_id: 1, behavior, .. }
+            if !behavior.focused && !behavior.capture_all_keys
+                && super::hidden_bars::is_mode_hints_run(&Some(Run::Plugin(run_plugin_or_alias.clone())))
+        )), "{mode:?} needs an editing cue even with no bars or pane frames");
+    }
+}
+
+#[test]
+fn global_rename_hint_uses_exact_pane_and_editable_name_instead_of_shell_title() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen.rename_pane_targets.insert(1, PaneId::Terminal(1));
+    screen.mode_info.insert(
+        1,
+        ModeInfo {
+            mode: InputMode::RenamePane,
+            ..Default::default()
+        },
+    );
+    let pane = screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap();
+    pane.update_name("\0");
+    pane.handle_pty_bytes(b"\x1b]2;SHELL-FALLBACK\x07".to_vec());
+    assert_eq!(screen.get_active_pane_id(&1), Some(PaneId::Terminal(2)));
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename pane terminal_1: Enter name..."
+    );
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap()
+        .update_name("編集中");
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename pane terminal_1: 編集中"
+    );
+    screen.rename_pane_targets.insert(1, PaneId::Terminal(999));
+    assert!(
+        screen.rename_hint_for_client(1).is_none(),
+        "a vanished frozen target cannot retarget the focused pane"
+    );
+}
+
+#[test]
+fn global_rename_hint_uses_explicit_inactive_tab_and_never_retargets_a_missing_id() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen.tabs.get_mut(&0).unwrap().name.clear();
+    screen.rename_tab_targets.insert(1, 0);
+    screen.mode_info.insert(
+        1,
+        ModeInfo {
+            mode: InputMode::RenameTab,
+            ..Default::default()
+        },
+    );
+    assert_eq!(screen.get_active_tab(1).unwrap().id, 1);
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename tab #1 (id 0): Enter name..."
+    );
+    screen.tabs.get_mut(&0).unwrap().name = "文書".to_owned();
+    assert!(screen
+        .rename_hint_for_client(1)
+        .unwrap()
+        .text
+        .ends_with(": 文書"));
+    screen.rename_tab_targets.insert(1, 999);
+    assert!(screen.rename_hint_for_client(1).is_none());
+}
+
+#[test]
+fn global_rename_session_hint_keeps_authoritative_identity_and_client_specific_draft() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    screen.session_name = "actual-session".to_owned();
+    for (client, draft) in [(1, ""), (2, "新しい名前")] {
+        screen.mode_info.insert(
+            client,
+            ModeInfo {
+                mode: InputMode::RenameSession,
+                session_name: Some(draft.into()),
+                ..Default::default()
+            },
+        );
+        screen
+            .session_rename_drafts
+            .insert(client, draft.to_owned());
+    }
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename session actual-session: Enter name..."
+    );
+    assert_eq!(
+        screen.rename_hint_for_client(2).unwrap().text,
+        "Rename session actual-session: 新しい名前"
+    );
+    assert_eq!(screen.session_name, "actual-session");
+    screen.mode_info.get_mut(&2).unwrap().mode = InputMode::Normal;
+    assert!(screen.rename_hint_for_client(2).is_none());
+}
+
+#[test]
+fn global_rename_hint_is_client_scoped_and_restores_the_single_held_hint_producer() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (sender, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    new_tab(&mut screen, 1, 0);
+    screen.active_tab_ids.insert(2, 0);
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .add_client(1, Some(ModeInfo::default()))
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .add_client(2, Some(ModeInfo::default()))
+        .unwrap();
+    screen.mode_info.insert(2, ModeInfo::default());
+    screen.tabs.get_mut(&0).unwrap().hold_pane(
+        PaneId::Terminal(1),
+        Some(0),
+        false,
+        RunCommand::default(),
+    );
+    screen.tabs.get_mut(&0).unwrap().clear_hint_text_cache();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let hints = |receiver: &Receiver<(PluginInstruction, ErrorContext)>| {
+        receiver
+            .try_iter()
+            .flat_map(|(instruction, _)| match instruction {
+                PluginInstruction::Update(events) => events,
+                _ => vec![],
+            })
+            .filter_map(|(_, client, event)| match event {
+                Event::HintText(text) => Some((client, text)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let initial = hints(&receiver);
+    let held = initial
+        .iter()
+        .find(|(client, _)| *client == Some(1))
+        .unwrap()
+        .1
+        .clone();
+    assert!(!held.is_empty());
+    screen
+        .change_mode(InputMode::RenamePane, Some(InputMode::Normal), 1)
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap()
+        .update_name("\0");
+    screen.update_mode_hints(1);
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let editing = hints(&receiver);
+    assert_eq!(editing.len(), 1);
+    assert_eq!(editing[0].0, Some(1));
+    assert_eq!(
+        editing[0].1.get(&0).unwrap().text,
+        "Rename pane terminal_1: Enter name..."
+    );
+    screen
+        .change_mode(InputMode::Normal, Some(InputMode::Normal), 1)
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let restored = hints(&receiver);
+    assert_eq!(restored, vec![(Some(1), held)]);
+    assert!(!screen.mode_hints_requested.contains(&1));
+    assert!(screen.rename_hint_for_client(2).is_none());
+}

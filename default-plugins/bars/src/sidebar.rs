@@ -883,7 +883,17 @@ impl Sidebar {
     fn sessions_for(&self, id: ClientId) -> Vec<SessionInfo> {
         let client = self.clients.get(&id);
         self.browser.sessions_for(
-            client.and_then(|c| c.mode.session_name.as_deref()),
+            client.and_then(|c| {
+                if c.mode.mode == InputMode::RenameSession {
+                    self.browser
+                        .sessions
+                        .iter()
+                        .find(|s| s.is_current_session)
+                        .map(|s| s.name.as_str())
+                } else {
+                    c.mode.session_name.as_deref()
+                }
+            }),
             client.and_then(|c| c.tabs.as_deref()),
             client.and_then(|c| c.panes.as_ref()),
             self.indicator.global.as_ref(),
@@ -1052,22 +1062,37 @@ impl Sidebar {
                             marker_offset: None,
                         });
                     }
+                    let session_label = if session.is_current_session
+                        && self
+                            .clients
+                            .get(&id)
+                            .is_some_and(|c| c.mode.mode == InputMode::RenameSession)
+                    {
+                        self.clients[&id]
+                            .mode
+                            .session_name
+                            .as_deref()
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or("Enter name...")
+                    } else {
+                        &session.name
+                    };
                     rows.push(Row {
                         node: Some(Node::Session(session.name.clone())),
                         text: if compact {
-                            compact_label(&session.name, row.original_index + 1)
+                            compact_label(session_label, row.original_index + 1)
                         } else {
                             if mark.working() {
                                 format!(
                                     "{}  {}",
                                     if session.is_current_session { "*" } else { " " },
-                                    session.name
+                                    session_label
                                 )
                             } else {
                                 format!(
                                     "{} {}",
                                     if session.is_current_session { "*" } else { " " },
-                                    session.name
+                                    session_label
                                 )
                             }
                         },
@@ -1080,15 +1105,26 @@ impl Sidebar {
                 TreeNode::Tab(index) => {
                     let tab = &session.tabs[index];
                     let mark = self.tab_mark(session, tab);
+                    let tab_label = if session.is_current_session
+                        && tab.name.is_empty()
+                        && self
+                            .clients
+                            .get(&id)
+                            .is_some_and(|c| c.mode.mode == InputMode::RenameTab)
+                    {
+                        "Enter name..."
+                    } else {
+                        &tab.name
+                    };
                     rows.push(Row {
                         node: Some(Node::Tab(session.name.clone(), tab.tab_id)),
                         text: if compact {
-                            compact_label(&tab.name, index + 1)
+                            compact_label(tab_label, index + 1)
                         } else {
                             if mark.working() {
-                                format!("  {}  {}", if tab.active { "*" } else { " " }, tab.name)
+                                format!("  {}  {}", if tab.active { "*" } else { " " }, tab_label)
                             } else {
-                                format!("  {} {}", if tab.active { "*" } else { " " }, tab.name)
+                                format!("  {} {}", if tab.active { "*" } else { " " }, tab_label)
                             }
                         },
                         active: tab.active,
@@ -2474,6 +2510,43 @@ mod tests {
         bar.browser.sessions = vec![session];
         bar.clients.entry(1).or_default().mode.session_name = Some("alpha".into());
         bar
+    }
+    #[test]
+    fn global_session_rename_keeps_identity_and_renders_draft() {
+        let mut bar = example();
+        bar.clients.get_mut(&1).unwrap().mode.mode = InputMode::RenameSession;
+        for draft in ["", "計画"] {
+            bar.clients.get_mut(&1).unwrap().mode.session_name = Some(draft.into());
+            let rows = bar.build_rows(1, false);
+            let sessions: Vec<_> = rows
+                .iter()
+                .filter(|r| matches!(r.node, Some(Node::Session(_))))
+                .collect();
+            assert_eq!(sessions.len(), 1, "draft must not create a phantom session");
+            assert_eq!(sessions[0].node, Some(Node::Session("alpha".into())));
+            assert!(sessions[0].text.contains(if draft.is_empty() {
+                "Enter name..."
+            } else {
+                draft
+            }));
+            assert_eq!(bar.browser.sessions[0].name, "alpha");
+        }
+    }
+    #[test]
+    fn global_tab_rename_placeholder_is_client_local_and_not_saved() {
+        let mut bar = example();
+        bar.clients.get_mut(&1).unwrap().mode.mode = InputMode::RenameTab;
+        bar.clients.entry(2).or_default().mode.session_name = Some("alpha".into());
+        bar.browser.sessions[0].tabs[0].name.clear();
+        assert!(bar
+            .build_rows(1, false)
+            .iter()
+            .any(|r| r.text.contains("Enter name...")));
+        assert!(!bar
+            .build_rows(2, false)
+            .iter()
+            .any(|r| r.text.contains("Enter name...")));
+        assert!(bar.browser.sessions[0].tabs[0].name.is_empty());
     }
     fn working_bar() -> Sidebar {
         let mut bar = ready();

@@ -5935,6 +5935,24 @@ impl Screen {
         // this method does the actual rendering and is triggered by a debounced BackgroundJob (see
         // the render method for more details)
         let err_context = "failed to render screen";
+        // Names can change without a mode transition. Refresh presentation from
+        // the authoritative target immediately before the tab emits HintText.
+        let clients: Vec<_> = self
+            .active_tab_ids
+            .keys()
+            .copied()
+            .filter(|client_id| {
+                self.mode_info.get(client_id).map(|info| {
+                    matches!(
+                        info.mode,
+                        InputMode::RenameTab | InputMode::RenamePane | InputMode::RenameSession
+                    )
+                }) == Some(true)
+            })
+            .collect();
+        for client_id in clients {
+            self.update_mode_hints(client_id);
+        }
 
         // Separate rendering for regular clients and watchers
         let has_regular_clients = self
@@ -8363,6 +8381,75 @@ impl Screen {
             self.show_session_rename_error(client_id, error_text);
         }
         Ok(())
+    }
+
+    fn rename_hint_for_client(
+        &self,
+        client_id: ClientId,
+    ) -> Option<zellij_utils::data::StyledText> {
+        use zellij_utils::attention::sanitize_display_text;
+        let (target, draft) = match self.mode_info.get(&client_id)?.mode {
+            InputMode::RenamePane => {
+                let pane_id = self
+                    .rename_pane_targets
+                    .get(&client_id)
+                    .copied()
+                    .or_else(|| self.get_active_pane_id(&client_id))?;
+                let pane = self
+                    .tabs
+                    .values()
+                    .find_map(|tab| tab.get_pane_with_id(pane_id))?;
+                let id = match pane_id {
+                    PaneId::Terminal(id) => format!("terminal_{id}"),
+                    PaneId::Plugin(id) => format!("plugin_{id}"),
+                };
+                (
+                    format!("Rename pane {id}"),
+                    pane.custom_title().unwrap_or_default(),
+                )
+            },
+            InputMode::RenameTab => {
+                let tab_id = self
+                    .rename_tab_targets
+                    .get(&client_id)
+                    .copied()
+                    .or_else(|| self.active_tab_ids.get(&client_id).copied())?;
+                let tab = self.tabs.get(&tab_id)?;
+                (
+                    format!("Rename tab #{} (id {})", tab.position + 1, tab.id),
+                    tab.name.clone(),
+                )
+            },
+            InputMode::RenameSession => (
+                format!(
+                    "Rename session {}",
+                    sanitize_display_text(&self.session_name)
+                ),
+                self.displayed_session_name(client_id),
+            ),
+            _ => return None,
+        };
+        let draft = if draft.is_empty() {
+            "Enter name...".to_owned()
+        } else {
+            sanitize_display_text(&draft)
+        };
+        Some(zellij_utils::data::StyledText::plain(format!(
+            "{target}: {draft}"
+        )))
+    }
+
+    fn refresh_rename_hint_text(&mut self, client_id: ClientId) {
+        let hint = self.rename_hint_for_client(client_id);
+        let active_tab_id = self.active_tab_ids.get(&client_id).copied();
+        for tab in self.tabs.values_mut() {
+            let text = if active_tab_id == Some(tab.id) {
+                hint.clone()
+            } else {
+                None
+            };
+            tab.set_rename_hint_text(client_id, text);
+        }
     }
 
     fn displayed_session_name(&self, client_id: ClientId) -> String {

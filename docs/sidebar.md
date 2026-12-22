@@ -47,6 +47,12 @@ uses that mode's configured shortcuts and help instead; the sidebar-local shortc
 resume when you return to Normal mode. Outside the sidebar, these letters keep their
 normal application or configured keybinding behavior.
 
+When you start a global tab, pane, or session rename from content, a small editing
+cue identifies the target and shows the proposed name. An empty name shows
+`Enter name...`. The cue stays visible even with a collapsed sidebar or hidden
+pane frames and does not take keyboard focus. Enter confirms; your configured
+Esc or Ctrl-C cancellation restores the original name.
+
 The framed panel has a full-width mode header using the same mode colors as the
 horizontal bars. Its `‹` control collapses the sidebar. The Inbox action has a `›`
 marker and separate counts below it:

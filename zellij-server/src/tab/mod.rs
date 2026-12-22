@@ -513,6 +513,7 @@ pub(crate) struct Tab {
     local_input: HashSet<PaneId>,
     typed_into: HashSet<PaneId>,
     last_hint_text: HashMap<ClientId, BTreeMap<usize, StyledText>>,
+    rename_hint_text: HashMap<ClientId, StyledText>,
     last_active_pane_scroll: HashMap<ClientId, Option<(usize, usize)>>,
     current_pane_group: Rc<RefCell<PaneGroups>>,
     advanced_mouse_actions: bool,
@@ -1401,6 +1402,7 @@ impl Tab {
             local_input: HashSet::new(),
             typed_into: HashSet::new(),
             last_hint_text: HashMap::new(),
+            rename_hint_text: HashMap::new(),
             last_active_pane_scroll: HashMap::new(),
             current_pane_group,
             currently_marking_pane_group,
@@ -2879,6 +2881,9 @@ impl Tab {
         Ok(())
     }
     fn resolve_hint_text(&self, client_id: ClientId) -> BTreeMap<usize, StyledText> {
+        if let Some(hint) = self.rename_hint_text.get(&client_id) {
+            return BTreeMap::from([(0, hint.clone())]);
+        }
         if let Some(focused_pane) = self.get_active_pane(client_id) {
             if focused_pane.is_held() {
                 let exited = focused_pane.exited();
@@ -2916,6 +2921,13 @@ impl Tab {
     }
     pub fn clear_hint_text_cache(&mut self) {
         self.last_hint_text.clear();
+    }
+    pub fn set_rename_hint_text(&mut self, client_id: ClientId, hint: Option<StyledText>) {
+        if let Some(hint) = hint {
+            self.rename_hint_text.insert(client_id, hint);
+        } else {
+            self.rename_hint_text.remove(&client_id);
+        }
     }
     fn get_selectable_tiled_content_panes(
         &self,
@@ -3050,6 +3062,8 @@ impl Tab {
         Ok(())
     }
     pub fn remove_client(&mut self, client_id: ClientId) {
+        self.rename_hint_text.remove(&client_id);
+        self.last_hint_text.remove(&client_id);
         let is_connected_to_this_tab = self.connected_clients.borrow().contains(&client_id);
         if is_connected_to_this_tab {
             let is_last_connected_client = self.connected_clients.borrow().len() == 1;

@@ -126,6 +126,17 @@ impl Screen {
         }
     }
     fn mode_hints_wanted(&self, client_id: ClientId) -> bool {
+        if self.mode_info.get(&client_id).map(|info| {
+            matches!(
+                info.mode,
+                InputMode::RenameTab | InputMode::RenamePane | InputMode::RenameSession
+            )
+        }) == Some(true)
+        {
+            // An editing cue remains usable with collapsed sidebars, omitted
+            // pane frames, and explicit rename targets outside the active tab.
+            return self.rename_hint_for_client(client_id).is_some();
+        }
         if !self.mode_hints_when_bars_hidden || self.hidden_bars.is_empty() {
             return false;
         }
@@ -174,6 +185,7 @@ impl Screen {
             .collect()
     }
     pub fn update_mode_hints(&mut self, client_id: ClientId) {
+        self.refresh_rename_hint_text(client_id);
         let wanted = self.mode_hints_wanted(client_id);
         let open_popups = self.mode_hints_popup_ids(client_id);
         if wanted {
