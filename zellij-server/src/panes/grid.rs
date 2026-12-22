@@ -996,7 +996,7 @@ pub struct Grid {
     #[allow(dead_code)]
     terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
     pub(crate) output_buffer: OutputBuffer,
-    title_stack: Vec<String>,
+    title_stack: Vec<Option<String>>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     sixel_grid: SixelGrid,
     kitty_grid: KittyGrid,
@@ -4367,16 +4367,14 @@ impl Grid {
         self.title = if title.is_empty() { None } else { Some(title) };
     }
     fn push_current_title_to_stack(&mut self) {
-        if self.title_stack.len() > MAX_TITLE_STACK_SIZE {
+        if self.title_stack.len() >= MAX_TITLE_STACK_SIZE {
             self.title_stack.remove(0);
         }
-        if let Some(title) = &self.title {
-            self.title_stack.push(title.clone());
-        }
+        self.title_stack.push(self.title.clone());
     }
     fn pop_title_from_stack(&mut self) {
         if let Some(popped_title) = self.title_stack.pop() {
-            self.title = Some(popped_title);
+            self.title = popped_title;
         }
     }
     fn transfer_rows_to_lines_above(&mut self, count: usize) {

@@ -21,6 +21,7 @@ mod stdin_ansi_parser;
 mod stdin_handler;
 #[cfg(windows)]
 mod stdin_handler_windows;
+mod terminal_title;
 #[cfg(feature = "web_server_capability")]
 pub mod web_client;
 
@@ -400,7 +401,7 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
                 ""
             };
             let rendered = format!(
-                "{}{}{}{}{}{}{}\r\n{}\n",
+                "{}{}{}{}{}{}{}{}\r\n{}\n",
                 kitty_exit,
                 DISABLE_BRACKETED_PASTE,
                 DISABLE_HOST_THEME_NOTIFY,
@@ -408,8 +409,10 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
                 EXIT_ALTERNATE_SCREEN,
                 RESET_STYLE,
                 SHOW_CURSOR,
+                terminal_title::RESTORE,
                 message
             );
+            terminal_title::disarm();
             let mut stdout = io::stdout();
             let _ = stdout.write_all(rendered.as_bytes());
             let _ = stdout.flush();
@@ -948,6 +951,7 @@ fn run_remote_session(
     os_input.unset_raw_mode().unwrap();
 
     let mut stdout = os_input.get_stdout_writer();
+    terminal_title::begin(&mut *stdout).unwrap();
     stdout.write_all(ENTER_ALTERNATE_SCREEN.as_bytes()).unwrap();
     stdout
         .write_all(CLEAR_CLIENT_TERMINAL_ATTRIBUTES.as_bytes())
@@ -1005,6 +1009,7 @@ fn run_remote_session(
         os_input.unset_raw_mode().unwrap();
         os_input.restore_console_mode();
         let error = terminal_teardown_message(&e, full_screen_ws.rows, false, false);
+        terminal_title::disarm();
         let mut stdout = os_input.get_stdout_writer();
         stdout.write_all(error.as_bytes()).unwrap();
         stdout.flush().unwrap();
@@ -1016,12 +1021,14 @@ fn run_remote_session(
         std::process::exit(exit_status);
     };
 
-    runtime.block_on(run_remote_client_terminal_loop(
+    if let Err(error) = runtime.block_on(run_remote_client_terminal_loop(
         os_input.clone(),
         connections,
         Some(remote_session_name.clone()),
         host_contacted.clone(),
-    ))?;
+    )) {
+        reset_controlling_terminal_state(error.to_string(), 1);
+    }
 
     if says_goodbye_to_host(
         host_contacted.load(std::sync::atomic::Ordering::Relaxed),
@@ -1215,6 +1222,10 @@ pub fn start_client(
         .unwrap_or(true);
     let mut reconnect_to_session = None;
     os_input.unset_raw_mode().unwrap();
+
+    // A reconnect keeps the same terminal and saved baseline. Remote sessions
+    // also use this process-level ownership rather than pushing another title.
+    terminal_title::begin(&mut *os_input.get_stdout_writer()).unwrap();
 
     if !is_a_reconnect {
         // we don't do this for a reconnect because our controlling terminal already has the
@@ -1515,6 +1526,7 @@ pub fn start_client(
             false,
             include_grapheme_cluster_exit,
         );
+        terminal_title::disarm();
         let mut stdout = os_input.get_stdout_writer();
         let _ = stdout.write_all(error.as_bytes());
         let _ = stdout.flush();
@@ -1747,7 +1759,6 @@ pub fn start_client(
             false,
             outer_grapheme_cluster_mode.is_enabled(),
         );
-
         let exit_drain_timeout = if nested_reannounce.host_contacted() {
             NESTED_EXIT_DRAIN_TIMEOUT
         } else {
@@ -1763,6 +1774,7 @@ pub fn start_client(
         let _ = os_input.unset_raw_mode();
         os_input.restore_console_mode();
         let mut stdout = os_input.get_stdout_writer();
+        terminal_title::disarm();
         let _ = stdout.write_all(goodbye_message.as_bytes());
         if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
             if let Some(line) = exit_line_once(&reminders) {
@@ -2019,7 +2031,7 @@ fn terminal_teardown_message(
         ""
     };
     format!(
-        "{}{}{}{}{}{}{}{}{}{}\n",
+        "{}{}{}{}{}{}{}{}{}{}{}\n",
         kitty_exit,
         DISABLE_BRACKETED_PASTE,
         DISABLE_HOST_THEME_NOTIFY,
@@ -2028,6 +2040,7 @@ fn terminal_teardown_message(
         EXIT_ALTERNATE_SCREEN,
         RESET_STYLE,
         SHOW_CURSOR,
+        terminal_title::RESTORE,
         goto_start_of_last_line,
         message
     )

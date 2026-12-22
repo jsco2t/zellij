@@ -11753,3 +11753,26 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
 }
+
+#[test]
+fn nested_title_stack_restores_absent_and_present_titles_without_leaking() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    assert_eq!(grid.title, None);
+    for _ in 0..3 {
+        parser.feed(
+            &mut grid,
+            b"\x1b[22;0t\x1b]0;inner\x07\x1b[22;0t\x1b]0;deeper\x07",
+        );
+        assert_eq!(
+            grid.title_stack.len(),
+            2,
+            "an absent baseline must occupy a stack entry"
+        );
+        parser.feed(&mut grid, b"\x1b]0;\x07\x1b[23;0t");
+        assert_eq!(grid.title.as_deref(), Some("inner"));
+        parser.feed(&mut grid, b"\x1b]0;\x07\x1b[23;0t");
+        assert_eq!(grid.title, None);
+        assert!(grid.title_stack.is_empty());
+    }
+}
