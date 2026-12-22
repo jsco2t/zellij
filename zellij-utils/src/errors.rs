@@ -521,6 +521,7 @@ pub enum ScreenContext {
     ListClientsMetadata,
     ListPanes,
     ListTabs,
+    GetCurrentSessionInfo,
     GetCurrentTabInfo,
     Reconfigure,
     RerunCommandPane,

@@ -31,6 +31,7 @@ struct Client {
     visit: Visit,
     keybinds: Option<KeybindsVec>,
     entries: Vec<HelpEntry>,
+    sidebar_actions: Option<(bool, bool)>,
     rows: Vec<DisplayRow>,
     size: (usize, usize),
     viewport: (usize, usize),
@@ -45,6 +46,7 @@ struct Client {
 #[derive(Default)]
 pub struct ContextualHelp {
     bars: BTreeMap<SlotId, BarConfig>,
+    sidebar_slots: BTreeSet<SlotId>,
     sidebar_clients: BTreeSet<ClientId>,
     slot_tabs: BTreeMap<SlotId, usize>,
     popup_owners: BTreeMap<SlotId, ClientId>,
@@ -68,12 +70,25 @@ impl ContextualHelp {
             let (mode, tab) = (state.visit.mode, state.visit.tab);
             self.close_visit(client, mode, tab);
         }
-        if focused {
-            self.effects.retain(|effect|!matches!(effect,Effect::Open(config,..) if config.get("owner_client")==Some(&client.to_string())));
-        } else {
-            self.sync(client, now);
+        if let Some(state) = self.clients.get_mut(&client) {
+            state.sidebar_actions = focused.then_some((false, false));
+            Self::rebuild(state);
         }
+        self.sync(client, now);
     }
+    pub fn set_sidebar_actions(&mut self, client: ClientId, availability: (bool, bool)) -> bool {
+        let focused = self.sidebar_clients.contains(&client);
+        if let Some(state) = self.clients.get_mut(&client) {
+            let actions = focused.then_some(availability);
+            if state.sidebar_actions != actions {
+                state.sidebar_actions = actions;
+                Self::rebuild(state);
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(test)]
     pub fn sidebar_focused(&self, client: ClientId) -> bool {
         self.sidebar_clients.contains(&client)
     }
@@ -103,6 +118,16 @@ impl ContextualHelp {
 
     pub fn slot_added(&mut self, slot: &Slot) {
         match slot.configuration.get("role").map(String::as_str) {
+            Some("sidebar") if slot.kind == SlotKind::Pane => {
+                self.sidebar_slots.insert(slot.id);
+                self.bars.insert(
+                    slot.id,
+                    BarConfig {
+                        enabled: true,
+                        delay_ms: 0,
+                    },
+                );
+            },
             Some("compact-bar")
                 if slot.kind == SlotKind::Pane
                     && slot.configuration.get("is_tooltip").map(String::as_str) != Some("true") =>
@@ -161,6 +186,7 @@ impl ContextualHelp {
 
     pub fn slot_removed(&mut self, slot: SlotId) {
         self.bars.remove(&slot);
+        self.sidebar_slots.remove(&slot);
         self.slot_tabs.remove(&slot);
         if let Some(owner) = self.popup_owners.remove(&slot) {
             if let Some(client) = self.clients.get_mut(&owner) {
@@ -199,19 +225,48 @@ impl ContextualHelp {
             .and_then(|modes| modes.iter().find(|(mode, _)| *mode == client.visit.mode))
             .map(|(_, bindings)| model::discover(bindings))
             .unwrap_or_default();
+        if client.visit.mode == InputMode::Normal {
+            if let Some((rename, create)) = client.sidebar_actions {
+                client.entries.clear();
+                for (available, key, label, category) in [
+                    (
+                        rename,
+                        'r',
+                        "Rename selected session, tab or pane",
+                        model::Category::Session,
+                    ),
+                    (
+                        create,
+                        'c',
+                        "Create tab in selected session",
+                        model::Category::Creation,
+                    ),
+                ] {
+                    if available {
+                        client.entries.push(HelpEntry {
+                            keys: vec![KeyWithModifier::new(BareKey::Char(key))],
+                            actions: vec![],
+                            label: label.into(),
+                            category,
+                        });
+                    }
+                }
+            }
+        }
         client.scroll = 0;
         client.gesture.cancel();
         client.dirty = true;
     }
 
     fn delay(&self, client: ClientId) -> Option<u64> {
-        if self.sidebar_clients.contains(&client) {
-            return None;
-        }
         let tab = self.clients.get(&client)?.visit.tab?;
         self.bars
             .iter()
-            .find(|(id, c)| c.enabled && self.slot_tabs.get(id) == Some(&tab))
+            .find(|(id, c)| {
+                c.enabled
+                    && self.slot_tabs.get(id) == Some(&tab)
+                    && (!self.sidebar_slots.contains(id) || self.sidebar_clients.contains(&client))
+            })
             .map(|(_, c)| c.delay_ms)
     }
 
@@ -236,7 +291,8 @@ impl ContextualHelp {
             return;
         };
         let wanted = client.visit.manual
-            || automatic_mode(info.mode, info.base_mode.unwrap_or(InputMode::Normal));
+            || (automatic_mode(info.mode, info.base_mode.unwrap_or(InputMode::Normal))
+                && (!self.sidebar_clients.contains(&client_id) || info.mode == InputMode::Tmux));
         if !wanted || client.visit.suppressed || client.visit.pending || client.visit.slot.is_some()
         {
             return;
@@ -289,7 +345,10 @@ impl ContextualHelp {
             }
         }
         if let Event::PluginConfigurationChanged(configuration) = event {
-            if let Some(slot) = context.slot_id.filter(|slot| self.bars.contains_key(slot)) {
+            if let Some(slot) = context
+                .slot_id
+                .filter(|slot| self.bars.contains_key(slot) && !self.sidebar_slots.contains(slot))
+            {
                 self.bars.insert(
                     slot,
                     Self::config(&Slot {
@@ -391,7 +450,13 @@ impl ContextualHelp {
             _ => {},
         }
         self.sync(client_id, now);
-        RenderResponse::Client(client_id)
+        if self.clients.get(&client_id).is_some_and(|client| {
+            client.visit.slot.is_some() || client.visit.pending || client.visit.due.is_some()
+        }) {
+            RenderResponse::Client(client_id)
+        } else {
+            RenderResponse::Nothing
+        }
     }
 
     pub fn toggle(&mut self, client_id: ClientId, now: u64) {
@@ -500,6 +565,11 @@ impl ContextualHelp {
                 let Some(key) = entry.keys.first() else {
                     return;
                 };
+                // Local sidebar hints describe direct plugin input, not resolved
+                // server bindings. They remain read-only when clicked.
+                if entry.actions.is_empty() {
+                    return;
+                }
                 client.click = Some(nonce);
                 self.effects.push(Effect::Run(
                     ContextualHelpBinding {
@@ -555,7 +625,12 @@ impl ContextualHelp {
                 set_popup_size(wanted.0, wanted.1);
             }
         }
-        let mut title = format!("{:?}", client.visit.mode).to_uppercase();
+        let mut title =
+            if client.visit.mode == InputMode::Normal && client.sidebar_actions.is_some() {
+                "SIDEBAR".to_owned()
+            } else {
+                format!("{:?}", client.visit.mode).to_uppercase()
+            };
         if let Some(keys) = client
             .keybinds
             .as_ref()
@@ -1095,22 +1170,84 @@ mod tests {
             .any(|effect| matches!(effect, Effect::Open(..))));
     }
     #[test]
-    fn sidebar_focus_suppresses_and_closes_only_that_clients_help() {
+    fn sidebar_provider_enables_help_only_for_focused_client() {
+        let mut help = setup(0);
+        help.slot_removed(10);
+        help.slot_added(&Slot {
+            id: 30,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([("role".into(), "sidebar".into())]),
+        });
+        help.update(
+            &Event::PaneUpdate(PaneManifest {
+                panes: std::collections::HashMap::from([(
+                    0,
+                    vec![PaneInfo {
+                        id: 30,
+                        is_plugin: true,
+                        ..Default::default()
+                    }],
+                )]),
+            }),
+            context(1),
+            1,
+        );
+        help.update(&mode(InputMode::Tmux), context(1), 2);
+        assert!(
+            !help.enabled(1),
+            "sidebar must not enable content help implicitly"
+        );
+        help.set_sidebar_focused(1, true, 3);
+        assert!(help.enabled(1));
+        open(&mut help);
+        help.set_sidebar_focused(1, false, 4);
+        assert!(!help.enabled(1));
+    }
+
+    #[test]
+    fn sidebar_manual_help_and_tmux_help_are_available() {
         let mut help = setup(0);
         help.set_sidebar_focused(1, true, 1);
-        help.update(&mode(InputMode::Pane), context(1), 2);
-        assert!(!help
-            .take_effects()
-            .iter()
-            .any(|e| matches!(e, Effect::Open(..))));
-        help.set_sidebar_focused(1, false, 3);
+        help.toggle(1, 2);
+        let config = open(&mut help);
+        assert_eq!(config["origin_mode"], "Normal");
+        attach(&mut help, config, 20);
+        help.update(&mode(InputMode::Tmux), context(1), 3);
+        let config = open(&mut help);
+        assert_eq!(config["origin_mode"], "Tmux");
+        assert!(!help.sidebar_focused(2));
+    }
+
+    #[test]
+    fn sidebar_focus_preserves_configured_modes_and_independent_clients() {
+        let mut help = setup(0);
+        help.set_sidebar_focused(1, true, 1);
+        help.set_sidebar_actions(1, (true, true));
+        help.toggle(1, 2);
         let configuration = open(&mut help);
         attach(&mut help, configuration, 20);
-        help.set_sidebar_focused(1, true, 4);
-        assert!(help
-            .take_effects()
+        assert_eq!(help.clients[&1].entries.len(), 2);
+        assert!(help.clients[&1]
+            .entries
             .iter()
-            .any(|e| matches!(e, Effect::Close(20))));
+            .all(|e| e.actions.is_empty()));
+        help.update(
+            &Event::ResolvedKeybinds(Some(vec![(
+                InputMode::Tmux,
+                vec![(
+                    KeyWithModifier::new(BareKey::Char('x')),
+                    vec![Action::Detach],
+                )],
+            )])),
+            context(1),
+            3,
+        );
+        help.update(&mode(InputMode::Tmux), context(1), 4);
+        assert_eq!(help.clients[&1].entries.len(), 1);
+        assert_eq!(
+            help.clients[&1].entries[0].keys[0].bare_key,
+            BareKey::Char('x')
+        );
         help.update(
             &Event::TabUpdate(vec![TabInfo {
                 position: 0,
@@ -1121,10 +1258,14 @@ mod tests {
             5,
         );
         help.update(&mode(InputMode::Pane), context(2), 6);
-        assert!(help
-            .take_effects()
-            .iter()
-            .any(|e| matches!(e, Effect::Open(..))));
+        assert!(help.enabled(2));
+        assert!(!help.sidebar_focused(2));
+        help.update(&mode(InputMode::Normal), context(1), 7);
+        assert_eq!(help.clients[&1].entries.len(), 2);
+        help.set_sidebar_actions(1, (false, false));
+        assert!(help.clients[&1].entries.is_empty());
+        help.set_sidebar_focused(1, false, 8);
+        assert!(help.clients[&1].sidebar_actions.is_none());
     }
     #[test]
     fn sidebar_focus_is_routed_through_shared_state_before_automatic_help() {

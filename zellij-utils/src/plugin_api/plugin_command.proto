@@ -277,6 +277,7 @@ enum CommandName {
   RemoteConnections = 286;
   RequestDiagnostics = 287;
   SetPaneWidth = 288;
+  ManageSession = 289;
 }
 
 message PluginCommand {
@@ -492,6 +493,7 @@ message PluginCommand {
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
     double set_client_timeout_payload = 229;
     SetPaneWidthPayload set_pane_width_payload = 230;
+    string manage_session_payload = 231;
   }
 }
 

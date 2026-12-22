@@ -15654,6 +15654,15 @@ fn session_pane_commands() -> Vec<(zellij_utils::data::PluginCommand, Permission
     let pane_id = PaneId::Terminal(1);
     vec![
         (
+            PluginCommand::ManageSession {
+                request_id: "request-17".into(),
+                session_name: session_name.clone(),
+                session_id: "a123456789bc".to_owned(),
+                command: zellij_utils::data::SessionManagementCommand::NewTab,
+            },
+            PermissionType::ChangeApplicationState,
+        ),
+        (
             PluginCommand::MarkSessionPaneSeen {
                 session_name: session_name.clone(),
                 pane_id,

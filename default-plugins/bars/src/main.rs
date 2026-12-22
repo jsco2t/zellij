@@ -183,6 +183,10 @@ impl State {
         }
     }
     fn start_requested_timers(&mut self) {
+        // These are queued and flushed within the initiating client's event.
+        for (_, seconds) in self.sidebar.take_management_timers() {
+            set_timeout_for_client(seconds);
+        }
         self.start_sidebar_animation_timers();
         for seconds in self.sidebar.take_frame_timer_requests() {
             self.timers.start(TimerOwner::SidebarFrame, seconds);
@@ -307,6 +311,9 @@ impl ZellijSharedPlugin for State {
         }
         self.slots.insert(slot.id, role);
         self.contextual_help.slot_added(&slot);
+        if role == Role::Sidebar {
+            subscribe(&[EventType::ResolvedKeybinds, EventType::ClientTimer]);
+        }
         if role == Role::CompactBar {
             subscribe(&[EventType::PluginConfigurationChanged]);
             if slot
@@ -435,7 +442,33 @@ impl ZellijSharedPlugin for State {
         {
             self.compact_bar.ensure_toggle_keybinds(context.client_id);
         }
-        let render = self.update_bars(&event, context).merge(contextual);
+        let mut render = self.update_bars(&event, context).merge(contextual);
+        if matches!(
+            event,
+            Event::Key(_)
+                | Event::Mouse(_)
+                | Event::ActionComplete(_, _, _)
+                | Event::ClientTimer(_)
+                | Event::ModeUpdate(_)
+                | Event::TabUpdate(_)
+                | Event::PaneUpdate(_)
+                | Event::SessionUpdate(_, _)
+                | Event::SessionPreview(_)
+                | Event::SessionSuggestions(_)
+        ) {
+            let clients = context
+                .client_id
+                .map(|client| vec![client])
+                .unwrap_or_else(|| self.sidebar.client_ids());
+            for client in clients {
+                if self
+                    .contextual_help
+                    .set_sidebar_actions(client, self.sidebar.shortcut_availability(client))
+                {
+                    render = render.merge(RenderResponse::Client(client));
+                }
+            }
+        }
         self.start_requested_timers();
         self.contextual_help.flush();
         render
@@ -444,15 +477,14 @@ impl ZellijSharedPlugin for State {
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
         if let Some(client) = context.client_id {
             self.refresh_sidebar_focus(client);
-        }
-        if context
-            .client_id
-            .map(|id| self.contextual_help.sidebar_focused(id))
-            .unwrap_or(false)
-            && pipe_message.name.contains("tooltip")
-        {
-            self.contextual_help.flush();
-            return RenderResponse::Nothing;
+            if (pipe_message.name.contains("tooltip")
+                || pipe_message.name == "contextual_help_toggle")
+                && self.sidebar.focused_for_client(client) == Some(true)
+            {
+                self.sidebar.refresh_management_snapshot(client);
+            }
+            self.contextual_help
+                .set_sidebar_actions(client, self.sidebar.shortcut_availability(client));
         }
         let sidebar_render = self.sidebar.pipe(&pipe_message);
         if pipe_message.name == sidebar::TOGGLE_PIPE {

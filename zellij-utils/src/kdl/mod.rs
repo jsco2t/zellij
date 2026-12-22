@@ -8443,6 +8443,11 @@ impl SessionInfo {
             .unwrap_or(false);
         Ok(SessionInfo {
             name,
+            session_id: kdl_document
+                .get("session_id")
+                .and_then(|n| n.entries().first())
+                .and_then(|e| e.value().as_string())
+                .map(str::to_owned),
             tabs,
             panes,
             connected_clients,
@@ -8550,6 +8555,11 @@ impl SessionInfo {
         pane_history.set_children(pane_history_children);
 
         kdl_document.nodes_mut().push(name);
+        if let Some(id) = &self.session_id {
+            let mut node = KdlNode::new("session_id");
+            node.push(id.clone());
+            kdl_document.nodes_mut().push(node);
+        }
         kdl_document.nodes_mut().push(tabs);
         kdl_document.nodes_mut().push(panes);
         kdl_document.nodes_mut().push(connected_clients);
@@ -9114,6 +9124,7 @@ fn serialize_and_deserialize_session_info_with_data() {
     panes.insert(0, panes_list);
     let session_info = SessionInfo {
         name: "my session name".to_owned(),
+        session_id: None,
         tabs: vec![
             TabInfo {
                 focused_pane: None,

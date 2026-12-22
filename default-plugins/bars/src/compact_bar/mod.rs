@@ -222,11 +222,9 @@ impl CompactBar {
         }
     }
     fn sidebar_suppresses_tooltips(&self, client: ClientId) -> bool {
-        let tab = self.active_tab_index_of(client);
-        self.sidebar_clients.iter().any(|owner| {
-            *owner == client || tab.is_some() && self.active_tab_index_of(*owner) == tab
-        })
+        self.sidebar_clients.contains(&client)
     }
+
     fn close_legacy_tooltip(&self, slot: SlotId) {
         #[cfg(test)]
         self.sidebar_tooltip_effects

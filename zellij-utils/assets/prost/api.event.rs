@@ -905,6 +905,8 @@ pub struct SessionManifest {
     pub attention_muted: bool,
     #[prost(bool, tag = "14")]
     pub web_sharing_disabled: bool,
+    #[prost(string, optional, tag = "15")]
+    pub session_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClientTabHistory {

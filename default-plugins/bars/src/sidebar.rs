@@ -5,6 +5,7 @@ use session_manager::attention::{AnimationGate, AttentionIndex, FrameCache, Mark
 use session_manager::browser::{pane_id, resolve_activation, same_preview_structure, BrowserModel};
 use session_manager::session_tree::{SessionTree, TreeNode, TreePane, TreeTab};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
 
@@ -33,6 +34,24 @@ struct Client {
     cursor: Option<Node>,
     offset: usize,
     last_content: BTreeMap<usize, PaneId>,
+}
+#[derive(Debug)]
+struct PendingRename {
+    client: ClientId,
+    node: Node,
+    session_id: String,
+}
+#[derive(Debug)]
+struct PendingManagement {
+    client: ClientId,
+    session_id: String,
+    command: SessionManagementCommand,
+    previous_tabs: BTreeSet<usize>,
+    generation: u64,
+    acknowledged: bool,
+    attempts: usize,
+    deadline: Instant,
+    next_check: Instant,
 }
 #[derive(Debug)]
 struct SlotConfig {
@@ -67,6 +86,9 @@ impl SlotConfig {
 }
 #[derive(Debug, Clone, PartialEq)]
 enum Intent {
+    #[cfg(test)]
+    Manage(String, String, SessionManagementCommand),
+    Notice(String),
     Width(SlotId, usize),
     Focus(PaneId),
     Switch(String, usize, Option<PaneId>),
@@ -76,6 +98,14 @@ enum Intent {
 }
 #[derive(Debug, Default)]
 pub struct Sidebar {
+    pending_management: BTreeMap<String, PendingManagement>,
+    management_generation: u64,
+    management_timers: Vec<(u64, f64)>,
+    pending_renames: BTreeMap<u64, PendingRename>,
+    #[cfg(test)]
+    next_rename: u64,
+    #[cfg(test)]
+    management_reads: usize,
     slots: BTreeMap<SlotId, SlotConfig>,
     browser: BrowserModel,
     attention_index: AttentionIndex,
@@ -114,6 +144,342 @@ pub struct Sidebar {
     full_paints: usize,
 }
 impl Sidebar {
+    pub fn take_management_timers(&mut self) -> Vec<(u64, f64)> {
+        std::mem::take(&mut self.management_timers)
+    }
+    fn send_management(
+        &mut self,
+        client: ClientId,
+        session: String,
+        session_id: String,
+        command: SessionManagementCommand,
+    ) {
+        let previous_tabs = self
+            .browser
+            .sessions
+            .iter()
+            .find(|s| s.session_id.as_deref() == Some(&session_id))
+            .map(|s| s.tabs.iter().map(|t| t.tab_id).collect())
+            .unwrap_or_default();
+        self.pending_management
+            .retain(|_, p| p.client != client || p.session_id != session_id);
+        self.management_generation += 1;
+        #[cfg(not(test))]
+        let request = manage_session(&session, &session_id, command.clone());
+        #[cfg(test)]
+        let request = {
+            self.intents
+                .push(Intent::Manage(session, session_id.clone(), command.clone()));
+            new_session_management_request_id()
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        self.pending_management.insert(
+            request,
+            PendingManagement {
+                client,
+                session_id,
+                command,
+                previous_tabs,
+                generation: self.management_generation,
+                acknowledged: false,
+                attempts: 0,
+                deadline,
+                next_check: deadline,
+            },
+        );
+        self.management_timers
+            .push((self.management_generation, 5.0));
+    }
+    fn management_ack(&mut self, client: Option<ClientId>, context: &BTreeMap<String, String>) {
+        let Some(request) = context.get("session_management_request") else {
+            return;
+        };
+        let Some(pending) = self.pending_management.get(request) else {
+            return;
+        };
+        if client != Some(pending.client)
+            || context.get("session_management_id") != Some(&pending.session_id)
+        {
+            return;
+        }
+        if pending.acknowledged {
+            return;
+        }
+        if context.get("session_management_status").map(String::as_str) != Some("ok") {
+            self.pending_management.remove(request);
+            self.dispatch(Intent::Notice(
+                "Could not confirm the requested change. Refresh and try again.".into(),
+            ));
+            return;
+        }
+        let pending = self.pending_management.get_mut(request).unwrap();
+        pending.acknowledged = true;
+        pending.next_check = Instant::now();
+        let generation = pending.generation;
+        self.management_tick(generation);
+    }
+    fn management_matches(session: &SessionInfo, pending: &PendingManagement) -> bool {
+        match &pending.command {
+            SessionManagementCommand::RenameSession { name } => session.name == *name,
+            SessionManagementCommand::RenameTab { tab_id, name } => session
+                .tabs
+                .iter()
+                .any(|t| t.tab_id as u64 == *tab_id && t.name == *name),
+            SessionManagementCommand::RenamePane { pane_id: id, name } => session
+                .panes
+                .panes
+                .values()
+                .flatten()
+                .any(|p| pane_id(p) == *id && p.title == *name),
+            SessionManagementCommand::NewTab => session
+                .tabs
+                .iter()
+                .any(|t| !pending.previous_tabs.contains(&t.tab_id)),
+        }
+    }
+    fn reconcile_management_snapshot(&mut self, request: &str, sessions: Vec<SessionInfo>) -> bool {
+        let Some(pending) = self.pending_management.get(request) else {
+            return true;
+        };
+        let confirmed = sessions
+            .iter()
+            .find(|s| s.session_id.as_deref() == Some(&pending.session_id))
+            .is_some_and(|s| Self::management_matches(s, pending));
+        self.apply_session_snapshot(sessions);
+        if confirmed {
+            self.pending_management.remove(request);
+        }
+        confirmed
+    }
+    pub fn management_tick(&mut self, generation: u64) -> RenderResponse {
+        let Some(request) = self
+            .pending_management
+            .iter()
+            .find(|(_, p)| p.generation == generation)
+            .map(|(r, _)| r.clone())
+        else {
+            return RenderResponse::Nothing;
+        };
+        let pending = &self.pending_management[&request];
+        if Instant::now() >= pending.deadline {
+            let client = pending.client;
+            self.pending_management.remove(&request);
+            self.dispatch(Intent::Notice("Could not confirm the requested change. It may have completed; refresh before trying again.".into()));
+            return RenderResponse::Client(client);
+        }
+        if !pending.acknowledged || Instant::now() < pending.next_check {
+            self.management_timers.push((
+                generation,
+                pending
+                    .next_check
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f64()
+                    .max(0.001),
+            ));
+            return RenderResponse::Nothing;
+        }
+        let client = pending.client;
+        #[cfg(test)]
+        {
+            self.management_reads += 1;
+        }
+        #[cfg(not(test))]
+        let snapshot = get_session_list().ok().map(|s| s.live_sessions);
+        #[cfg(test)]
+        let snapshot = Some(self.browser.sessions.clone());
+        if snapshot.is_some_and(|sessions| self.reconcile_management_snapshot(&request, sessions)) {
+            return RenderResponse::Slots(self.slots.keys().copied().collect());
+        }
+        const RETRIES: [f64; 5] = [0.1, 0.2, 0.4, 0.8, 1.6];
+        if let Some(pending) = self.pending_management.get_mut(&request) {
+            if let Some(delay) = RETRIES.get(pending.attempts) {
+                pending.attempts += 1;
+                pending.next_check = Instant::now() + Duration::from_secs_f64(*delay);
+                self.management_timers.push((generation, *delay));
+            } else {
+                self.pending_management.remove(&request);
+                self.dispatch(Intent::Notice("Could not confirm the requested change. It may have completed; refresh before trying again.".into()));
+            }
+        }
+        RenderResponse::Client(client)
+    }
+    /// Resolve advisory inventories only at explicit user action boundaries.
+    pub fn refresh_management_snapshot(&mut self, client: ClientId) -> bool {
+        #[cfg(not(test))]
+        {
+            match get_session_list() {
+                Ok(snapshot) => self.accept_management_snapshot(client, snapshot.live_sessions),
+                Err(_) => {
+                    self.dispatch(Intent::Notice(
+                        "Could not refresh the selected session. Try again.".into(),
+                    ));
+                    false
+                },
+            }
+        }
+        #[cfg(test)]
+        {
+            let _ = client;
+            true
+        }
+    }
+    fn accept_management_snapshot(&mut self, client: ClientId, sessions: Vec<SessionInfo>) -> bool {
+        let previous = self.selected_management_target(client).map(|(_, id, _)| id);
+        self.apply_session_snapshot(sessions);
+        let fresh = self.selected_management_target(client).map(|(_, id, _)| id);
+        if previous.is_some() && previous != fresh {
+            self.dispatch(Intent::Notice(
+                "The selected item changed. Select it again.".into(),
+            ));
+            return false;
+        }
+        true
+    }
+    pub fn shortcut_availability(&self, client: ClientId) -> (bool, bool) {
+        let enabled = self
+            .clients
+            .get(&client)
+            .is_some_and(|c| c.mode.mode == InputMode::Normal)
+            && self.selected_management_target(client).is_some();
+        (enabled, enabled)
+    }
+    fn selected_management_target(&self, client: ClientId) -> Option<(Node, String, String)> {
+        let node = self.clients.get(&client)?.cursor.clone()?;
+        self.management_target(client, node)
+    }
+    fn management_target(&self, client: ClientId, node: Node) -> Option<(Node, String, String)> {
+        let name = match &node {
+            Node::Session(name) | Node::Tab(name, _) | Node::Pane(name, _, _) => name,
+            Node::Inbox => return None,
+        };
+        let sessions = self.sessions_for(client);
+        let session = sessions.iter().find(|s| &s.name == name)?;
+        let session_id = session.session_id.clone().filter(|id| !id.is_empty())?;
+        let title = match &node {
+            Node::Session(_) => session.name.clone(),
+            Node::Tab(_, id) => session.tabs.iter().find(|t| t.tab_id == *id)?.name.clone(),
+            Node::Pane(_, tab_id, id) => {
+                let tab = session.tabs.iter().find(|t| t.tab_id == *tab_id)?;
+                session
+                    .panes
+                    .panes
+                    .get(&tab.position)?
+                    .iter()
+                    .find(|p| pane_id(p) == *id && self.content_pane(session, p))?
+                    .title
+                    .clone()
+            },
+            Node::Inbox => return None,
+        };
+        Some((node, session_id, title))
+    }
+    fn rename_selected(&mut self, client: ClientId) {
+        if !self.refresh_management_snapshot(client) {
+            return;
+        }
+        let Some((node, session_id, title)) = self.selected_management_target(client) else {
+            self.dispatch(Intent::Notice(
+                "Select an available live session, tab or pane to rename.".into(),
+            ));
+            return;
+        };
+        if self.pending_renames.values().any(|p| p.client == client) {
+            return;
+        }
+        let kind = match node {
+            Node::Session(_) => "session",
+            Node::Tab(..) => "tab",
+            Node::Pane(..) => "pane",
+            Node::Inbox => return,
+        };
+        #[cfg(not(test))]
+        let request_id = prompt(
+            PromptRequest::input(format!("New {kind} name"))
+                .title(format!("Rename {kind}: {title}"))
+                .default(title)
+                .required(),
+        );
+        #[cfg(test)]
+        let request_id = {
+            let _ = (kind, title);
+            self.next_rename += 1;
+            self.next_rename
+        };
+        self.pending_renames.insert(
+            request_id,
+            PendingRename {
+                client,
+                node,
+                session_id,
+            },
+        );
+    }
+    fn rename_result(&mut self, request_id: u64, result: &PromptResult) {
+        let Some(pending) = self.pending_renames.remove(&request_id) else {
+            return;
+        };
+        let PromptResult::Answered(PromptValue::Text(name)) = result else {
+            return;
+        };
+        if name.trim().is_empty() {
+            return;
+        }
+        // Validate the frozen item, not whichever row the client selected later.
+        if !self.clients.contains_key(&pending.client) {
+            return;
+        }
+        let target = self.management_target(pending.client, pending.node);
+        let Some((node, identity, _)) = target else {
+            self.dispatch(Intent::Notice(
+                "The selected item is no longer available.".into(),
+            ));
+            return;
+        };
+        if identity != pending.session_id {
+            self.dispatch(Intent::Notice(
+                "The selected session has been replaced. Select it again.".into(),
+            ));
+            return;
+        }
+        let (session, command) = match node {
+            Node::Session(session) => (
+                session,
+                SessionManagementCommand::RenameSession { name: name.clone() },
+            ),
+            Node::Tab(session, tab_id) => (
+                session,
+                SessionManagementCommand::RenameTab {
+                    tab_id: tab_id as u64,
+                    name: name.clone(),
+                },
+            ),
+            Node::Pane(session, _, pane_id) => (
+                session,
+                SessionManagementCommand::RenamePane {
+                    pane_id,
+                    name: name.clone(),
+                },
+            ),
+            Node::Inbox => return,
+        };
+        self.send_management(pending.client, session, identity, command);
+    }
+    fn create_selected_tab(&mut self, client: ClientId) {
+        if !self.refresh_management_snapshot(client) {
+            return;
+        }
+        let Some((node, identity, _)) = self.selected_management_target(client) else {
+            self.dispatch(Intent::Notice(
+                "Select an available live session to create a tab.".into(),
+            ));
+            return;
+        };
+        let session = match node {
+            Node::Session(s) | Node::Tab(s, _) | Node::Pane(s, _, _) => s,
+            Node::Inbox => return,
+        };
+        self.send_management(client, session, identity, SessionManagementCommand::NewTab);
+    }
     pub fn invalidate_focus(&self, event: &Event) {
         // These snapshots are reported when pane/tab focus or visibility changes.
         // Keys and renders themselves must not issue a synchronous screen query.
@@ -310,6 +676,8 @@ impl Sidebar {
         }
     }
     pub fn client_disconnected(&mut self, id: ClientId) {
+        self.pending_management.retain(|_, p| p.client != id);
+        self.pending_renames.retain(|_, p| p.client != id);
         self.clients.remove(&id);
         self.animation_views.retain(|(_, client)| *client != id);
         self.invalidate_animation_frames(Some(id));
@@ -340,6 +708,8 @@ impl Sidebar {
             .insert(slot.id, SlotConfig::new(&slot.configuration));
         set_selectable(true);
         subscribe(&[
+            EventType::ActionComplete,
+            EventType::PromptResult,
             EventType::ModeUpdate,
             EventType::TabUpdate,
             EventType::PaneUpdate,
@@ -354,6 +724,7 @@ impl Sidebar {
             EventType::Visible,
         ]);
         request_permission(&[
+            PermissionType::OpenTerminalsOrPlugins,
             PermissionType::ReadApplicationState,
             PermissionType::ChangeApplicationState,
         ]);
@@ -375,6 +746,9 @@ impl Sidebar {
         self.intents.push(intent);
         #[cfg(not(test))]
         match intent {
+            Intent::Notice(message) => {
+                prompt(PromptRequest::notify(message).title("Sidebar"));
+            },
             Intent::Width(slot, width) => set_pane_width(PaneId::Plugin(slot), width),
             Intent::Focus(pane) => focus_pane_with_id(pane, false, false),
             Intent::Switch(name, tab, pane) => switch_session_with_focus(
@@ -893,6 +1267,24 @@ impl Sidebar {
         }
     }
     pub fn update(&mut self, event: &Event, context: EventContext) -> RenderResponse {
+        if let Event::ClientTimer(_) = event {
+            let now = Instant::now();
+            let generations: Vec<_> = self
+                .pending_management
+                .values()
+                .filter(|pending| {
+                    Some(pending.client) == context.client_id
+                        && (now >= pending.deadline
+                            || pending.acknowledged && now >= pending.next_check)
+                })
+                .map(|pending| pending.generation)
+                .collect();
+            let mut response = RenderResponse::Nothing;
+            for generation in generations {
+                response = response.merge(self.management_tick(generation));
+            }
+            return response;
+        }
         if matches!(event, Event::Visible(_))
             && context
                 .slot_id
@@ -968,6 +1360,10 @@ impl Sidebar {
         }
         self.indicator.update(event);
         match event {
+            Event::ActionComplete(_, _, completion) => {
+                self.management_ack(context.client_id, completion)
+            },
+            Event::PromptResult(request_id, result) => self.rename_result(*request_id, result),
             Event::SessionUpdate(sessions, _) => {
                 self.apply_session_snapshot(sessions.clone());
                 self.request_missing_previews();
@@ -1126,6 +1522,21 @@ impl Sidebar {
                 if let Some(id) = context.client_id {
                     let compact = self.compact_for(context);
                     self.client_connected(id);
+                    if key.key_modifiers.is_empty()
+                        && self.clients[&id].mode.mode == InputMode::Normal
+                    {
+                        match key.bare_key {
+                            BareKey::Char('r') => {
+                                self.rename_selected(id);
+                                return RenderResponse::Client(id);
+                            },
+                            BareKey::Char('c') => {
+                                self.create_selected_tab(id);
+                                return RenderResponse::Client(id);
+                            },
+                            _ => {},
+                        }
+                    }
                     if context
                         .slot_id
                         .and_then(|slot| self.slots.get(&slot))
@@ -1748,6 +2159,292 @@ fn compact_label(name: &str, index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn manageable() -> Sidebar {
+        let mut bar = ready();
+        bar.browser.sessions[0].session_id = Some("aaaaaaaaaaaa".into());
+        bar
+    }
+    fn queue_rename(bar: &mut Sidebar) -> String {
+        bar.send_management(
+            1,
+            "alpha".into(),
+            "aaaaaaaaaaaa".into(),
+            SessionManagementCommand::RenameTab {
+                tab_id: 42,
+                name: "confirmed".into(),
+            },
+        );
+        bar.pending_management.keys().next().unwrap().clone()
+    }
+    fn completion(request: &str) -> BTreeMap<String, String> {
+        [
+            ("session_management_request".into(), request.into()),
+            ("session_management_id".into(), "aaaaaaaaaaaa".into()),
+            ("session_management_status".into(), "ok".into()),
+        ]
+        .into()
+    }
+    #[test]
+    fn sidebar_management_confirmation_requires_ack_and_actual_metadata() {
+        let mut bar = manageable();
+        let request = queue_rename(&mut bar);
+        let generation = bar.pending_management[&request].generation;
+        bar.browser.sessions[0].tabs[0].name = "confirmed".into();
+        bar.management_tick(generation);
+        assert!(bar.pending_management.contains_key(&request));
+        assert_eq!(bar.management_reads, 0);
+        bar.management_ack(Some(2), &completion(&request));
+        assert!(bar.pending_management.contains_key(&request));
+        let mut wrong_identity = completion(&request);
+        wrong_identity.insert("session_management_id".into(), "bbbbbbbbbbbb".into());
+        bar.management_ack(Some(1), &wrong_identity);
+        assert!(bar.pending_management.contains_key(&request));
+        bar.management_ack(Some(1), &completion(&request));
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 1);
+        bar.management_tick(generation);
+        assert_eq!(bar.management_reads, 1);
+        assert_eq!(
+            bar.intents
+                .iter()
+                .filter(|i| matches!(i, Intent::Manage(..)))
+                .count(),
+            1
+        );
+    }
+    #[test]
+    fn sidebar_management_old_reload_ack_and_lost_ack_cannot_consume_new_request() {
+        let mut previous = manageable();
+        let old = queue_rename(&mut previous);
+        let mut bar = manageable();
+        let current = queue_rename(&mut bar);
+        assert_ne!(old, current);
+        bar.management_ack(Some(1), &completion(&old));
+        assert!(bar.pending_management.contains_key(&current));
+        assert_eq!(bar.management_reads, 0);
+        let pending = bar.pending_management.get_mut(&current).unwrap();
+        pending.deadline = Instant::now() - Duration::from_secs(1);
+        let generation = pending.generation;
+        bar.management_tick(generation);
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 0);
+        assert!(
+            matches!(bar.intents.last(),Some(Intent::Notice(message)) if message.contains("Could not confirm"))
+        );
+        bar.management_ack(Some(1), &completion(&current));
+        bar.management_tick(generation);
+        assert_eq!(bar.management_reads, 0);
+    }
+    #[test]
+    fn sidebar_management_metadata_retries_are_bounded_and_never_replay_writes() {
+        let mut bar = manageable();
+        let request = queue_rename(&mut bar);
+        bar.management_ack(Some(1), &completion(&request));
+        for _ in 0..6 {
+            let Some(pending) = bar.pending_management.get_mut(&request) else {
+                break;
+            };
+            pending.next_check = Instant::now() - Duration::from_secs(1);
+            let generation = pending.generation;
+            bar.management_tick(generation);
+        }
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 6);
+        assert_eq!(
+            bar.intents
+                .iter()
+                .filter(|i| matches!(i, Intent::Manage(..)))
+                .count(),
+            1
+        );
+    }
+    #[test]
+    fn sidebar_management_disconnect_discards_pending_refreshes() {
+        let mut bar = manageable();
+        let request = queue_rename(&mut bar);
+        let generation = bar.pending_management[&request].generation;
+        bar.client_disconnected(1);
+        bar.management_ack(Some(1), &completion(&request));
+        bar.management_tick(generation);
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 0);
+    }
+    #[test]
+    fn sidebar_management_client_timers_only_wake_the_owning_clients_due_work() {
+        let mut bar = manageable();
+        bar.send_management(
+            2,
+            "alpha".into(),
+            "aaaaaaaaaaaa".into(),
+            SessionManagementCommand::RenameTab {
+                tab_id: 42,
+                name: "confirmed".into(),
+            },
+        );
+        let request = bar.pending_management.keys().next().unwrap().clone();
+        let context = |client| EventContext {
+            client_id: Some(client),
+            slot_id: None,
+        };
+        assert_eq!(
+            bar.update(&Event::ClientTimer(0.1), context(2)),
+            RenderResponse::Nothing
+        );
+        assert_eq!(
+            bar.management_reads, 0,
+            "early timers must not poll metadata"
+        );
+        bar.pending_management.get_mut(&request).unwrap().deadline =
+            Instant::now() - Duration::from_secs(1);
+        assert_eq!(
+            bar.update(&Event::ClientTimer(5.0), context(1)),
+            RenderResponse::Nothing
+        );
+        assert!(bar.pending_management.contains_key(&request));
+        assert_eq!(
+            bar.update(&Event::ClientTimer(5.0), context(2)),
+            RenderResponse::Client(2)
+        );
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 0);
+    }
+    #[test]
+    fn sidebar_management_coalesces_only_refreshes_and_reports_failed_ack() {
+        let mut bar = manageable();
+        let old = queue_rename(&mut bar);
+        let old_generation = bar.pending_management[&old].generation;
+        let new = queue_rename(&mut bar);
+        assert_ne!(old, new);
+        bar.management_ack(Some(1), &completion(&old));
+        bar.management_tick(old_generation);
+        assert!(bar.pending_management.contains_key(&new));
+        assert_eq!(bar.management_reads, 0);
+        assert_eq!(
+            bar.intents
+                .iter()
+                .filter(|i| matches!(i, Intent::Manage(..)))
+                .count(),
+            2,
+            "coalescing must not remove either write"
+        );
+        let mut error = completion(&new);
+        error.insert("session_management_status".into(), "error".into());
+        bar.management_ack(Some(1), &error);
+        assert!(bar.pending_management.is_empty());
+        assert_eq!(bar.management_reads, 0);
+        assert!(
+            matches!(bar.intents.last(),Some(Intent::Notice(m)) if m.contains("Could not confirm"))
+        );
+    }
+    #[test]
+    fn sidebar_shortcuts_resolve_advisory_identity_without_retargeting_replacements() {
+        let mut bar = ready();
+        bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Tab("alpha".into(), 42));
+        assert_eq!(bar.shortcut_availability(1), (false, false));
+        let mut fresh = bar.browser.sessions.clone();
+        fresh[0].session_id = Some("aaaaaaaaaaaa".into());
+        assert!(bar.accept_management_snapshot(1, fresh));
+        assert_eq!(bar.shortcut_availability(1), (true, true));
+        assert_eq!(bar.clients[&1].cursor, Some(Node::Tab("alpha".into(), 42)));
+        let mut replaced = bar.browser.sessions.clone();
+        replaced[0].session_id = Some("bbbbbbbbbbbb".into());
+        assert!(!bar.accept_management_snapshot(1, replaced));
+        assert!(!bar.intents.iter().any(|i| matches!(i, Intent::Manage(..))));
+        assert!(matches!(bar.intents.last(), Some(Intent::Notice(_))));
+    }
+    #[test]
+    fn sidebar_shortcuts_freeze_targets_and_keep_clients_independent() {
+        let mut bar = manageable();
+        bar.client_connected(2);
+        bar.clients.get_mut(&2).unwrap().mode.session_name = Some("alpha".into());
+        for (client, node) in [
+            (1, Node::Tab("alpha".into(), 42)),
+            (2, Node::Pane("alpha".into(), 42, PaneId::Terminal(7))),
+        ] {
+            bar.clients.get_mut(&client).unwrap().cursor = Some(node);
+            press(&mut bar, client, "r");
+        }
+        assert_eq!(bar.pending_renames.len(), 2);
+        bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Session("alpha".into()));
+        bar.rename_result(
+            1,
+            &PromptResult::Answered(PromptValue::Text("編集中".into())),
+        );
+        assert_eq!(
+            bar.intents.last(),
+            Some(&Intent::Manage(
+                "alpha".into(),
+                "aaaaaaaaaaaa".into(),
+                SessionManagementCommand::RenameTab {
+                    tab_id: 42,
+                    name: "編集中".into()
+                }
+            ))
+        );
+        assert_eq!(bar.pending_renames.len(), 1);
+        bar.rename_result(2, &PromptResult::Cancelled);
+        assert!(bar.pending_renames.is_empty());
+    }
+    #[test]
+    fn sidebar_shortcuts_reject_stale_and_replaced_targets() {
+        for replaced in [false, true] {
+            let mut bar = manageable();
+            bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Tab("alpha".into(), 42));
+            press(&mut bar, 1, "r");
+            if replaced {
+                bar.browser.sessions[0].session_id = Some("bbbbbbbbbbbb".into());
+            } else {
+                bar.browser.sessions[0].tabs.clear();
+            }
+            bar.rename_result(
+                1,
+                &PromptResult::Answered(PromptValue::Text("must-not-land".into())),
+            );
+            assert!(!bar.intents.iter().any(|i| matches!(i, Intent::Manage(..))));
+            assert!(matches!(bar.intents.last(), Some(Intent::Notice(_))));
+        }
+    }
+    #[test]
+    fn sidebar_shortcuts_respect_modes_and_require_live_identity() {
+        let mut bar = manageable();
+        bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Session("alpha".into()));
+        assert_eq!(bar.shortcut_availability(1), (true, true));
+        bar.clients.get_mut(&1).unwrap().mode.mode = InputMode::Tmux;
+        press(&mut bar, 1, "r");
+        press(&mut bar, 1, "c");
+        assert!(bar.pending_renames.is_empty());
+        assert!(bar.intents.is_empty());
+        assert_eq!(bar.shortcut_availability(1), (false, false));
+        bar.clients.get_mut(&1).unwrap().mode.mode = InputMode::Normal;
+        press(&mut bar, 1, "c");
+        assert!(
+            matches!(bar.intents.last(),Some(Intent::Manage(_,id,SessionManagementCommand::NewTab)) if id=="aaaaaaaaaaaa")
+        );
+        bar.browser.sessions[0].session_id = None;
+        assert_eq!(bar.shortcut_availability(1), (false, false));
+        bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Inbox);
+        press(&mut bar, 1, "r");
+        assert!(matches!(bar.intents.last(), Some(Intent::Notice(_))));
+    }
+    #[test]
+    fn sidebar_rename_shortcut_opens_a_targeted_prompt() {
+        let mut bar = ready();
+        bar.browser.sessions[0].session_id = Some("aaaaaaaaaaaa".into());
+        bar.clients.get_mut(&1).unwrap().cursor = Some(Node::Tab("alpha".into(), 42));
+        bar.update(
+            &Event::Key(KeyWithModifier::new(BareKey::Char('r'))),
+            EventContext {
+                client_id: Some(1),
+                slot_id: Some(1),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            bar.pending_renames.len(),
+            1,
+            "r must open a rename prompt for the selected tab"
+        );
+    }
     fn example() -> Sidebar {
         let mut bar = Sidebar::default();
         let session = SessionInfo {

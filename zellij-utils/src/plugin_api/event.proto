@@ -744,6 +744,7 @@ message SessionManifest {
   uint64 creation_time = 12;
   bool attention_muted = 13;
   bool web_sharing_disabled = 14;
+  optional string session_id = 15;
 }
 
 message ClientTabHistory {

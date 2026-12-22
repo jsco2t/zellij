@@ -22111,3 +22111,38 @@ fn contextual_tab_switch_closes_its_popup_before_plugin_callbacks_and_keeps_othe
         .try_iter()
         .any(|(instruction, _)| matches!(instruction, PluginInstruction::Unload(4390))));
 }
+
+#[test]
+fn current_session_snapshot_stays_owned_and_fresh_when_advisory_scan_is_stale() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut first, _) = create_new_screen_with_message_capture(size);
+    let (mut second, _) = create_new_screen_with_message_capture(size);
+    first.session_id = "first-id".to_owned();
+    second.session_id = "second-id".to_owned();
+    assert!(first.current_session_info().is_none());
+    new_tab(&mut first, 1, 0);
+    new_tab(&mut second, 2, 0);
+    first.log_and_report_session_state().unwrap();
+    second.log_and_report_session_state().unwrap();
+    let stale = first.current_session_info().unwrap();
+    first.session_name = "renamed-live".to_owned();
+    first.log_and_report_session_state().unwrap();
+    let mut advisory = BTreeMap::new();
+    advisory.insert(first.session_name.clone(), stale);
+    advisory.insert(
+        second.session_name.clone(),
+        second.current_session_info().unwrap(),
+    );
+    first
+        .update_session_infos(advisory, BTreeMap::new(), None)
+        .unwrap();
+    let live = first.current_session_info().unwrap();
+    assert_eq!(live.name, "renamed-live");
+    assert_eq!(live.session_id.as_deref(), Some("first-id"));
+    assert_eq!(
+        second.current_session_info().unwrap().session_id.as_deref(),
+        Some("second-id")
+    );
+    first.session_id = "replacement-id".to_owned();
+    assert!(first.current_session_info().is_none());
+}

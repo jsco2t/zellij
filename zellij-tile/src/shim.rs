@@ -1137,6 +1137,28 @@ pub fn focus_session_pane(session_name: &str, pane_id: PaneId) {
     });
 }
 
+/// Mutate a selected live session without changing the viewing client's focus.
+/// The immutable identity must come from the selected session's current manifest.
+/// Returns a correlation token that remains distinct across plugin reloads.
+/// Subscribe to `EventType::ActionComplete`: its context contains this token in
+/// `session_management_request`, the identity in `session_management_id`, and
+/// `session_management_status` (`ok` after the destination acknowledges, otherwise `error`).
+/// Requires `ChangeApplicationState`.
+pub fn manage_session(
+    session_name: &str,
+    session_id: &str,
+    command: SessionManagementCommand,
+) -> String {
+    let request_id = new_session_management_request_id();
+    run_plugin_command(PluginCommand::ManageSession {
+        request_id: request_id.clone(),
+        session_name: session_name.to_owned(),
+        session_id: session_id.to_owned(),
+        command,
+    });
+    request_id
+}
+
 pub fn set_live_view(view: Option<LiveView>) {
     run_plugin_command(PluginCommand::SetLiveView(view));
 }

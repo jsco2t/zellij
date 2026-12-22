@@ -859,6 +859,9 @@ pub enum ScreenInstruction {
         client_id: ClientId,
         response_channel: crossbeam::channel::Sender<ListTabsResponse>,
     },
+    GetCurrentSessionInfo {
+        response_channel: crossbeam::channel::Sender<Option<SessionInfo>>,
+    },
     GetCurrentTabInfo {
         client_id: ClientId,
         response_channel: crossbeam::channel::Sender<Option<TabInfo>>,
@@ -1063,6 +1066,14 @@ pub enum ScreenInstruction {
         command: SessionPaneCommand,
         client_id: ClientId,
         completion: Option<NotificationEnd>,
+    },
+    ManageSession {
+        request_id: String,
+        plugin_id: PluginId,
+        client_id: ClientId,
+        session_name: String,
+        session_id: String,
+        command: zellij_utils::data::SessionManagementCommand,
     },
     BeginPopupCreation(u32),
     CloseContextualPopup(u32),
@@ -1554,6 +1565,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::ListClientsMetadata(..) => ScreenContext::ListClientsMetadata,
             ScreenInstruction::ListPanes { .. } => ScreenContext::ListPanes,
             ScreenInstruction::ListTabs { .. } => ScreenContext::ListTabs,
+            ScreenInstruction::GetCurrentSessionInfo { .. } => ScreenContext::GetCurrentSessionInfo,
             ScreenInstruction::GetCurrentTabInfo { .. } => ScreenContext::GetCurrentTabInfo,
             ScreenInstruction::Reconfigure { .. } => ScreenContext::Reconfigure,
             ScreenInstruction::RerunCommandPane { .. } => ScreenContext::RerunCommandPane,
@@ -1679,6 +1691,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::MarkPaneSeen { .. } => ScreenContext::MarkPaneSeen,
             ScreenInstruction::MarkAllSeen { .. } => ScreenContext::MarkAllSeen,
             ScreenInstruction::SessionPaneCommand { .. } => ScreenContext::SessionPaneCommand,
+            ScreenInstruction::ManageSession { .. } => ScreenContext::SessionPaneCommand,
             ScreenInstruction::AddPopup { .. } => ScreenContext::AddPopup,
             ScreenInstruction::OpenPipePopup { .. } => ScreenContext::OpenPipePopup,
             ScreenInstruction::OpenPromptPopup { .. } => ScreenContext::OpenPromptPopup,
@@ -2153,6 +2166,8 @@ pub(crate) struct Screen {
     session_name: String,
     /// Stable session id (socket/pipe filename), decoupled from `session_name`.
     session_id: String,
+    // Updated only from this Screen, never from advisory session scans.
+    current_session_info_snapshot: Option<SessionInfo>,
     peer_sessions_cache: BTreeMap<String, SessionInfo>, // String is the session name, can
     // also be this session
     resurrectable_sessions_cache: BTreeMap<String, Duration>, // String is the session name,
@@ -2537,6 +2552,7 @@ impl Screen {
             debug,
             session_name,
             session_id,
+            current_session_info_snapshot: None,
             peer_sessions_cache,
             default_layout,
             default_layout_name,
@@ -7576,6 +7592,16 @@ impl Screen {
             ));
         self.last_reported_client_visible_plugins = visible;
     }
+    fn current_session_info(&self) -> Option<SessionInfo> {
+        self.current_session_info_snapshot
+            .as_ref()
+            .filter(|info| {
+                info.name == self.session_name
+                    && info.session_id.as_deref() == Some(self.session_id.as_str())
+            })
+            .cloned()
+    }
+
     fn log_and_report_session_state(&mut self) -> Result<()> {
         let err_context = || format!("Failed to log and report session state");
         self.apply_pending_selectable_panes();
@@ -7623,6 +7649,7 @@ impl Screen {
         };
         let session_info = SessionInfo {
             name: self.session_name.clone(),
+            session_id: Some(self.session_id.clone()),
             tabs: tab_infos,
             panes: pane_manifest,
             connected_clients: self.active_tab_ids.keys().len(),
@@ -7654,6 +7681,7 @@ impl Screen {
             ))
             .with_context(err_context)?;
 
+        self.current_session_info_snapshot = Some(session_info.clone());
         self.peer_sessions_cache
             .insert(self.session_name.clone(), session_info);
         let mut live_sessions: Vec<SessionInfo> =
@@ -12252,6 +12280,10 @@ pub(crate) fn screen_thread_main(
                     .with_context(err_context)?;
                 let _ = response_channel.send(tab_infos);
             },
+            ScreenInstruction::GetCurrentSessionInfo { response_channel } => {
+                let info = screen.current_session_info();
+                let _ = response_channel.send(info);
+            },
             ScreenInstruction::GetCurrentTabInfo {
                 client_id,
                 response_channel,
@@ -14952,6 +14984,7 @@ pub(crate) fn screen_thread_main(
                 };
                 let session_info = SessionInfo {
                     name: screen.session_name.clone(),
+                    session_id: Some(screen.session_id.clone()),
                     tabs: tab_infos,
                     panes: pane_manifest,
                     connected_clients: screen.active_tab_ids.keys().len(),
@@ -15891,6 +15924,55 @@ pub(crate) fn screen_thread_main(
                         c.set_error_message("Pane not found".to_owned());
                         c.set_exit_status(2)
                     });
+                }
+            },
+            ScreenInstruction::ManageSession {
+                request_id,
+                plugin_id,
+                client_id,
+                session_name,
+                session_id,
+                command,
+            } => {
+                if zellij_utils::data::session_management_id_is_valid(&session_id) {
+                    // Capture the immutable endpoint before queueing; display names can be reused.
+                    let completion = screen.remote_actions.send_to_path_with_result(
+                        zellij_utils::consts::session_id_socket_path(&session_id),
+                        vec![command.into_action()],
+                    );
+                    let senders = screen.bus.senders.clone();
+                    std::thread::spawn(move || {
+                        let result = completion
+                            .recv_timeout(Duration::from_secs(5))
+                            .unwrap_or_else(|_| {
+                                Err("Session management completion was not received".to_owned())
+                            });
+                        let mut context = BTreeMap::from([
+                            (
+                                "session_management_request".to_owned(),
+                                request_id.to_string(),
+                            ),
+                            ("session_management_id".to_owned(), session_id),
+                            ("session_management_name".to_owned(), session_name),
+                            (
+                                "session_management_status".to_owned(),
+                                if result.is_ok() { "ok" } else { "error" }.to_owned(),
+                            ),
+                        ]);
+                        if let Err(error) = result {
+                            context.insert("session_management_error".to_owned(), error);
+                        }
+                        let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
+                            Some(plugin_id),
+                            Some(client_id),
+                            Event::ActionComplete(Action::NoOp, None, context),
+                        )]));
+                    });
+                } else {
+                    log::warn!(
+                        "Ignoring invalid session management identity for {:?}",
+                        session_name
+                    );
                 }
             },
             ScreenInstruction::BeginPopupCreation(plugin_id) => {

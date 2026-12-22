@@ -2979,6 +2979,27 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 },
                 _ => Err("Mismatched payload for RemoteConnections"),
             },
+            Some(CommandName::ManageSession) => match protobuf_plugin_command.payload {
+                Some(Payload::ManageSessionPayload(request)) => {
+                    let (request_id, session_name, session_id, command): (
+                        String,
+                        String,
+                        String,
+                        crate::data::SessionManagementCommand,
+                    ) = serde_json::from_str(&request)
+                        .map_err(|_| "Malformed session management request")?;
+                    if !crate::data::session_management_id_is_valid(&session_id) {
+                        return Err("Invalid session identity");
+                    }
+                    Ok(PluginCommand::ManageSession {
+                        request_id,
+                        session_name,
+                        session_id,
+                        command,
+                    })
+                },
+                _ => Err("Mismatched payload for ManageSession"),
+            },
             Some(CommandName::RegisterSettingsEntry) => match protobuf_plugin_command.payload {
                 Some(Payload::RegisterSettingsEntryPayload(title)) => {
                     Ok(PluginCommand::RegisterSettingsEntry(title))
@@ -5280,6 +5301,23 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                 name: CommandName::RemoteConnections as i32,
                 payload: Some(Payload::RemoteConnectionsPayload(command.to_json())),
             }),
+            PluginCommand::ManageSession {
+                request_id,
+                session_name,
+                session_id,
+                command,
+            } => {
+                if !crate::data::session_management_id_is_valid(&session_id) {
+                    return Err("Invalid session identity");
+                }
+                let request =
+                    serde_json::to_string(&(request_id, session_name, session_id, command))
+                        .map_err(|_| "Failed to encode session management request")?;
+                Ok(ProtobufPluginCommand {
+                    name: CommandName::ManageSession as i32,
+                    payload: Some(Payload::ManageSessionPayload(request)),
+                })
+            },
             PluginCommand::DeleteThemeFile { name } => Ok(ProtobufPluginCommand {
                 name: CommandName::DeleteThemeFile as i32,
                 payload: Some(Payload::DeleteThemeFilePayload(name)),
@@ -7526,4 +7564,74 @@ fn set_pane_width_command_roundtrips_and_rejects_invalid_widths() {
         })),
     };
     assert!(PluginCommand::try_from(invalid).is_err());
+}
+
+#[test]
+fn session_management_wire_preserves_identity_targets_and_rejects_malformed_requests() {
+    use crate::data::SessionManagementCommand;
+    use prost::Message;
+    for command in [
+        SessionManagementCommand::RenameSession {
+            name: "名前".into(),
+        },
+        SessionManagementCommand::RenameTab {
+            tab_id: u64::MAX,
+            name: "tab".into(),
+        },
+        SessionManagementCommand::RenamePane {
+            pane_id: PaneId::Plugin(9),
+            name: "pane".into(),
+        },
+        SessionManagementCommand::NewTab,
+    ] {
+        let encoded: ProtobufPluginCommand = PluginCommand::ManageSession {
+            request_id: "request-17".into(),
+            session_name: "label".into(),
+            session_id: "a123456789bc".into(),
+            command: command.clone(),
+        }
+        .try_into()
+        .unwrap();
+        let decoded = ProtobufPluginCommand::decode(encoded.encode_to_vec().as_slice()).unwrap();
+        assert!(matches!(PluginCommand::try_from(decoded).unwrap(),
+            PluginCommand::ManageSession { request_id, session_name, session_id, command: restored }
+            if request_id == "request-17" && session_name == "label" && session_id == "a123456789bc" && restored == command));
+    }
+    for identity in [
+        "",
+        ".",
+        "..",
+        "../other",
+        "/tmp/other",
+        "a/b",
+        "a\\b",
+        "a\0b",
+    ] {
+        let payload = serde_json::to_string(&(
+            "request-17",
+            "label",
+            identity,
+            SessionManagementCommand::NewTab,
+        ))
+        .unwrap();
+        assert!(
+            PluginCommand::try_from(ProtobufPluginCommand {
+                name: CommandName::ManageSession as i32,
+                payload: Some(Payload::ManageSessionPayload(payload)),
+            })
+            .is_err(),
+            "invalid identity {identity:?} must not escape the socket directory"
+        );
+    }
+    for payload in [
+        "malformed-secret",
+        "[\"label\",\"good-id\",{\"Quit\":null}]",
+    ] {
+        let error = PluginCommand::try_from(ProtobufPluginCommand {
+            name: CommandName::ManageSession as i32,
+            payload: Some(Payload::ManageSessionPayload(payload.into())),
+        })
+        .unwrap_err();
+        assert!(!error.contains("secret"));
+    }
 }

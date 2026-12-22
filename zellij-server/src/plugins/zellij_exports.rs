@@ -969,6 +969,13 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         Some(session_name),
                         crate::screen::SessionPaneCommand::Focus(pane_id),
                     ),
+                    PluginCommand::ManageSession { request_id, session_name, session_id, command } => {
+                        env.senders.send_to_screen(ScreenInstruction::ManageSession {
+                            request_id, session_name, session_id, command,
+                            plugin_id: env.plugin_id,
+                            client_id: acting_client(env),
+                        }).non_fatal();
+                    },
                     PluginCommand::SetLiveView(view) => set_live_view(env, view),
                     PluginCommand::SetLiveViewInput(capture) => set_live_view_input(env, capture),
                     PluginCommand::GetSavedSessionPreview(name) => {
@@ -3836,7 +3843,7 @@ fn show_pane_with_id(
 fn prompt(env: &PluginEnv, request_id: u64, request: PromptRequest) {
     let caller = PromptCaller {
         plugin_id: env.plugin_id,
-        client_id: env.client_id,
+        client_id: acting_client(env),
         request_id,
     };
     let instruction = prompt_instruction(caller, acting_client(env), self_pane_id(env), request);
@@ -5882,38 +5889,95 @@ fn get_pane_running_command(env: &PluginEnv, pane_id: PaneId) {
     write_pane_running_command_response(env, pane_id, response);
 }
 
+fn overlay_current_session_info(
+    sessions: &mut BTreeMap<String, zellij_utils::data::SessionInfo>,
+    name: &str,
+    mut current: zellij_utils::data::SessionInfo,
+    plugins: BTreeMap<PluginId, zellij_utils::input::layout::RunPlugin>,
+) {
+    // Persistence may be disabled. An initialized live manifest is authoritative
+    // for this process, while peer entries still come from the existing scan.
+    if current.name != name || current.session_id.is_none() {
+        return;
+    }
+    current.is_current_session = true;
+    current.populate_plugin_list(plugins);
+    sessions.insert(name.to_owned(), current);
+}
+
 fn get_session_list(env: &PluginEnv) {
     use crate::background_jobs::{scan_session_list_default_dirs, session_scan_state};
     use zellij_utils::data::{GetSessionListResponse, SessionListSnapshot};
 
-    let response = match session_scan_state() {
-        Some(state) => {
-            let (session_name, available_layouts, plugin_list) = {
-                let name = state.current_session_name.lock().unwrap().clone();
-                let info = state.current_session_info.lock().unwrap().clone();
-                let plugins = state.current_session_plugin_list.lock().unwrap().clone();
-                (name, info.available_layouts, plugins)
-            };
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let sent = env
+        .senders
+        .send_to_screen(ScreenInstruction::GetCurrentSessionInfo {
+            response_channel: sender,
+        })
+        .is_ok();
+    let current = if sent {
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let response = match current {
+        Some(current_session_info) => {
+            let session_name = current_session_info.name.clone();
+            // The scan cache is process-global. Use its enrichment only when it
+            // belongs to this requesting Screen's immutable session identity.
+            let plugin_list = session_scan_state()
+                .and_then(|state| {
+                    let cached_id = state
+                        .current_session_info
+                        .lock()
+                        .unwrap()
+                        .session_id
+                        .clone();
+                    (cached_id == current_session_info.session_id)
+                        .then(|| state.current_session_plugin_list.lock().unwrap().clone())
+                })
+                .unwrap_or_default();
 
-            let (live_sessions_map, resurrectable_sessions_map) =
-                scan_session_list_default_dirs(&session_name, &available_layouts, &plugin_list);
+            let (mut live_sessions_map, resurrectable_sessions_map) =
+                scan_session_list_default_dirs(
+                    &session_name,
+                    &current_session_info.available_layouts,
+                    &plugin_list,
+                );
+            overlay_current_session_info(
+                &mut live_sessions_map,
+                &session_name,
+                current_session_info,
+                plugin_list,
+            );
 
             let _ = env
                 .senders
                 .send_to_screen(ScreenInstruction::UpdateSessionInfos(
                     live_sessions_map.clone(),
                     resurrectable_sessions_map.clone(),
-                    Some((env.plugin_id, env.client_id)),
+                    Some((env.plugin_id, acting_client(env))),
                 ));
 
+            // Live memory may contain command details that this plugin cannot read.
+            let mut session_event =
+                Event::SessionUpdate(live_sessions_map.into_values().collect(), vec![]);
+            super::wasm_bridge::redact_event_for_plugin(env, &mut session_event);
+            let Event::SessionUpdate(live_sessions, _) = session_event else {
+                unreachable!()
+            };
             let snapshot = SessionListSnapshot {
-                live_sessions: live_sessions_map.into_values().collect(),
+                live_sessions,
                 resurrectable_sessions: resurrectable_sessions_map.into_iter().collect(),
             };
             GetSessionListResponse::Ok(snapshot)
         },
         None => GetSessionListResponse::Err(answering_error(
-            "Session-scan state not initialized".to_string(),
+            "Current session snapshot unavailable".to_string(),
         )),
     };
 
@@ -7151,6 +7215,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::ToggleSessionPaneIgnoreOutput { .. }
         | PluginCommand::ToggleSessionPaneWatch { .. }
         | PluginCommand::FocusSessionPane { .. }
+        | PluginCommand::ManageSession { .. }
         | PluginCommand::RegisterSettingsEntry(..)
         | PluginCommand::UnregisterSettingsEntry => PermissionType::ChangeApplicationState,
         PluginCommand::CopyToClipboard(..) => PermissionType::WriteToClipboard,
@@ -7364,6 +7429,85 @@ mod prompt_tests {
             plugin_id: 3,
             client_id: 2,
             request_id: 9,
+        }
+    }
+
+    #[test]
+    fn session_list_prefers_live_current_memory_without_erasing_peers_or_trusting_uninitialized_state(
+    ) {
+        use zellij_utils::data::{SessionInfo, TabInfo};
+        let peer = SessionInfo {
+            name: "peer".into(),
+            session_id: Some("peer-id".into()),
+            ..Default::default()
+        };
+        let stale = SessionInfo {
+            name: "own".into(),
+            session_id: Some("own-id".into()),
+            tabs: vec![TabInfo {
+                name: "old name".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut sessions =
+            BTreeMap::from([("own".into(), stale.clone()), ("peer".into(), peer.clone())]);
+        let current = SessionInfo {
+            tabs: vec![TabInfo {
+                name: "renamed".into(),
+                ..Default::default()
+            }],
+            ..stale
+        };
+        overlay_current_session_info(&mut sessions, "own", current.clone(), BTreeMap::new());
+        assert_eq!(
+            sessions["own"].tabs[0].name, "renamed",
+            "disabled persistence must not hide a live rename"
+        );
+        assert!(sessions["own"].is_current_session);
+        assert_eq!(sessions["peer"], peer);
+        let initialized = sessions.clone();
+        overlay_current_session_info(
+            &mut sessions,
+            "own",
+            SessionInfo {
+                name: "own".into(),
+                ..Default::default()
+            },
+            BTreeMap::new(),
+        );
+        assert_eq!(sessions, initialized);
+        overlay_current_session_info(&mut sessions, "different", current, BTreeMap::new());
+        assert_eq!(
+            sessions, initialized,
+            "a mismatched process snapshot must not replace another session"
+        );
+    }
+
+    #[test]
+    fn a_shared_prompt_routes_its_answer_to_the_acting_client() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.client_id = 1;
+        env.shared = Some(crate::plugins::plugin_map::SharedEnv {
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (sender, receiver) = crossbeam::channel::unbounded();
+        env.senders.to_plugin = Some(zellij_utils::channels::SenderWithContext::new(sender));
+        prompt(&env, 17, PromptRequest::input("Rename"));
+        match receiver.recv_timeout(Duration::from_secs(2)).unwrap().0 {
+            PluginInstruction::PromptRequest {
+                caller,
+                owner_client_id,
+                ..
+            } => {
+                assert_eq!(owner_client_id, 2);
+                assert_eq!(
+                    caller.client_id, owner_client_id,
+                    "the result must return to the client that owns the prompt"
+                );
+            },
+            instruction => panic!("unexpected prompt instruction: {instruction:?}"),
         }
     }
 

@@ -14,6 +14,237 @@ const SIZE: Size = Size {
     rows: 24,
 };
 
+fn exact_tab_inventory(zellij: &TestSession) -> Vec<serde_json::Value> {
+    use zellij_utils::{
+        ipc::{ClientToServerMsg, ServerToClientMsg},
+        session_link::SessionLink,
+    };
+    let mut link = SessionLink::open_path(&zellij_utils::consts::session_id_socket_path(
+        &zellij.session_id(),
+    ))
+    .unwrap();
+    link.send(ClientToServerMsg::Action {
+        action: Action::ListTabs {
+            show_state: false,
+            show_dimensions: false,
+            show_panes: false,
+            show_layout: false,
+            show_all: true,
+            output_json: true,
+        },
+        terminal_id: None,
+        client_id: None,
+        is_cli_client: true,
+    })
+    .unwrap();
+    let mut output = Vec::new();
+    loop {
+        match link.recv(Duration::from_secs(2)).unwrap() {
+            ServerToClientMsg::Log { lines } => output.extend(lines),
+            ServerToClientMsg::UnblockInputThread => break,
+            ServerToClientMsg::LogError { lines } => panic!("{lines:?}"),
+            _ => {},
+        }
+    }
+    link.send(ClientToServerMsg::ClientExited).unwrap();
+    serde_json::from_str(&output.join("\n")).unwrap()
+}
+
+fn select_session_item(zellij: &TestSession, session_name: &str, child_steps: usize) {
+    let tree = sidebar_text(&zellij.snapshot(), 22);
+    let rows: Vec<_> = tree.lines().collect();
+    let heading = rows.iter().position(|r| r.contains("Sessions (")).unwrap();
+    let target = rows.iter().position(|r| r.contains(session_name)).unwrap();
+    let steps = rows[heading + 1..=target]
+        .iter()
+        .filter(|r| !r.trim_matches('│').trim().is_empty())
+        .count()
+        + child_steps;
+    zellij.send_stdin(b"\x1b[H");
+    for _ in 0..steps {
+        zellij.send_stdin(&keys::DOWN);
+    }
+}
+
+#[test]
+fn sidebar_shortcuts_rename_selected_items_and_create_a_tab() {
+    let (mut zellij, _) = start(SIDEBAR_LAYOUT, "");
+    ready(&zellij);
+    enter_sidebar(&zellij);
+    for (steps, kind, original, replacement) in [
+        (2, "tab", "work".to_owned(), "renamed-tab"),
+        (3, "pane", "shell-one".to_owned(), "編集中"),
+        (
+            1,
+            "session",
+            zellij.session_name().to_owned(),
+            "renamed-session",
+        ),
+    ] {
+        select_session_item(&zellij, zellij.session_name(), steps - 1);
+        zellij.send_stdin(b"r");
+        zellij.wait_until("sidebar opens a visible rename editor", |grid| {
+            grid.contains(&format!("New {kind} name"))
+        });
+        for _ in original.chars() {
+            zellij.send_stdin(b"\x7f");
+        }
+        zellij.send_stdin(replacement.as_bytes());
+        zellij.send_stdin(&keys::ENTER);
+        zellij.wait_until("selected item is renamed and editor closes", |grid| {
+            grid.contains(replacement) && !grid.contains(&format!("New {kind} name"))
+        });
+    }
+    select_session_item(&zellij, "renamed-session", 0);
+    zellij.send_stdin(b"c");
+    let second = zellij.expect_pty_spawn();
+    second.output(b"CREATED CONTENT");
+    zellij.wait_until("new tab appears while sidebar retains focus", |grid| {
+        grid.contains("Tab #2") && grid.cursor.is_none()
+    });
+    zellij.quit();
+}
+
+#[test]
+fn collapsed_sidebar_rename_can_cancel_without_changing_the_name() {
+    let (mut zellij, terminal) = start(SIDEBAR_LAYOUT, "");
+    ready(&zellij);
+    enter_sidebar(&zellij);
+    select_session_item(&zellij, zellij.session_name(), 1);
+    zellij.send_stdin(&keys::TAB);
+    terminal.wait_for_size("sidebar collapses for rename", |cols, _| cols == 116);
+    zellij.send_stdin(b"r");
+    zellij.wait_until("collapsed sidebar has a full rename prompt", |grid| {
+        grid.contains("New tab name")
+    });
+    zellij.send_stdin(b"cancelled");
+    zellij.send_stdin(&keys::ESC);
+    zellij.wait_until("cancel restores sidebar focus", |grid| {
+        !grid.contains("New tab name") && grid.cursor.is_none()
+    });
+    zellij.send_stdin(&keys::TAB);
+    zellij.wait_until("original name survives cancellation", |grid| {
+        sidebar_text(grid, 22).contains("shell-one")
+    });
+    let tabs = exact_tab_inventory(&zellij);
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0]["name"], "work");
+    zellij.quit();
+}
+
+#[test]
+fn attached_client_rename_keeps_prompt_completion_and_confirmation_scoped_to_its_owner() {
+    let (mut zellij, terminal) = start(SIDEBAR_LAYOUT, "");
+    ready(&zellij);
+    let peer = zellij.attach_client(SIZE);
+    peer.wait_until("attached client sees session", |g| g.contains("shell-one"));
+    peer.send_action(Action::MoveFocus {
+        direction: Direction::Left,
+    });
+    peer.send_action(Action::SwitchToMode {
+        input_mode: InputMode::Normal,
+    });
+    peer.wait_until("attached client focuses sidebar", |g| g.cursor.is_none());
+    let text = sidebar_text(&peer.snapshot(), 22);
+    let rows: Vec<_> = text.lines().collect();
+    let heading = rows.iter().position(|r| r.contains("Sessions (")).unwrap();
+    let target = rows
+        .iter()
+        .position(|r| r.contains(zellij.session_name()))
+        .unwrap();
+    let steps = rows[heading + 1..=target]
+        .iter()
+        .filter(|r| !r.trim_matches('│').trim().is_empty())
+        .count()
+        + 1;
+    peer.send_stdin(b"\x1b[H");
+    for _ in 0..steps {
+        peer.send_stdin(&keys::DOWN);
+    }
+    peer.send_stdin(b"r");
+    peer.wait_until("attached client's rename prompt appears", |g| {
+        g.contains("New tab name")
+    });
+    assert!(!zellij.snapshot().contains("New tab name"));
+    zellij.send_stdin(b"owner-one");
+    terminal.wait_for_stdin("other client's input remains content input", |b| {
+        b.ends_with(b"owner-one")
+    });
+    for _ in 0..4 {
+        peer.send_stdin(b"\x7f");
+    }
+    peer.send_stdin(b"peer-renamed");
+    peer.send_stdin(&keys::ENTER);
+    peer.wait_until("attached client sees confirmed name", |g| {
+        sidebar_text(g, 22).contains("peer-renamed") && !g.contains("New tab name")
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    while std::time::Instant::now() < deadline {
+        assert!(!zellij.snapshot().contains("Could not confirm"),"another client's successful rename must not produce a confirmation failure on the creator");
+        assert!(
+            !peer.snapshot().contains("Could not confirm"),
+            "the initiating client must receive its own acknowledgement: {}",
+            peer.snapshot().text
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    peer.detach();
+    zellij.quit();
+}
+
+#[test]
+fn sidebar_manual_help_and_tmux_bindings_use_the_focused_context() {
+    let config = r#"keybinds {
+        shared {
+            bind "Ctrl y" {
+                MessagePlugin "sidebar" { name "toggle_tooltip"; }
+            }
+        }
+        tmux clear-defaults=true {
+            bind "r" { SwitchToMode "Normal"; }
+            bind "c" { MoveFocus "Right"; SwitchToMode "Normal"; }
+        }
+    }"#;
+    let (mut zellij, terminal) = start(SIDEBAR_LAYOUT, config);
+    ready(&zellij);
+    enter_sidebar(&zellij);
+    select_session_item(&zellij, zellij.session_name(), 0);
+    zellij.send_stdin(&keys::ctrl('y'));
+    zellij.wait_until(
+        "manual sidebar help lists both local actions without focus",
+        |grid| grid.contains("Rename") && grid.contains("Create tab") && grid.cursor.is_none(),
+    );
+    zellij.send_stdin(&keys::ctrl('y'));
+    zellij.main_client().send_action(Action::SwitchToMode {
+        input_mode: InputMode::Tmux,
+    });
+    zellij.wait_until("Tmux help replaces local sidebar help", |grid| {
+        grid.contains("TMUX") && !grid.contains("Create tab in selected session")
+    });
+    zellij.send_stdin(b"r");
+    zellij.wait_until("Tmux r returns to Normal instead of renaming", |grid| {
+        sidebar_text(grid, 22).contains("NORMAL") && !grid.contains("New session name")
+    });
+    zellij.main_client().send_action(Action::SwitchToMode {
+        input_mode: InputMode::Tmux,
+    });
+    zellij.send_stdin(b"c");
+    zellij.wait_until(
+        "Tmux c moves focus to content instead of creating a tab",
+        |grid| grid.cursor.is_some() && sidebar_text(grid, 22).contains("NORMAL"),
+    );
+    zellij.send_stdin(b"rc");
+    terminal.wait_for_stdin("local shortcuts do not consume content input", |bytes| {
+        bytes.ends_with(b"rc")
+    });
+    assert_eq!(
+        exact_tab_inventory(&zellij).len(),
+        1,
+        "Tmux c must not also create a sidebar tab"
+    );
+    zellij.quit();
+}
+
 #[test]
 fn sidebar_last_content_exit_closes_all_clients() {
     let (mut zellij, terminal) = start(SIDEBAR_LAYOUT, "");

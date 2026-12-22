@@ -3046,6 +3046,9 @@ impl ModeInfo {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SessionInfo {
     pub name: String,
+    /// Immutable identity of the live session, absent in older manifests.
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub tabs: Vec<TabInfo>,
     pub panes: PaneManifest,
     pub connected_clients: usize,
@@ -5152,6 +5155,113 @@ impl NewPanePlacement {
 
 type Context = BTreeMap<String, String>;
 
+/// The bounded mutations available from a session browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionManagementCommand {
+    RenameSession { name: String },
+    RenameTab { tab_id: u64, name: String },
+    RenamePane { pane_id: PaneId, name: String },
+    NewTab,
+}
+
+impl SessionManagementCommand {
+    pub fn into_action(self) -> Action {
+        match self {
+            Self::RenameSession { name } => Action::RenameSession { name },
+            Self::RenameTab { tab_id, name } => Action::RenameTabById { id: tab_id, name },
+            Self::RenamePane { pane_id, name } => Action::RenamePaneByPaneId {
+                pane_id: Some(pane_id),
+                name: name.into_bytes(),
+            },
+            Self::NewTab => Action::NewTab {
+                tiled_layout: None,
+                floating_layouts: vec![],
+                swap_tiled_layouts: None,
+                swap_floating_layouts: None,
+                tab_name: None,
+                should_change_focus_to_new_tab: false,
+                cwd: None,
+                initial_panes: None,
+                first_pane_unblock_condition: None,
+            },
+        }
+    }
+}
+
+/// Session identities used for targeted mutations must remain one socket-path component.
+pub fn session_management_id_is_valid(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Correlate a management result without reusing a token after a plugin reload.
+pub fn new_session_management_request_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[cfg(test)]
+mod session_management_tests {
+    use super::*;
+
+    #[test]
+    fn session_management_uses_explicit_targets_and_keeps_tab_creation_unfocused() {
+        assert!(matches!(
+            SessionManagementCommand::RenameSession { name: "renamed".into() }.into_action(),
+            Action::RenameSession { name } if name == "renamed"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::RenameTab { tab_id: 42, name: "new tab".into() }.into_action(),
+            Action::RenameTabById { id: 42, name } if name == "new tab"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::RenamePane { pane_id: PaneId::Terminal(7), name: "new pane".into() }.into_action(),
+            Action::RenamePaneByPaneId { pane_id: Some(PaneId::Terminal(7)), name } if name == b"new pane"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::NewTab.into_action(),
+            Action::NewTab {
+                should_change_focus_to_new_tab: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn session_management_identity_survives_metadata_and_plugin_transport() {
+        let session = SessionInfo {
+            name: "work".into(),
+            session_id: Some("a123456789bc".into()),
+            ..Default::default()
+        };
+        let restored = SessionInfo::from_string(&session.to_string(), "work").unwrap();
+        assert_eq!(
+            restored.session_id, session.session_id,
+            "cached peer metadata must preserve immutable identity"
+        );
+        let protobuf: crate::plugin_api::generated_api::api::event::SessionManifest =
+            session.clone().try_into().unwrap();
+        assert_eq!(
+            SessionInfo::try_from(protobuf).unwrap().session_id,
+            session.session_id,
+            "plugin transport must preserve immutable identity"
+        );
+        let legacy = SessionInfo {
+            session_id: None,
+            ..session
+        };
+        assert_eq!(
+            SessionInfo::from_string(&legacy.to_string(), "work")
+                .unwrap()
+                .session_id,
+            None
+        );
+    }
+}
+
 #[derive(Debug, Clone, EnumDiscriminants, Display)]
 #[strum_discriminants(derive(EnumString, Hash, Serialize, Deserialize))]
 #[strum_discriminants(name(CommandType))]
@@ -5572,6 +5682,12 @@ pub enum PluginCommand {
     RegisterSettingsEntry(String),
     UnregisterSettingsEntry,
     RemoteConnections(crate::remote::RemoteCommand),
+    ManageSession {
+        request_id: String,
+        session_name: String,
+        session_id: String,
+        command: SessionManagementCommand,
+    },
     RequestDiagnostics(crate::diagnostics::DiagnosticsRequest),
 }
 

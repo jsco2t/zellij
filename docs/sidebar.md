@@ -26,7 +26,26 @@ Left or `h` leaves it unchanged. Right or `l` returns to content. Home/End and P
 Enter on a session, tab, or pane moves focus to that destination. Enter on the
 Inbox action opens the full session manager on its Inbox tab, including when the
 Inbox is empty or attention is disabled. This also works in the compact
-sidebar. No tooltip is opened when navigating the sidebar.
+sidebar. Navigating alone does not open a tooltip.
+
+In Normal mode while the sidebar has keyboard focus, `r` opens a rename prompt for
+the selected live session, tab, or pane. Enter confirms and Esc cancels. The prompt
+identifies the target and starts with its current name; it also works from the
+collapsed rail, where session and tab rows are available. `c` creates a new tab in
+the selected session, or in the owning session of a selected tab or pane, without
+moving focus out of the sidebar. Other live sessions can be managed this way too.
+Inbox and unavailable entries cannot be renamed or receive new tabs. Older session
+metadata without a stable session identity must refresh before these actions are
+available.
+
+If Zellij cannot confirm a change, reopen help to refresh the session information
+before trying again. The original change may already have completed.
+
+Activate your configured help-tooltip key while focused in the sidebar to see its
+available `r` and `c` shortcuts. Help does not take keyboard focus. Entering Tmux mode
+uses that mode's configured shortcuts and help instead; the sidebar-local shortcuts
+resume when you return to Normal mode. Outside the sidebar, these letters keep their
+normal application or configured keybinding behavior.
 
 The framed panel has a full-width mode header using the same mode colors as the
 horizontal bars. Its `‹` control collapses the sidebar. The Inbox action has a `›`
