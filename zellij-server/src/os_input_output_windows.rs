@@ -67,7 +67,7 @@ static PIPE_SEQ: AtomicU64 = AtomicU64::new(0);
 // of accumulated bug fixes.
 //
 // The kernel32 one also drops every DCS, APC and PM sequence a child
-// writes, which breaks nested Zellij session detection (the guest
+// writes, which breaks nested Tessera session detection (the guest
 // announces itself with a DCS) as well as sixel and kitty graphics.
 //
 // Microsoft publishes the newer pseudoconsole (`conpty.dll` +
@@ -80,9 +80,9 @@ static PIPE_SEQ: AtomicU64 = AtomicU64::new(0);
 // Where we look, in order:
 // - `ZELLIJ_CONPTY_DLL`, if set: a path to a `conpty.dll`, or `system` to
 //   always use kernel32.
-// - zellij's own folder, then each absolute folder on PATH. Unlike
+// - tessera's own folder, then each absolute folder on PATH. Unlike
 //   loading by bare name, this never looks in the current directory, so a
-//   `conpty.dll` in whatever folder zellij was started from is not loaded.
+//   `conpty.dll` in whatever folder tessera was started from is not loaded.
 // - Otherwise, kernel32.
 //
 // Which backend was picked, and from where, is logged once at startup.
@@ -197,11 +197,11 @@ impl ConptyApi {
                 }
                 log::info!(
                     "Windows pseudoconsole: using the system default from kernel32.dll. It drops \
-                     some escape sequences programs rely on, which breaks nested Zellij \
+                     some escape sequences programs rely on, which breaks nested Tessera \
                      sessions, sixel and kitty graphics, and OSC 10/11 color queries. To use \
                      the newer one, get conpty.dll and OpenConsole.exe (from Microsoft's \
                      Microsoft.Windows.Console.ConPTY NuGet package, or from an app that \
-                     bundles them such as WezTerm) and put both next to zellij.exe or in a \
+                     bundles them such as WezTerm) and put both next to tessera.exe or in a \
                      folder on PATH, or set {} to the path of conpty.dll.",
                     CONPTY_DLL_ENV_VAR
                 );
@@ -955,7 +955,7 @@ mod tests {
         assert_eq!(s, "\"nvim\" \"hello world\"");
     }
 
-    // Regression: zellij edit with a Windows backslash path plus a space in
+    // Regression: tessera edit with a Windows backslash path plus a space in
     // the path used to eat every backslash inside the quoted arg. See
     // https://github.com/zellij-org/zellij/issues/5293.
     #[test]
@@ -1014,7 +1014,7 @@ mod tests {
         assert_eq!(
             conpty_source(
                 os(r"C:\tools\conpty\conpty.dll"),
-                Some(PathBuf::from(r"C:\zellij")),
+                Some(PathBuf::from(r"C:\tessera")),
                 os(r"C:\Program Files\WezTerm"),
             ),
             ConptySource::Explicit(PathBuf::from(r"C:\tools\conpty\conpty.dll"))
@@ -1024,25 +1024,25 @@ mod tests {
     #[test]
     fn empty_conpty_override_is_ignored() {
         assert_eq!(
-            conpty_source(os(""), Some(PathBuf::from(r"C:\zellij")), None),
-            ConptySource::Search(vec![PathBuf::from(r"C:\zellij")])
+            conpty_source(os(""), Some(PathBuf::from(r"C:\tessera")), None),
+            ConptySource::Search(vec![PathBuf::from(r"C:\tessera")])
         );
     }
 
     // Loading conpty.dll by bare name would also look in the current
-    // directory. The search must only cover zellij's folder and absolute
+    // directory. The search must only cover tessera's folder and absolute
     // PATH entries.
     #[test]
     fn conpty_search_covers_zellij_folder_then_absolute_path_entries() {
         let source = conpty_source(
             None,
-            Some(PathBuf::from(r"C:\zellij")),
-            os(r"C:\Program Files\WezTerm;.;bin;;\rooted;C:\zellij;C:\Windows"),
+            Some(PathBuf::from(r"C:\tessera")),
+            os(r"C:\Program Files\WezTerm;.;bin;;\rooted;C:\tessera;C:\Windows"),
         );
         assert_eq!(
             source,
             ConptySource::Search(vec![
-                PathBuf::from(r"C:\zellij"),
+                PathBuf::from(r"C:\tessera"),
                 PathBuf::from(r"C:\Program Files\WezTerm"),
                 PathBuf::from(r"C:\Windows"),
             ])

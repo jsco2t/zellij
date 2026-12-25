@@ -7,10 +7,10 @@
 //! logs.
 //!
 //! An error's message comes in two forms: the redacted one, built from
-//! Zellij's own words and holding nothing the plugin passed in, and the full
+//! Tessera's own words and holding nothing the plugin passed in, and the full
 //! one. Each form keeps its own history of a plugin's latest errors, and a
 //! report shows the one `redact_diagnostics` asks for when it's made.
-//! Zellij's log always gets the full one.
+//! Tessera's log always gets the full one.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -188,7 +188,7 @@ impl PluginErrorLogs {
 /// A message in the two forms diagnostics may show it in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// Shown while `redact_diagnostics` is on: built from Zellij's own
+    /// Shown while `redact_diagnostics` is on: built from Tessera's own
     /// words, it holds nothing the plugin passed in.
     redacted: String,
     full: String,
@@ -204,7 +204,7 @@ impl Message {
         }
     }
 
-    /// Zellij's own words about no argument: the same in both forms.
+    /// Tessera's own words about no argument: the same in both forms.
     pub fn fixed(text: &str) -> Self {
         Message::new(text, text)
     }
@@ -346,14 +346,14 @@ impl ErrorReports {
     }
 }
 
-/// What can fail a plugin's load. Zellij's log gets it in full; its
+/// What can fail a plugin's load. Tessera's log gets it in full; its
 /// redacted reason says what it can without the error's message, which
 /// names the plugin's location and the files it touched.
 pub trait LoadFailure: std::fmt::Debug {
     fn redacted_reason(&self) -> String;
 }
 
-/// Zellij's own words, about no argument: a literal, never text built at
+/// Tessera's own words, about no argument: a literal, never text built at
 /// run time, which could hold the plugin's.
 impl LoadFailure for &'static str {
     fn redacted_reason(&self) -> String {
@@ -373,14 +373,14 @@ impl LoadFailure for &anyhow::Error {
     }
 }
 
-/// A load failure in Zellij's own words, about something only the full form
+/// A load failure in Tessera's own words, about something only the full form
 /// names, such as the plugin's location.
 pub struct FailureAbout {
     pub reason: &'static str,
     pub about: String,
 }
 
-/// As Zellij's log and the plugin's pane show it.
+/// As Tessera's log and the plugin's pane show it.
 impl std::fmt::Debug for FailureAbout {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.reason, self.about)
@@ -656,7 +656,7 @@ mod tests {
         };
         logs.record(1, panic_at(0, "boom (at a.rs:1:1)"));
         logs.record(1, panic_at(1_500, "bang (at b.rs:2:2)"));
-        logs.record(1, panic_at(500, "wasm trap: unreachable"));
+        logs.record(1, panic_at(500, "native callback panic"));
         let occurrences = |redact: bool| -> (u64, u64) {
             let (_, total, records) = logs.logs(redact).next().unwrap();
             let shown = records.iter().map(|record| u64::from(record.repeats)).sum();
@@ -793,18 +793,18 @@ mod tests {
             "Failed to resolve plugin alias"
         );
         let error = anyhow::Error::from(std::io::Error::from_raw_os_error(2))
-            .context("failed to load /home/me/plugins/secret.wasm");
-        let reason = (&error).redacted_reason();
+            .context("failed to load /home/me/plugins/secret.component");
+        let reason = error.redacted_reason();
         assert!(reason.starts_with("NotFound (os error 2)"), "{reason}");
         assert!(!reason.contains("secret"), "{reason}");
         let unresolved = FailureAbout {
             reason: "Failed to resolve plugin",
-            about: "file:/home/me/secret.wasm".to_string(),
+            about: "file:/home/me/secret.component".to_string(),
         };
         assert_eq!(unresolved.redacted_reason(), "Failed to resolve plugin");
         assert_eq!(
             format!("{unresolved:?}"),
-            "Failed to resolve plugin: file:/home/me/secret.wasm"
+            "Failed to resolve plugin: file:/home/me/secret.component"
         );
         let download = DownloaderError::NotFoundFileName("https://me:pw@x.y/".to_string());
         assert!(!download.redacted_reason().contains("pw"));

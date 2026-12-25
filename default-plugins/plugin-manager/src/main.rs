@@ -1,6 +1,5 @@
 use fuzzy_matcher::skim::SkimMatcherV2;
 use fuzzy_matcher::FuzzyMatcher;
-use uuid::Uuid;
 use zellij_tile::graphemes;
 use zellij_tile::prelude::*;
 
@@ -33,7 +32,6 @@ pub struct NewPluginScreen {
     entering_config_key: bool,
     entering_config_val: bool,
     selected_config_index: Option<usize>,
-    request_ids: Vec<String>,
     load_in_background: bool,
     colors: Styling,
 }
@@ -49,7 +47,6 @@ impl Default for NewPluginScreen {
             entering_config_key: false,
             entering_config_val: false,
             selected_config_index: None,
-            request_ids: vec![],
             load_in_background: false,
             colors: Palette::default().into(),
         }
@@ -75,7 +72,7 @@ impl NewPluginScreen {
         }
     }
     fn render_title(&self, cols: usize) {
-        let title_text = format!("LOAD NEW PLUGIN");
+        let title_text = "LOAD NEW PLUGIN".to_string();
         let title_text_len = title_text.chars().count();
         let title = Text::from(title_text);
         print_text_with_coordinates(
@@ -90,41 +87,41 @@ impl NewPluginScreen {
         let url_field = if self.entering_plugin_url {
             let truncated_url =
                 truncate_string_start(&self.new_plugin_url, cols.saturating_sub(19)); // 17 the length of the prompt + 2 for padding and cursor
-            let text = format!("Enter Plugin URL: {}_", truncated_url);
+            let text = format!("Component name:   {}_", truncated_url);
             Text::from(text).color_range(2, ..=16).color_range(3, 18..)
         } else {
             let truncated_url =
                 truncate_string_start(&self.new_plugin_url, cols.saturating_sub(18)); // 17 the length of the prompt + 1 for padding
-            let text = format!("Enter Plugin URL: {}", truncated_url);
+            let text = format!("Component name:   {}", truncated_url);
             Text::from(text).color_range(2, ..=16).color_range(0, 18..)
         };
         print_text_with_coordinates(url_field, 0, 2, None, None);
-        let url_helper =
-            NestedListItem::new(Text::from("<Ctrl f> - Load from Disk").color_range(3, ..=8));
+        let url_helper = NestedListItem::new(Text::from("Use zellij:<name> or a configured alias"));
         print_nested_list_with_coordinates(vec![url_helper], 0, 3, None, None);
     }
     fn render_configuration_title(&self) {
-        let configuration_title =
-            if !self.editing_configuration() && self.new_plugin_config.is_empty() {
-                Text::from(format!("Plugin Configuration: <TAB> - Edit"))
-                    .color_range(2, ..=20)
-                    .color_range(3, 22..=26)
-            } else if !self.editing_configuration() {
-                Text::from(format!(
-                    "Plugin Configuration: <TAB> - Edit, <↓↑> - Navigate, <Del> - Delete"
-                ))
+        let configuration_title = if !self.editing_configuration()
+            && self.new_plugin_config.is_empty()
+        {
+            Text::from("Plugin Configuration: <TAB> - Edit".to_string())
                 .color_range(2, ..=20)
                 .color_range(3, 22..=26)
-                .color_range(3, 36..=39)
-                .color_range(3, 53..=57)
-            } else {
-                Text::from(format!(
-                    "Plugin Configuration: [Editing: <TAB> - Next, <ENTER> - Accept]"
-                ))
-                .color_range(2, ..=20)
-                .color_range(3, 32..=36)
-                .color_range(3, 46..=52)
-            };
+        } else if !self.editing_configuration() {
+            Text::from(
+                "Plugin Configuration: <TAB> - Edit, <↓↑> - Navigate, <Del> - Delete".to_string(),
+            )
+            .color_range(2, ..=20)
+            .color_range(3, 22..=26)
+            .color_range(3, 36..=39)
+            .color_range(3, 53..=57)
+        } else {
+            Text::from(
+                "Plugin Configuration: [Editing: <TAB> - Next, <ENTER> - Accept]".to_string(),
+            )
+            .color_range(2, ..=20)
+            .color_range(3, 32..=36)
+            .color_range(3, 46..=52)
+        };
         print_text_with_coordinates(configuration_title, 0, 5, None, None);
     }
     fn editing_configuration(&self) -> bool {
@@ -186,12 +183,12 @@ impl NewPluginScreen {
         let config_key_max_len = config_line_max_len / 2;
         let config_val_max_len = config_line_max_len.saturating_sub(config_key_max_len);
         let config_key = if graphemes::display_width(config_key) > config_key_max_len {
-            truncate_string_start(&config_key, config_key_max_len)
+            truncate_string_start(config_key, config_key_max_len)
         } else {
             config_key.to_owned()
         };
         let config_val = if graphemes::display_width(config_val) > config_val_max_len {
-            truncate_string_start(&config_val, config_val_max_len)
+            truncate_string_start(config_val, config_val_max_len)
         } else {
             config_val.to_owned()
         };
@@ -241,13 +238,13 @@ impl NewPluginScreen {
         let config_key_max_len = config_line_max_len / 2;
         let config_val_max_len = config_line_max_len.saturating_sub(config_key_max_len);
         let config_key = if graphemes::display_width(config_key) > config_key_max_len {
-            truncate_string_start(&config_key, config_key_max_len)
+            truncate_string_start(config_key, config_key_max_len)
         } else {
             config_key.to_owned()
         };
 
         let config_val = if graphemes::display_width(config_val) > config_val_max_len {
-            truncate_string_start(&config_val, config_val_max_len)
+            truncate_string_start(config_val, config_val_max_len)
         } else {
             config_val.to_owned()
         };
@@ -262,7 +259,7 @@ impl NewPluginScreen {
         item
     }
     fn render_background_toggle(&self, y_coordinates: usize) {
-        let key_shortcuts_text = format!("Ctrl l");
+        let key_shortcuts_text = "Ctrl l".to_string();
         let key_shortcuts_text_len = key_shortcuts_text.len();
 
         print_text_with_coordinates(
@@ -277,15 +274,15 @@ impl NewPluginScreen {
             PaletteColor::Rgb((r, g, b)) => format!("\u{1b}[48;2;{};{};{}m\u{1b}[0K", r, g, b),
             PaletteColor::EightBit(color) => format!("\u{1b}[48;5;{}m\u{1b}[0K", color),
         };
-        println!(
+        zellij_tile::component_println!(
             "\u{1b}[{};{}H{}",
             y_coordinates + 1,
             key_shortcuts_text_len + 1,
             bg_color
         );
-        let load_in_background_text = format!("Load in Background");
+        let load_in_background_text = "Load in Background".to_string();
         let load_in_background_text_len = load_in_background_text.len();
-        let load_in_foreground_text = format!("Load in Foreground");
+        let load_in_foreground_text = "Load in Foreground".to_string();
         let (load_in_background_ribbon, load_in_foreground_ribbon) = if self.load_in_background {
             (
                 Text::from(load_in_background_text).selected(),
@@ -313,11 +310,10 @@ impl NewPluginScreen {
         );
     }
     fn render_help(&self, rows: usize) {
-        let enter_line = Text::from(format!(
-            "Help: <ENTER> - Accept and Load Plugin, <ESC> - Cancel"
-        ))
-        .color_range(3, 6..=12)
-        .color_range(3, 40..=44);
+        let enter_line =
+            Text::from("Help: <ENTER> - Accept and Load Plugin, <ESC> - Cancel".to_string())
+                .color_range(3, 6..=12)
+                .color_range(3, 40..=44);
         print_text_with_coordinates(enter_line, 0, rows, None, None);
     }
     fn get_field_being_edited_mut(&mut self) -> Option<&mut String> {
@@ -386,7 +382,7 @@ impl NewPluginScreen {
                 } else {
                     let plugin_url: String = self.new_plugin_url.drain(..).collect();
                     self.add_edit_buffer_to_config();
-                    let config = self.new_plugin_config.drain(..).into_iter().collect();
+                    let config = self.new_plugin_config.drain(..).collect();
                     let load_in_background = self.load_in_background;
                     let skip_plugin_cache = true;
                     load_new_plugin(plugin_url, config, load_in_background, skip_plugin_cache);
@@ -468,24 +464,6 @@ impl NewPluginScreen {
                     should_render = true;
                 }
             },
-            BareKey::Char('f') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
-                let mut args = BTreeMap::new();
-                let request_id = Uuid::new_v4();
-                self.request_ids.push(request_id.to_string());
-                let mut config = BTreeMap::new();
-                config.insert("request_id".to_owned(), request_id.to_string());
-                args.insert("request_id".to_owned(), request_id.to_string());
-                pipe_message_to_plugin(
-                    MessageToPlugin::new("filepicker")
-                        .with_plugin_url("filepicker")
-                        .with_plugin_config(config)
-                        .new_plugin_instance_should_have_pane_title(
-                            "Select a .wasm file to load as a plugin...",
-                        )
-                        .new_plugin_instance_should_be_focused()
-                        .with_args(args),
-                );
-            },
             BareKey::Char('l') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
                 self.load_in_background = !self.load_in_background;
                 should_render = true;
@@ -526,37 +504,6 @@ impl ZellijPlugin for State {
         ]);
         let own_plugin_id = get_plugin_ids().plugin_id;
         rename_plugin_pane(own_plugin_id, "Plugin Manager");
-    }
-    fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
-        if pipe_message.name == "filepicker_result" {
-            match (pipe_message.payload, pipe_message.args.get("request_id")) {
-                (Some(payload), Some(request_id)) => {
-                    match self
-                        .new_plugin_screen
-                        .as_mut()
-                        .and_then(|n| n.request_ids.iter().position(|p| p == request_id))
-                    {
-                        Some(request_id_position) => {
-                            self.new_plugin_screen
-                                .as_mut()
-                                .map(|n| n.request_ids.remove(request_id_position));
-                            let chosen_plugin_location = std::path::PathBuf::from(payload);
-                            self.new_plugin_screen.as_mut().map(|n| {
-                                n.new_plugin_url =
-                                    format!("file:{}", chosen_plugin_location.display())
-                            });
-                        },
-                        None => {
-                            eprintln!("request id not found");
-                        },
-                    }
-                },
-                _ => {},
-            }
-            true
-        } else {
-            false
-        }
     }
     fn update(&mut self, event: Event) -> bool {
         let mut should_render = false;
@@ -750,7 +697,7 @@ impl State {
             items.push(tab_line);
             if !plugin_info.configuration.is_empty() {
                 let config_line = NestedListItem::new(
-                    Text::from(format!("Configuration:")).color_range(2, ..=13),
+                    Text::from("Configuration:".to_string()).color_range(2, ..=13),
                 )
                 .indent(1);
                 items.push(config_line);
@@ -772,13 +719,13 @@ impl State {
         let config_key_max_len = config_line_max_len / 2;
         let config_val_max_len = config_line_max_len.saturating_sub(config_key_max_len);
         let config_key = if graphemes::display_width(config_key) > config_key_max_len {
-            truncate_string_start(&config_key, config_key_max_len)
+            truncate_string_start(config_key, config_key_max_len)
         } else {
             config_key.to_owned()
         };
 
         let config_val = if graphemes::display_width(config_val) > config_val_max_len {
-            truncate_string_start(&config_val, config_val_max_len)
+            truncate_string_start(config_val, config_val_max_len)
         } else {
             config_val.to_owned()
         };
@@ -828,7 +775,7 @@ impl State {
             items.push(tab_line);
             if !plugin_info.configuration.is_empty() {
                 let config_line = NestedListItem::new(
-                    Text::from(format!("Configuration:")).color_range(2, ..=13),
+                    Text::from("Configuration:".to_string()).color_range(2, ..=13),
                 )
                 .indent(1);
                 items.push(config_line);
@@ -920,7 +867,7 @@ impl State {
     pub fn selected_plugin_id(&self) -> Option<u32> {
         if self.is_searching() {
             self.selected_index
-                .and_then(|i| self.search_results.iter().nth(i))
+                .and_then(|i| self.search_results.get(i))
                 .map(|search_result| search_result.plugin_id)
         } else {
             self.selected_index
@@ -976,7 +923,7 @@ impl State {
                     matches.push(SearchResult::new(*plugin_id, plugin_info, indices, score));
                 }
             }
-            matches.sort_by(|a, b| b.score.cmp(&a.score));
+            matches.sort_by_key(|b| std::cmp::Reverse(b.score));
             self.search_results = matches;
         }
     }
@@ -1068,7 +1015,7 @@ impl State {
         should_render
     }
     pub fn is_searching(&self) -> bool {
-        self.search_term.len() > 0
+        !self.search_term.is_empty()
     }
     fn truncate_list_to_screen(
         &self,
@@ -1107,9 +1054,9 @@ fn truncate_string_start(string_to_truncate: &str, max_len: usize) -> String {
 fn truncate_search_result(
     plugin_location: &str,
     max_location_len: usize,
-    indices: &Vec<usize>,
+    indices: &[usize],
 ) -> (String, Vec<usize>) {
-    let truncated_location = truncate_string_start(&plugin_location, max_location_len);
+    let truncated_location = truncate_string_start(plugin_location, max_location_len);
     let was_truncated = graphemes::display_width(plugin_location) > max_location_len;
     let marker_chars =
         if was_truncated && graphemes::display_width(TRUNCATION_MARKER) <= max_location_len {
@@ -1136,8 +1083,8 @@ mod tests {
 
     #[test]
     fn truncate_string_start_keeps_the_end_within_the_width_for_non_ascii_text() {
-        let truncated = truncate_string_start("/home/ünïcödé/plügîn.wasm", 12);
-        assert_eq!(truncated, "[...]în.wasm");
+        let truncated = truncate_string_start("/home/ünïcödé/component", 12);
+        assert_eq!(truncated, "[...]mponent");
         assert_eq!(graphemes::display_width(&truncated), 12);
     }
 
@@ -1161,7 +1108,7 @@ mod tests {
 
     #[test]
     fn truncate_search_result_moves_indices_with_the_cut() {
-        let (truncated, indices) = truncate_search_result("ääääääbbbbcc", 9, &vec![0, 8, 10, 11]);
+        let (truncated, indices) = truncate_search_result("ääääääbbbbcc", 9, &[0, 8, 10, 11]);
         assert_eq!(truncated, "[...]bbcc");
         assert_eq!(indices, vec![5, 7, 8]);
     }

@@ -20,7 +20,7 @@ use zellij_utils::input::layout::RunPluginLocation;
 use crate::panes::cluster_table;
 use crate::panes::kitty_graphics::KittyImageStore;
 use crate::panes::PaneId as ServerPaneId;
-use crate::plugins::{PluginId, PluginLinearMemory};
+use crate::plugins::PluginId;
 use crate::screen::ScreenInstruction;
 use crate::tab::{Pane, Tab};
 use crate::thread_bus::Bus;
@@ -35,7 +35,7 @@ pub enum DiagnosticsReplyTo {
         client_id: ClientId,
     },
     /// A caller waiting on the other end, such as the connection running
-    /// `zellij action dump-diagnostics`.
+    /// `tessera action dump-diagnostics`.
     Channel(crossbeam::channel::Sender<DiagnosticsReport>),
 }
 
@@ -99,15 +99,13 @@ pub(crate) fn collect_memory(
         kitty_image_bytes: kitty_images.total_bytes() as u64,
         kitty_image_count: kitty_images.image_count() as u64,
         kitty_image_quota_bytes: kitty_images.quota_bytes() as u64,
-        plugin_linear_memory_bytes: 0,
     }
 }
 
 /// What the screen thread knows about one client, for the Clients section.
 #[derive(Debug, Default)]
 pub(crate) struct ClientObservation {
-    /// `Some(is_web_client)` for an attached client.
-    pub attached_as_web: Option<bool>,
+    pub attached: bool,
     pub is_watcher: bool,
     /// Watchers: the client they mirror.
     pub watching: Option<ClientId>,
@@ -123,13 +121,12 @@ fn client_kind(client: &ClientObservation) -> ClientKind {
     if client.is_watcher {
         return ClientKind::Watcher;
     }
-    match client.attached_as_web {
-        Some(true) => ClientKind::WebBrowser,
-        Some(false) if client.in_desktop_window => ClientKind::DesktopWindow,
-        Some(false) => ClientKind::Terminal,
-        // Registered (it has an output buffer) but neither attached nor
-        // watching.
-        None => ClientKind::Cli,
+    if !client.attached {
+        ClientKind::Cli
+    } else if client.in_desktop_window {
+        ClientKind::DesktopWindow
+    } else {
+        ClientKind::Terminal
     }
 }
 
@@ -222,9 +219,8 @@ pub(crate) struct PluginIdentity {
 /// One row per plugin, ordered by id. Runs on the plugin thread.
 pub(crate) fn collect_plugins(
     identities: BTreeMap<PluginId, PluginIdentity>,
-    linear_memory: &BTreeMap<PluginId, PluginLinearMemory>,
+    counts: &BTreeMap<PluginId, (u32, u32)>,
     executor_threads: &[ExecutorThreadDiagnostics],
-    linear_memory_limit_bytes: u64,
 ) -> Vec<PluginDiagnostics> {
     let executor_thread_of: BTreeMap<u32, u32> = executor_threads
         .iter()
@@ -233,17 +229,15 @@ pub(crate) fn collect_plugins(
     identities
         .into_iter()
         .map(|(plugin_id, identity)| {
-            let memory = linear_memory.get(&plugin_id).cloned().unwrap_or_default();
+            let (instances, workers) = counts.get(&plugin_id).copied().unwrap_or_default();
             PluginDiagnostics {
                 plugin_id,
                 location: identity.location,
                 is_shared: identity.shared_slots.is_some(),
                 slot_ids: identity.shared_slots.unwrap_or_default(),
-                instances: memory.instances,
-                workers: memory.workers,
-                linear_memory_bytes: memory.total_bytes,
-                largest_linear_memory_bytes: memory.largest_bytes,
-                linear_memory_limit_bytes,
+                instances,
+                workers,
+
                 executor_thread: executor_thread_of.get(&plugin_id).copied(),
             }
         })
@@ -310,19 +304,23 @@ mod tests {
     #[test]
     fn a_redacted_location_keeps_only_the_plugin_s_kind_and_file_name() {
         let remote = RunPluginLocation::Remote(
-            "https://me:secret@example.com/customer-x/tok_123/p.wasm?token=1#top".to_string(),
+            "https://me:secret@example.com/customer-x/tok_123/p.component?token=1#top".to_string(),
         );
-        assert_eq!(location_for_report(&remote, true), "https://…/p.wasm");
+        assert_eq!(location_for_report(&remote, true), "https://…/p.component");
         assert_eq!(location_for_report(&remote, false), remote.display());
         // A plugin can load another from any path it likes.
-        let local = RunPluginLocation::File(std::path::PathBuf::from("/home/me/customer-x/p.wasm"));
-        assert_eq!(location_for_report(&local, true), "file:…/p.wasm");
+        let local =
+            RunPluginLocation::File(std::path::PathBuf::from("/home/me/customer-x/p.component"));
+        assert_eq!(location_for_report(&local, true), "file:…/p.component");
         assert_eq!(location_for_report(&local, false), local.display());
         // A local path has no query or fragment: `#` is part of a name.
         let with_hash = RunPluginLocation::File(std::path::PathBuf::from(
-            r"C:\ExampleTeam#1\plugins\tool.wasm",
+            r"C:\ExampleTeam#1\plugins\tool.component",
         ));
-        assert_eq!(location_for_report(&with_hash, true), "file:…/tool.wasm");
+        assert_eq!(
+            location_for_report(&with_hash, true),
+            "file:…/tool.component"
+        );
         // A directory, such as a failed download's, shows no name.
         let directory =
             RunPluginLocation::Remote("https://registry.example/ExampleDept/".to_string());
@@ -332,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn plugin_rows_join_identity_memory_and_executor_thread() {
+    fn plugin_rows_join_identity_instances_and_executor_thread() {
         let mut identities = BTreeMap::new();
         identities.insert(
             4,
@@ -344,39 +342,28 @@ mod tests {
         identities.insert(
             9,
             PluginIdentity {
-                location: "file:/plugins/bars.wasm".to_string(),
+                location: "file:/plugins/bars.component".to_string(),
                 shared_slots: Some(vec![10, 11]),
             },
         );
-        let mut linear_memory = BTreeMap::new();
-        linear_memory.insert(
-            4,
-            PluginLinearMemory {
-                instances: 2,
-                workers: 1,
-                total_bytes: 3_000,
-                largest_bytes: 1_500,
-            },
-        );
+        let counts = BTreeMap::from([(4, (2, 1))]);
         let threads = vec![ExecutorThreadDiagnostics {
             index: 1,
             jobs_in_flight: 0,
             plugin_ids: vec![4],
         }];
-        let rows = collect_plugins(identities, &linear_memory, &threads, 16_000);
+        let rows = collect_plugins(identities, &counts, &threads);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].plugin_id, 4);
         assert_eq!((rows[0].instances, rows[0].workers), (2, 1));
-        assert_eq!(rows[0].linear_memory_bytes, 3_000);
-        assert_eq!(rows[0].largest_linear_memory_bytes, 1_500);
-        assert_eq!(rows[0].linear_memory_limit_bytes, 16_000);
+
         assert_eq!(rows[0].executor_thread, Some(1));
         assert!(!rows[0].is_shared);
         assert!(rows[1].is_shared);
         assert_eq!(rows[1].slot_ids, vec![10, 11]);
         assert_eq!(
             rows[1].instances, 0,
-            "no store yet: still loading, or failed to"
+            "no native instance yet: still loading, or failed to"
         );
         assert_eq!(rows[1].executor_thread, None);
     }
@@ -384,11 +371,11 @@ mod tests {
     #[test]
     fn clients_are_told_apart_by_how_they_connected() {
         let mut clients = BTreeMap::new();
-        let attached = |is_web| ClientObservation {
-            attached_as_web: Some(is_web),
+        let attached = || ClientObservation {
+            attached: true,
             ..Default::default()
         };
-        clients.insert(1, attached(false));
+        clients.insert(1, attached());
         clients.insert(
             2,
             ClientObservation {
@@ -397,10 +384,9 @@ mod tests {
                 last_frame_ack: Some(Duration::from_micros(1_850)),
                 frame_awaiting_ack: Some(Duration::from_millis(3)),
                 output_backlog: Some(4),
-                ..attached(false)
+                ..attached()
             },
         );
-        clients.insert(3, attached(true));
         clients.insert(
             4,
             ClientObservation {
@@ -423,7 +409,6 @@ mod tests {
             vec![
                 ClientKind::Terminal,
                 ClientKind::DesktopWindow,
-                ClientKind::WebBrowser,
                 ClientKind::Watcher,
                 ClientKind::Cli,
             ]
@@ -434,7 +419,7 @@ mod tests {
         assert_eq!(rows[1].frame_awaiting_ack_us, Some(3_000));
         assert!(rows[1].structured_frames && !rows[0].structured_frames);
         assert_eq!(rows[0].output_backlog, None, "no buffer was seen for it");
-        assert_eq!(rows[3].watching, Some(1));
+        assert_eq!(rows[2].watching, Some(1));
         assert_eq!(rows[0].watching, None);
     }
 
@@ -458,12 +443,15 @@ mod tests {
         to_pty.send(PtyInstruction::Exit).unwrap();
         let bus = Bus::new(
             vec![screen_receiver, bounded_receiver],
-            None,
-            Some(&to_pty),
-            None,
-            None,
-            None,
-            None,
+            crate::thread_bus::ThreadSenders {
+                to_screen: None,
+                to_pty: (Some(&to_pty)).cloned(),
+                to_plugin: None,
+                to_server: None,
+                to_pty_writer: None,
+                to_background_jobs: None,
+                ..Default::default()
+            },
             None,
         )
         .with_priority(priority_receiver, &to_priority);

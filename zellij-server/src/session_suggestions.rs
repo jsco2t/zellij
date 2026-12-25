@@ -717,7 +717,7 @@ impl SessionSuggestionsService {
             let mut resumable = vec![];
             let mut full_match_running = vec![];
             let mut sorted = candidates;
-            sorted.sort_by(|a, b| b.row.last_used_at.cmp(&a.row.last_used_at));
+            sorted.sort_by_key(|b| std::cmp::Reverse(b.row.last_used_at));
             for candidate in sorted {
                 let state = match candidate.state {
                     SessionState::Running

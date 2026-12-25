@@ -51,6 +51,12 @@ pub enum InterceptorResult {
     Captured(Vec<u8>),
 }
 
+impl Default for KittyApcInterceptor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl KittyApcInterceptor {
     pub fn new() -> Self {
         KittyApcInterceptor {

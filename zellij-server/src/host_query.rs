@@ -1,4 +1,4 @@
-//! Classified representation of the host-terminal queries Zellij
+//! Classified representation of the host-terminal queries Tessera
 //! forwards on behalf of apps running inside panes.
 //!
 //! The grid dispatcher already parses incoming OSC / CSI sequences
@@ -61,7 +61,7 @@ pub enum HostQuery {
         terminator: OscTerminator,
     },
     /// `CSI ? 996 n` — query the host terminal's color-palette theme
-    /// mode (light or dark). NOT forwarded to the host. Zellij has
+    /// mode (light or dark). NOT forwarded to the host. Tessera has
     /// already queried the host once at startup (via the client's
     /// `\e[?996n` write) and tracks unsolicited DSR 997 updates while
     /// `\e[?2031h` is enabled, so it can answer this from cache. The
@@ -102,7 +102,7 @@ impl HostQuery {
                 v.extend_from_slice(terminator.as_bytes());
                 v
             },
-            // `ColorPaletteMode` is answered locally by Zellij and never
+            // `ColorPaletteMode` is answered locally by Tessera and never
             // sent on the wire. Returning empty bytes keeps the call
             // total without dirtying the wire format. Callers that
             // bypass `Screen::forward_host_query` for this variant

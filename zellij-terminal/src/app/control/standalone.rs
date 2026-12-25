@@ -23,11 +23,11 @@ pub fn windows_dir() -> PathBuf {
 }
 
 pub fn raise_request(session: &str, pane_id: Option<(u32, bool)>) -> AppRequest {
-    AppRequest::OpenWindow(OpenWindowRequest {
+    AppRequest::OpenWindow(Box::new(OpenWindowRequest {
         session: Some(session.to_owned()),
         pane_id,
         ..Default::default()
-    })
+    }))
 }
 
 pub fn detach_request() -> AppRequest {

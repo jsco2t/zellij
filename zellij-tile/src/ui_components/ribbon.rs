@@ -2,7 +2,7 @@ use super::Text;
 use std::borrow::Borrow;
 
 pub fn print_ribbon(text: Text) {
-    print!("\u{1b}Pzribbon;{}\u{1b}\\", text.serialize());
+    crate::component_print!("\u{1b}Pzribbon;{}\u{1b}\\", text.serialize());
 }
 
 pub fn print_ribbon_with_coordinates(
@@ -14,7 +14,7 @@ pub fn print_ribbon_with_coordinates(
 ) {
     let width = width.map(|w| w.to_string()).unwrap_or_default();
     let height = height.map(|h| h.to_string()).unwrap_or_default();
-    print!(
+    crate::component_print!(
         "\u{1b}Pzribbon;{}/{}/{}/{};{}\u{1b}\\",
         x,
         y,
@@ -86,5 +86,5 @@ pub fn serialize_mode_separator(label: Option<&Text>) -> String {
 }
 
 pub fn print_mode_separator(label: Option<&Text>) {
-    print!("{}", serialize_mode_separator(label));
+    crate::component_print!("{}", serialize_mode_separator(label));
 }

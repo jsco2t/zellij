@@ -1,25 +1,25 @@
 //! Handles cli and configuration options
-use crate::data::{HiddenBars, InputMode, ThemeHue, WebSharing};
+use crate::data::{HiddenBars, InputMode, ThemeHue};
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use std::net::IpAddr;
-
 pub const DEFAULT_WORD_SEPARATORS: &str = "[]{}<>()";
 
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize, Serialize, ValueEnum)]
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize, Serialize, ValueEnum, Default)]
 pub enum OnForceClose {
     #[serde(alias = "quit")]
     Quit,
     #[serde(alias = "detach")]
+    #[default]
     Detach,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum, Default)]
 pub enum NestedSessionHandling {
     #[serde(alias = "ask")]
+    #[default]
     Ask,
     #[serde(alias = "fullscreen")]
     Fullscreen,
@@ -27,12 +27,6 @@ pub enum NestedSessionHandling {
     Descend,
     #[serde(alias = "never")]
     Never,
-}
-
-impl Default for NestedSessionHandling {
-    fn default() -> Self {
-        Self::Ask
-    }
 }
 
 impl FromStr for NestedSessionHandling {
@@ -48,10 +42,11 @@ impl FromStr for NestedSessionHandling {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum, Default)]
 pub enum OnQuit {
     #[serde(alias = "ask_quit")]
     #[value(name = "ask_quit")]
+    #[default]
     AskQuit,
     #[serde(alias = "ask_detach")]
     #[value(name = "ask_detach")]
@@ -60,12 +55,6 @@ pub enum OnQuit {
     Quit,
     #[serde(alias = "detach")]
     Detach,
-}
-
-impl Default for OnQuit {
-    fn default() -> Self {
-        Self::AskQuit
-    }
 }
 
 impl OnQuit {
@@ -100,12 +89,6 @@ impl FromStr for OnQuit {
     }
 }
 
-impl Default for OnForceClose {
-    fn default() -> Self {
-        Self::Detach
-    }
-}
-
 impl FromStr for OnForceClose {
     type Err = Box<dyn std::error::Error>;
 
@@ -120,16 +103,12 @@ impl FromStr for OnForceClose {
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum PaneFrameStyle {
     Full,
+    #[default]
     Titles,
     None,
-}
-
-impl Default for PaneFrameStyle {
-    fn default() -> Self {
-        PaneFrameStyle::Titles
-    }
 }
 
 impl PaneFrameStyle {
@@ -206,6 +185,10 @@ impl FromStr for StackListOrientation {
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
 pub struct Options {
+    /// Prefix terminal window titles with the server machine's hostname (true or false)
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub window_title_hostname: Option<bool>,
     /// Allow plugins to use a more simplified layout
     /// that is compatible with more fonts (true or false)
     #[clap(long, value_parser)]
@@ -337,7 +320,7 @@ pub struct Options {
     #[clap(long, value_parser)]
     pub scrollback_editor: Option<PathBuf>,
 
-    /// The name of the session to create when starting Zellij
+    /// The name of the session to create when starting Tessera
     #[clap(long, value_parser)]
     #[serde(default)]
     pub session_name: Option<String>,
@@ -426,38 +409,6 @@ pub struct Options {
     #[serde(default)]
     pub live_view_release_key: Option<String>,
 
-    /// Whether to make sure a local web server is running when a new Zellij session starts.
-    /// This web server will allow creating new sessions and attaching to existing ones that have
-    /// opted in to being shared in the browser.
-    ///
-    /// Note: a local web server can still be manually started from within a Zellij session or from the CLI.
-    /// If this is not desired, one can use a version of Zellij compiled without
-    /// web_server_capability
-    ///
-    /// Possible values:
-    /// - true
-    /// - false
-    /// Default: false
-    #[clap(long, value_parser)]
-    #[serde(default)]
-    pub web_server: Option<bool>,
-
-    /// Whether to allow new sessions to be shared through a local web server, assuming one is
-    /// running (see the `web_server` option for more details).
-    ///
-    /// Note: if Zellij was compiled without web_server_capability, this option will be locked to
-    /// "disabled"
-    ///
-    /// Possible values:
-    /// - "on" (new sessions will allow web sharing through the local web server if it
-    /// is online)
-    /// - "off" (new sessions will not allow web sharing unless they explicitly opt-in to it)
-    /// - "disabled" (new sessions will not allow web sharing and will not be able to opt-in to it)
-    /// Default: "off"
-    #[clap(long, value_parser)]
-    #[serde(default)]
-    pub web_sharing: Option<WebSharing>,
-
     /// Whether to stack panes when resizing beyond a certain size
     /// default is true
     #[clap(long, value_parser)]
@@ -480,9 +431,9 @@ pub struct Options {
     #[serde(default)]
     pub show_startup_tips: Option<bool>,
 
-    /// Whether diagnostics (DevTools, `zellij action dump-diagnostics`) leave
-    /// out text from outside Zellij: plugins' arguments, paths, URLs, file
-    /// names and error details, which stay in Zellij's log, and in DevTools
+    /// Whether diagnostics (DevTools, `tessera action dump-diagnostics`) leave
+    /// out text from outside Tessera: plugins' arguments, paths, URLs, file
+    /// names and error details, which stay in Tessera's log, and in DevTools
     /// pane titles and tab names. A plugin's own file name or alias remains.
     /// Off, every diagnostics reader sees full details, of errors logged
     /// earlier too. It is the session's: on while any attached client turns
@@ -580,27 +531,21 @@ pub struct Options {
 
     // these are intentionally excluded from the CLI options as they must be specified in the
     // configuration file
-    pub web_server_ip: Option<IpAddr>,
-    pub web_server_port: Option<u16>,
-    pub web_server_cert: Option<PathBuf>,
-    pub web_server_key: Option<PathBuf>,
-    pub enforce_https_for_localhost: Option<bool>,
-    pub dangerously_allow_web_serving_without_a_certificate: Option<bool>,
     /// A command to run after the discovery of running commands when serializing, for the purpose
     /// of manipulating the command (eg. with a regex) before it gets serialized
     #[clap(long, value_parser)]
     pub post_command_discovery_hook: Option<String>,
 
-    /// Number of background threads used by `zellij attach <url>` when it connects to a session
-    /// on another machine. One set is made for that program, not one per client; the web server,
-    /// browser clients and local sessions are not affected.
+    /// Number of background threads used by `tessera attach <url>` when it connects to a session
+    /// on another machine. One set is made for that program, not one per client.
+    /// Local sessions are not affected.
     ///
     /// Most of the work runs on the main thread, so these threads are usually idle. Set to 0 to
     /// use the number of (physical) CPU cores.
     #[clap(long)]
     pub client_async_worker_tasks: Option<usize>,
 
-    /// How to handle a nested Zellij session detected inside a pane
+    /// How to handle a nested Tessera session detected inside a pane
     /// (ask, fullscreen, descend, never)
     #[clap(long, value_enum, hide_possible_values = true, value_parser)]
     #[serde(default)]
@@ -659,23 +604,19 @@ pub struct Options {
     pub mode_hints_when_bars_hidden: Option<bool>,
 }
 
-#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Default)]
 pub enum Clipboard {
     #[serde(alias = "system")]
+    #[default]
     System,
     #[serde(alias = "primary")]
     Primary,
 }
 
-impl Default for Clipboard {
-    fn default() -> Self {
-        Self::System
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ValueEnum, Default)]
 pub enum HostNotificationProtocol {
     #[serde(alias = "auto")]
+    #[default]
     Auto,
     #[serde(alias = "osc9")]
     Osc9,
@@ -685,12 +626,6 @@ pub enum HostNotificationProtocol {
     Bell,
     #[serde(alias = "off")]
     Off,
-}
-
-impl Default for HostNotificationProtocol {
-    fn default() -> Self {
-        Self::Auto
-    }
 }
 
 impl HostNotificationProtocol {
@@ -732,16 +667,13 @@ impl FromStr for Clipboard {
 
 impl Options {
     pub fn from_yaml(from_yaml: Option<Options>) -> Options {
-        if let Some(opts) = from_yaml {
-            opts
-        } else {
-            Options::default()
-        }
+        from_yaml.unwrap_or_default()
     }
     /// Merges two [`Options`] structs, a `Some` in `other`
     /// will supersede a `Some` in `self`
     // TODO: Maybe a good candidate for a macro?
     pub fn merge(&self, other: Options) -> Options {
+        let window_title_hostname = other.window_title_hostname.or(self.window_title_hostname);
         let mouse_mode = other.mouse_mode.or(self.mouse_mode);
         let pane_frames = other.pane_frames.or(self.pane_frames);
         let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
@@ -781,9 +713,7 @@ impl Options {
             .scrollback_editor
             .or_else(|| self.scrollback_editor.clone());
         let session_name = other.session_name.or_else(|| self.session_name.clone());
-        let attach_to_session = other
-            .attach_to_session
-            .or_else(|| self.attach_to_session.clone());
+        let attach_to_session = other.attach_to_session.or(self.attach_to_session);
         let session_serialization = other.session_serialization.or(self.session_serialization);
         let serialize_pane_viewport = other
             .serialize_pane_viewport
@@ -809,8 +739,7 @@ impl Options {
         let live_view_release_key = other
             .live_view_release_key
             .or_else(|| self.live_view_release_key.clone());
-        let web_server = other.web_server.or(self.web_server);
-        let web_sharing = other.web_sharing.or(self.web_sharing);
+
         let stacked_resize = other.stacked_resize.or(self.stacked_resize);
         let stacked_pane_list = other.stacked_pane_list.or(self.stacked_pane_list);
         let stacked_pane_list_orientation = other
@@ -838,18 +767,7 @@ impl Options {
         let host_notification_protocol = other
             .host_notification_protocol
             .or(self.host_notification_protocol);
-        let web_server_ip = other.web_server_ip.or(self.web_server_ip);
-        let web_server_port = other.web_server_port.or(self.web_server_port);
-        let web_server_cert = other
-            .web_server_cert
-            .or_else(|| self.web_server_cert.clone());
-        let web_server_key = other.web_server_key.or_else(|| self.web_server_key.clone());
-        let enforce_https_for_localhost = other
-            .enforce_https_for_localhost
-            .or(self.enforce_https_for_localhost);
-        let dangerously_allow_web_serving_without_a_certificate = other
-            .dangerously_allow_web_serving_without_a_certificate
-            .or(self.dangerously_allow_web_serving_without_a_certificate);
+
         let post_command_discovery_hook = other
             .post_command_discovery_hook
             .or(self.post_command_discovery_hook.clone());
@@ -878,6 +796,7 @@ impl Options {
             .or(self.mode_hints_when_bars_hidden);
 
         Options {
+            window_title_hostname,
             stacked_pane_list_orientation,
             simplified_ui,
             theme,
@@ -920,8 +839,6 @@ impl Options {
             grapheme_clusters,
             mirror_resizes_source_pane,
             live_view_release_key,
-            web_server,
-            web_sharing,
             stacked_resize,
             stacked_pane_list,
             show_startup_tips,
@@ -940,12 +857,6 @@ impl Options {
             osc133_command_selection,
             word_separators,
             host_notification_protocol,
-            web_server_ip,
-            web_server_port,
-            web_server_cert,
-            web_server_key,
-            enforce_https_for_localhost,
-            dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook,
             client_async_worker_tasks,
             nested_session_handling,
@@ -1086,6 +997,38 @@ mod tests {
             Options::default()
                 .merge(Options::default())
                 .host_notification_protocol,
+            None
+        );
+    }
+}
+
+#[cfg(test)]
+mod hostname_title_tests {
+    use super::Options;
+
+    #[test]
+    fn window_title_hostname_merge_preserves_explicit_false_and_inherits_unset() {
+        let enabled = Options {
+            window_title_hostname: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            enabled.merge(Options::default()).window_title_hostname,
+            Some(true)
+        );
+        assert_eq!(
+            enabled
+                .merge(Options {
+                    window_title_hostname: Some(false),
+                    ..Default::default()
+                })
+                .window_title_hostname,
+            Some(false)
+        );
+        assert_eq!(
+            Options::default()
+                .merge(Options::default())
+                .window_title_hostname,
             None
         );
     }

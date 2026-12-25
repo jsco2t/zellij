@@ -131,6 +131,7 @@ mod tests {
 
     #[test]
     fn actions_run_one_after_another() {
+        let _host = crate::test_host::bind();
         let mut runner = ActionRunner::default();
         runner.run(
             "status",
@@ -150,6 +151,7 @@ mod tests {
 
     #[test]
     fn a_new_click_replaces_the_rest_of_an_older_sequence() {
+        let _host = crate::test_host::bind();
         let mut runner = ActionRunner::default();
         runner.run("status", 1, vec![Action::ScrollUp, Action::ScrollDown]);
         runner.run("status", 1, vec![Action::Detach, Action::Quit]);
@@ -160,6 +162,7 @@ mod tests {
 
     #[test]
     fn single_actions_leave_nothing_pending() {
+        let _host = crate::test_host::bind();
         let mut runner = ActionRunner::default();
         runner.run("status", 1, vec![Action::Detach]);
         assert_eq!(runner.pending_for(1), 0);

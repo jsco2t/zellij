@@ -114,7 +114,6 @@ pub fn kind_name(kind: ClientKind) -> String {
     match kind {
         ClientKind::Terminal => "terminal".to_string(),
         ClientKind::DesktopWindow => "desktop window".to_string(),
-        ClientKind::WebBrowser => "web browser".to_string(),
         ClientKind::Watcher => "watcher".to_string(),
         ClientKind::Cli => "cli".to_string(),
         ClientKind::Unknown(n) => format!("kind {n}"),
@@ -259,7 +258,7 @@ mod tests {
                 },
                 PluginDiagnostics {
                     plugin_id: 4,
-                    location: "file:/p/zellij-devtools.wasm".to_string(),
+                    location: "file:/p/zellij-devtools".to_string(),
                     ..Default::default()
                 },
             ],

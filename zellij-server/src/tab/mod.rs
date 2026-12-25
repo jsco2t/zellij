@@ -1,6 +1,8 @@
 //! `Tab`s holds multiple panes. It tracks their coordinates (x/y) and size,
 //! as well as how they should be resized
 
+pub type HiddenStackMember<'a> = (PaneId, &'a dyn Pane, PaneGeom, Option<StackListOrientation>);
+
 mod clipboard;
 mod copy_command;
 mod layout_applier;
@@ -11,9 +13,10 @@ mod swap_layouts;
 use crate::plugins::PluginId;
 use copy_command::CopyCommand;
 pub use mouse_handler::{ContextMenuRequest, MouseEffect, MouseHandler, PaneEdge, PaneResizeState};
-pub use popup::{place_popup, PopupBehavior, PopupMouseOutcome, PopupPlacement, POPUP_Z_INDEX};
+pub use popup::{
+    place_popup, PopupBehavior, PopupGeometry, PopupMouseOutcome, PopupPlacement, POPUP_Z_INDEX,
+};
 use std::env::temp_dir;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use uuid::Uuid;
 use zellij_utils::data::PaneContents;
@@ -21,7 +24,6 @@ use zellij_utils::data::{
     bar_role_label, bar_shows_mode, BareKey, BorderStyle, BorderStyleOverride, Direction,
     HiddenBars, KeyModifier, KeyWithModifier, NewPanePlacement, PaneInfo, PermissionStatus,
     PermissionType, PluginPermission, RegexHighlight, ResizeStrategy, Style, StyledText,
-    WebSharing,
 };
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::command::RunCommand;
@@ -54,7 +56,7 @@ use self::clipboard::ClipboardProvider;
 use crate::route::NotificationEnd;
 use crate::{
     os_input_output::ServerOsApi,
-    output::{CharacterChunk, KittyImageChunk, Output, SixelImageChunk},
+    output::{CharacterChunk, Output},
     panes::floating_panes::floating_pane_grid::half_size_middle_geom,
     panes::grid::PendingNotification,
     panes::kitty_graphics::{KittyHostSupport, KittyImageStore},
@@ -133,7 +135,7 @@ macro_rules! resize_pty {
         };
         match $pane.pid() {
             PaneId::Terminal(ref pid) => {
-                use crate::PtyWriteInstruction;
+                use $crate::PtyWriteInstruction;
                 let err_context = || format!("Failed to send resize pty instruction");
                 $senders
                     .send_to_pty_writer(PtyWriteInstruction::ResizePty(
@@ -392,9 +394,9 @@ fn layout_stack_list_row(
     }
     entries.reverse();
     let mut x = selected_x;
-    for index in selected..=last {
+    for (index, width) in widths.iter().enumerate().take(last + 1).skip(selected) {
         entries.push((index, x));
-        x += widths[index] + 1;
+        x += width + 1;
     }
     StackListRowLayout {
         entries: entries
@@ -497,8 +499,6 @@ pub(crate) struct Tab {
     styled_underlines: bool,
     osc8_hyperlinks: bool,
     explicitly_disable_kitty_keyboard_protocol: bool,
-    web_clients_allowed: bool,
-    web_sharing: WebSharing,
     mouse_hover_pane_id: HashMap<ClientId, PaneId>,
     mouse_press_owner: HashMap<ClientId, mouse_handler::MousePressOwner>,
     pane_drawings: HashMap<ClientId, mouse_handler::PaneDrawing>,
@@ -513,6 +513,7 @@ pub(crate) struct Tab {
     local_input: HashSet<PaneId>,
     typed_into: HashSet<PaneId>,
     last_hint_text: HashMap<ClientId, BTreeMap<usize, StyledText>>,
+    rename_hint_text: HashMap<ClientId, StyledText>,
     last_active_pane_scroll: HashMap<ClientId, Option<(usize, usize)>>,
     current_pane_group: Rc<RefCell<PaneGroups>>,
     advanced_mouse_actions: bool,
@@ -526,12 +527,8 @@ pub(crate) struct Tab {
     osc133_command_selection: bool,
     word_separators: String,
     currently_marking_pane_group: Rc<RefCell<HashMap<ClientId, bool>>>,
-    connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
+    connected_clients_in_app: Rc<RefCell<HashMap<ClientId, ()>>>,
     client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
-    // the below are the configured values - the ones that will be set if and when the web server
-    // is brought online
-    web_server_ip: IpAddr,
-    web_server_port: u16,
     pub panes_with_pending_bell: HashSet<PaneId>,
     pub pending_pane_signals: Vec<(PaneId, Vec<crate::attention::PaneSignal>)>,
     initial_attention_muted: Option<bool>,
@@ -591,17 +588,7 @@ pub trait Pane {
     fn is_requesting_permissions(&self) -> bool {
         false
     }
-    fn render(
-        &mut self,
-        client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    >; // TODO: better
+    fn render(&mut self, client_id: Option<ClientId>) -> Result<Option<crate::output::PaneRender>>; // TODO: better
     fn render_frame(
         &mut self,
         client_id: ClientId,
@@ -613,7 +600,7 @@ pub trait Pane {
         cursor_color: PaletteColor,
         text_color: PaletteColor,
     ) -> Option<crate::output::CharacterChunk>;
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String;
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String;
     fn update_name(&mut self, name: &str);
     fn pid(&self) -> PaneId;
     fn reduce_height(&mut self, percent: f64);
@@ -897,25 +884,23 @@ pub trait Pane {
         let is_left = pos_col < mid_col;
         let is_top = (pos_line as usize) < mid_line;
 
-        return Some(match (is_top, is_left) {
+        Some(match (is_top, is_left) {
             (true, true) => PaneEdge::TopLeft,
             (true, false) => PaneEdge::TopRight,
             (false, true) => PaneEdge::BottomLeft,
             (false, false) => PaneEdge::BottomRight,
-        });
+        })
     }
     // TODO: get rid of this in favor of intercept_mouse_event_on_frame
     fn intercept_left_mouse_click(&mut self, _position: &Position, _client_id: ClientId) -> bool {
-        let intercepted = false;
-        intercepted
+        false
     }
     fn intercept_mouse_event_on_frame(
         &mut self,
         _event: &MouseEvent,
         _client_id: ClientId,
     ) -> bool {
-        let intercepted = false;
-        intercepted
+        false
     }
     fn position_is_on_pin_button(&self, _position: &Position, _client_id: ClientId) -> bool {
         false
@@ -1231,7 +1216,7 @@ impl Tab {
         default_mode_info: ModeInfo,
         pane_frame_style: PaneFrameStyle,
         auto_layout: bool,
-        connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
+        connected_clients_in_app: Rc<RefCell<HashMap<ClientId, ()>>>,
         client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
         session_is_mirrored: bool,
         client_id: Option<ClientId>,
@@ -1246,8 +1231,6 @@ impl Tab {
         osc8_hyperlinks: bool,
         explicitly_disable_kitty_keyboard_protocol: bool,
         default_editor: Option<PathBuf>,
-        web_clients_allowed: bool,
-        web_sharing: WebSharing,
         current_pane_group: Rc<RefCell<PaneGroups>>,
         currently_marking_pane_group: Rc<RefCell<HashMap<ClientId, bool>>>,
         advanced_mouse_actions: bool,
@@ -1256,8 +1239,6 @@ impl Tab {
         mouse_hover_tips: bool,
         focus_follows_mouse: bool,
         mouse_click_through: bool,
-        web_server_ip: IpAddr,
-        web_server_port: u16,
     ) -> Self {
         let default_name = if name.is_empty() {
             format!("Tab #{}", id + 1)
@@ -1285,20 +1266,24 @@ impl Tab {
         let fullscreen_covers_ui = Rc::new(RefCell::new(false));
 
         let tiled_panes = TiledPanes::new(
-            display_area.clone(),
-            viewport.clone(),
-            connected_clients.clone(),
-            connected_clients_in_app.clone(),
-            client_display_slots.clone(),
-            mode_info.clone(),
-            character_cell_size.clone(),
-            stacked_resize.clone(),
-            reserved_top_rows.clone(),
-            fullscreen_covers_ui.clone(),
-            session_is_mirrored,
-            pane_frame_style,
-            default_mode_info.mode,
-            style,
+            crate::panes::TiledPaneSharedState {
+                display_area: display_area.clone(),
+                viewport: viewport.clone(),
+                connected_clients: connected_clients.clone(),
+                connected_clients_in_app: connected_clients_in_app.clone(),
+                client_display_slots: client_display_slots.clone(),
+                mode_info: mode_info.clone(),
+                character_cell_size: character_cell_size.clone(),
+                stacked_resize: stacked_resize.clone(),
+                reserved_top_rows: reserved_top_rows.clone(),
+                fullscreen_covers_ui: fullscreen_covers_ui.clone(),
+            },
+            crate::panes::TiledPaneSettings {
+                session_is_mirrored,
+                pane_frame_style,
+                default_mode: default_mode_info.mode,
+                style,
+            },
             os_api.clone(),
             senders.clone(),
         );
@@ -1386,8 +1371,6 @@ impl Tab {
             osc8_hyperlinks,
             explicitly_disable_kitty_keyboard_protocol,
             default_editor,
-            web_clients_allowed,
-            web_sharing,
             mouse_hover_pane_id: HashMap::new(),
             mouse_press_owner: HashMap::new(),
             pane_drawings: HashMap::new(),
@@ -1401,6 +1384,7 @@ impl Tab {
             local_input: HashSet::new(),
             typed_into: HashSet::new(),
             last_hint_text: HashMap::new(),
+            rename_hint_text: HashMap::new(),
             last_active_pane_scroll: HashMap::new(),
             current_pane_group,
             currently_marking_pane_group,
@@ -1416,8 +1400,6 @@ impl Tab {
             word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
             connected_clients_in_app,
             client_display_slots,
-            web_server_ip,
-            web_server_port,
             panes_with_pending_bell: HashSet::new(),
             pending_pane_signals: Vec::new(),
             initial_attention_muted: None,
@@ -1641,14 +1623,7 @@ impl Tab {
         }
         synthetic_geoms
     }
-    pub fn hidden_stack_list_members_for_serialization(
-        &self,
-    ) -> Vec<(
-        PaneId,
-        &Box<dyn Pane>,
-        PaneGeom,
-        Option<StackListOrientation>,
-    )> {
+    pub fn hidden_stack_list_members_for_serialization(&self) -> Vec<HiddenStackMember<'_>> {
         let synthetic_geoms = self.tiled_pane_serialization_geoms();
         let mut hidden_members = vec![];
         for list in self.stack_lists.values() {
@@ -1666,7 +1641,12 @@ impl Tab {
                     .filter(|(is_scrollback_editor, _)| *is_scrollback_editor)
                     .or_else(|| self.suppressed_panes.get(member));
                 if let Some((_, pane)) = resolved_pane {
-                    hidden_members.push((pane.pid(), pane, *member_geom, Some(list.orientation)));
+                    hidden_members.push((
+                        pane.pid(),
+                        pane.as_ref(),
+                        *member_geom,
+                        Some(list.orientation),
+                    ));
                 }
             }
         }
@@ -1892,9 +1872,7 @@ impl Tab {
                 (list.members.clone(), list.rank_of(&id).unwrap_or(0))
             };
             let promote_target = members
-                .iter()
-                .skip(rank + 1)
-                .next()
+                .get(rank + 1)
                 .copied()
                 .or_else(|| members[..rank].iter().last().copied());
             let promote_target = match promote_target {
@@ -2289,8 +2267,12 @@ impl Tab {
                         self.stack_list_row_filler(&row_layout, entry_cols, stack_is_focused);
                     let mut covered = vec![false; entry_cols];
                     for entry in &row_layout.entries {
-                        for column in entry.x..(entry.x + entry.width).min(entry_cols) {
-                            covered[column] = true;
+                        for column in covered
+                            .iter_mut()
+                            .take((entry.x + entry.width).min(entry_cols))
+                            .skip(entry.x)
+                        {
+                            *column = true;
                         }
                     }
                     let mut column = 0;
@@ -2340,21 +2322,25 @@ impl Tab {
                 let mut pane_contents_and_ui = PaneContentsAndUi::new(
                     pane_box,
                     output,
-                    self.style,
-                    &active_panes,
-                    multiple_users_exist_in_session,
-                    None,
-                    false,
-                    false,
-                    should_draw_pane_frames,
-                    &self.mouse_hover_pane_id,
-                    current_pane_group.clone(),
-                    false,
-                    false,
-                    self.mouse_scroll_resize,
-                    self.mouse_hover_tips,
-                    self.dimmed_clients.clone(),
-                    &self.client_display_slots.borrow(),
+                    crate::ui::pane_contents_and_ui::PaneUiOptions {
+                        style: self.style,
+                        z_index: None,
+                        pane_is_stacked_under: false,
+                        pane_is_stacked_over: false,
+                        should_draw_pane_frames,
+                        show_help_text: false,
+                        omit_title: false,
+                        mouse_scroll_resize: self.mouse_scroll_resize,
+                        mouse_hover_tips: self.mouse_hover_tips,
+                    },
+                    crate::ui::pane_contents_and_ui::PaneRenderClients {
+                        active_panes: &active_panes,
+                        client_display_slots: &self.client_display_slots.borrow(),
+                        multiple_users_exist_in_session,
+                        mouse_hover_pane_id: &self.mouse_hover_pane_id,
+                        current_pane_group: current_pane_group.clone(),
+                        dimmed_for_clients: self.dimmed_clients.clone(),
+                    },
                 );
                 pane_contents_and_ui.set_frame_geom_override(Some(header_geom));
                 pane_contents_and_ui.set_stack_list_entry(
@@ -2375,9 +2361,7 @@ impl Tab {
             }
             if list.orientation == StackListOrientation::Vertical {
                 let mut padding_row = Vec::with_capacity(entry_cols);
-                for _ in 0..entry_cols {
-                    padding_row.push(EMPTY_TERMINAL_CHARACTER);
-                }
+                padding_row.extend((0..entry_cols).map(|_| EMPTY_TERMINAL_CHARACTER));
                 let padding_chunk =
                     CharacterChunk::new(padding_row, entry_x, rect.y + list.members.len());
                 output.add_character_chunks_to_multiple_clients(
@@ -2392,62 +2376,78 @@ impl Tab {
 
     pub fn apply_layout(
         &mut self,
-        layout: TiledPaneLayout,
-        floating_panes_layout: Vec<FloatingPaneLayout>,
-        new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_plugin_ids: HashMap<RunPluginOrAlias, Vec<u32>>,
+        application: LayoutApplication,
         client_id: ClientId,
         blocking_terminal: Option<(u32, NotificationEnd)>,
     ) -> Result<()> {
+        let LayoutApplication {
+            layout,
+            floating_panes_layout,
+            new_terminal_ids,
+            new_floating_terminal_ids,
+            new_plugin_ids,
+        } = application;
         if layout.attention_muted.is_some() {
             self.initial_attention_muted = layout.attention_muted;
         }
         self.swap_layouts
             .set_base_layout((layout.clone(), floating_panes_layout.clone()));
         match LayoutApplier::new(
-            &self.viewport,
-            &self.senders,
-            &self.sixel_image_store,
-            &self.kitty_image_store,
-            &self.link_handler,
-            &self.terminal_emulator_colors,
-            &self.terminal_emulator_color_codes,
-            &self.character_cell_size,
-            &self.connected_clients_in_app,
-            &self.style,
-            &self.display_area,
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport: self.viewport.clone(),
+                senders: self.senders.clone(),
+                grid: crate::panes::GridResources {
+                    sixel_image_store: std::rc::Rc::clone(&self.sixel_image_store),
+                    kitty_image_store: std::rc::Rc::clone(&self.kitty_image_store),
+                    link_handler: std::rc::Rc::clone(&self.link_handler),
+                    terminal_emulator_colors: std::rc::Rc::clone(&self.terminal_emulator_colors),
+                    terminal_emulator_color_codes: std::rc::Rc::clone(
+                        &self.terminal_emulator_color_codes,
+                    ),
+                    character_cell_size: std::rc::Rc::clone(&self.character_cell_size),
+                },
+                connected_clients: self.connected_clients_in_app.clone(),
+                display_area: self.display_area.clone(),
+                os_api: self.os_api.clone(),
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut self.tiled_panes,
+                floating_panes: &mut self.floating_panes,
+                focus_pane_id: &mut self.focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style: self.style,
+                debug: self.debug,
+                arrow_fonts: self.arrow_fonts,
+                styled_underlines: self.styled_underlines,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks: self.osc8_hyperlinks,
+                explicitly_disable_kitty_keyboard_protocol: self
+                    .explicitly_disable_kitty_keyboard_protocol,
+            },
             self.pane_frame_style,
-            &mut self.focus_pane_id,
-            &self.os_api,
-            self.debug,
-            self.arrow_fonts,
-            self.styled_underlines,
-            self.osc8_hyperlinks,
-            self.explicitly_disable_kitty_keyboard_protocol,
             blocking_terminal,
         )
         .with_grapheme_clusters(self.grapheme_clusters)
         .apply_layout(
-            layout,
-            floating_panes_layout,
-            new_terminal_ids,
-            new_floating_terminal_ids,
-            new_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout,
+                floating_panes_layout,
+                new_terminal_ids,
+                new_floating_terminal_ids,
+                new_plugin_ids,
+            },
             client_id,
         ) {
             Ok((should_show_floating_panes, stack_orientations)) => {
                 self.stack_list_orientation_memory
                     .extend(stack_orientations);
-                if should_show_floating_panes
+                if (should_show_floating_panes
                     && !self.floating_panes.panes_are_visible()
-                    && self.floating_panes.has_selectable_panes()
+                    && self.floating_panes.has_selectable_panes())
+                    || (!should_show_floating_panes && self.floating_panes.panes_are_visible())
                 {
-                    self.toggle_floating_panes(Some(client_id), None, None)
-                        .non_fatal();
-                } else if !should_show_floating_panes && self.floating_panes.panes_are_visible() {
                     self.toggle_floating_panes(Some(client_id), None, None)
                         .non_fatal();
                 }
@@ -2480,20 +2480,26 @@ impl Tab {
     }
     pub fn override_layout(
         &mut self,
-        layout: TiledPaneLayout,
-        floating_panes_layout: Vec<FloatingPaneLayout>,
+        application: LayoutApplication,
         mut new_swap_tiled_layouts: Option<Vec<SwapTiledLayout>>,
         mut new_swap_floating_layouts: Option<Vec<SwapFloatingLayout>>,
-        new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_plugin_ids: HashMap<RunPluginOrAlias, Vec<u32>>,
-        retain_existing_terminal_panes: bool,
-        retain_existing_plugin_panes: bool,
+        retain: RetainPanes,
         client_id: ClientId,
         blocking_terminal: Option<(u32, NotificationEnd)>,
     ) -> Result<()> {
-        let new_swap_tiled_layouts = new_swap_tiled_layouts.take().unwrap_or_else(|| vec![]);
-        let new_swap_floating_layouts = new_swap_floating_layouts.take().unwrap_or_else(|| vec![]);
+        let LayoutApplication {
+            layout,
+            floating_panes_layout,
+            new_terminal_ids,
+            new_floating_terminal_ids,
+            new_plugin_ids,
+        } = application;
+        let RetainPanes {
+            terminal: retain_existing_terminal_panes,
+            plugin: retain_existing_plugin_panes,
+        } = retain;
+        let new_swap_tiled_layouts = new_swap_tiled_layouts.take().unwrap_or_default();
+        let new_swap_floating_layouts = new_swap_floating_layouts.take().unwrap_or_default();
         self.swap_layouts
             .set_swap_tiled_layouts(new_swap_tiled_layouts);
         self.swap_layouts
@@ -2501,50 +2507,65 @@ impl Tab {
         self.swap_layouts
             .set_base_layout((layout.clone(), floating_panes_layout.clone()));
         match LayoutApplier::new(
-            &self.viewport,
-            &self.senders,
-            &self.sixel_image_store,
-            &self.kitty_image_store,
-            &self.link_handler,
-            &self.terminal_emulator_colors,
-            &self.terminal_emulator_color_codes,
-            &self.character_cell_size,
-            &self.connected_clients_in_app,
-            &self.style,
-            &self.display_area,
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport: self.viewport.clone(),
+                senders: self.senders.clone(),
+                grid: crate::panes::GridResources {
+                    sixel_image_store: std::rc::Rc::clone(&self.sixel_image_store),
+                    kitty_image_store: std::rc::Rc::clone(&self.kitty_image_store),
+                    link_handler: std::rc::Rc::clone(&self.link_handler),
+                    terminal_emulator_colors: std::rc::Rc::clone(&self.terminal_emulator_colors),
+                    terminal_emulator_color_codes: std::rc::Rc::clone(
+                        &self.terminal_emulator_color_codes,
+                    ),
+                    character_cell_size: std::rc::Rc::clone(&self.character_cell_size),
+                },
+                connected_clients: self.connected_clients_in_app.clone(),
+                display_area: self.display_area.clone(),
+                os_api: self.os_api.clone(),
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut self.tiled_panes,
+                floating_panes: &mut self.floating_panes,
+                focus_pane_id: &mut self.focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style: self.style,
+                debug: self.debug,
+                arrow_fonts: self.arrow_fonts,
+                styled_underlines: self.styled_underlines,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks: self.osc8_hyperlinks,
+                explicitly_disable_kitty_keyboard_protocol: self
+                    .explicitly_disable_kitty_keyboard_protocol,
+            },
             self.pane_frame_style,
-            &mut self.focus_pane_id,
-            &self.os_api,
-            self.debug,
-            self.arrow_fonts,
-            self.styled_underlines,
-            self.osc8_hyperlinks,
-            self.explicitly_disable_kitty_keyboard_protocol,
             blocking_terminal,
         )
         .with_grapheme_clusters(self.grapheme_clusters)
         .override_layout(
-            layout,
-            floating_panes_layout,
-            new_terminal_ids,
-            new_floating_terminal_ids,
-            new_plugin_ids,
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout,
+                floating_panes_layout,
+                new_terminal_ids,
+                new_floating_terminal_ids,
+                new_plugin_ids,
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             client_id,
         ) {
             Ok((should_show_floating_panes, stack_orientations)) => {
                 self.stack_list_orientation_memory
                     .extend(stack_orientations);
-                if should_show_floating_panes
+                if (should_show_floating_panes
                     && !self.floating_panes.panes_are_visible()
-                    && self.floating_panes.has_selectable_panes()
+                    && self.floating_panes.has_selectable_panes())
+                    || (!should_show_floating_panes && self.floating_panes.panes_are_visible())
                 {
-                    self.toggle_floating_panes(Some(client_id), None, None)
-                        .non_fatal();
-                } else if !should_show_floating_panes && self.floating_panes.panes_are_visible() {
                     self.toggle_floating_panes(Some(client_id), None, None)
                         .non_fatal();
                 }
@@ -2610,27 +2631,42 @@ impl Tab {
     ) -> Result<()> {
         if let Some(layout_candidate) = layout_candidate {
             LayoutApplier::new(
-                &self.viewport,
-                &self.senders,
-                &self.sixel_image_store,
-                &self.kitty_image_store,
-                &self.link_handler,
-                &self.terminal_emulator_colors,
-                &self.terminal_emulator_color_codes,
-                &self.character_cell_size,
-                &self.connected_clients_in_app,
-                &self.style,
-                &self.display_area,
-                &mut self.tiled_panes,
-                &mut self.floating_panes,
+                crate::tab::layout_applier::LayoutApplierShared {
+                    viewport: self.viewport.clone(),
+                    senders: self.senders.clone(),
+                    grid: crate::panes::GridResources {
+                        sixel_image_store: std::rc::Rc::clone(&self.sixel_image_store),
+                        kitty_image_store: std::rc::Rc::clone(&self.kitty_image_store),
+                        link_handler: std::rc::Rc::clone(&self.link_handler),
+                        terminal_emulator_colors: std::rc::Rc::clone(
+                            &self.terminal_emulator_colors,
+                        ),
+                        terminal_emulator_color_codes: std::rc::Rc::clone(
+                            &self.terminal_emulator_color_codes,
+                        ),
+                        character_cell_size: std::rc::Rc::clone(&self.character_cell_size),
+                    },
+                    connected_clients: self.connected_clients_in_app.clone(),
+                    display_area: self.display_area.clone(),
+                    os_api: self.os_api.clone(),
+                },
+                crate::tab::layout_applier::LayoutTargets {
+                    tiled_panes: &mut self.tiled_panes,
+                    floating_panes: &mut self.floating_panes,
+                    focus_pane_id: &mut self.focus_pane_id,
+                },
+                crate::panes::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+                crate::panes::GridProtocols {
+                    osc8_hyperlinks: self.osc8_hyperlinks,
+                    explicitly_disable_kitty_keyboard_protocol: self
+                        .explicitly_disable_kitty_keyboard_protocol,
+                },
                 self.pane_frame_style,
-                &mut self.focus_pane_id,
-                &self.os_api,
-                self.debug,
-                self.arrow_fonts,
-                self.styled_underlines,
-                self.osc8_hyperlinks,
-                self.explicitly_disable_kitty_keyboard_protocol,
                 None,
             )
             .with_grapheme_clusters(self.grapheme_clusters)
@@ -2679,27 +2715,42 @@ impl Tab {
     ) -> Result<()> {
         if let Some(layout_candidate) = layout_candidate {
             let application_res = LayoutApplier::new(
-                &self.viewport,
-                &self.senders,
-                &self.sixel_image_store,
-                &self.kitty_image_store,
-                &self.link_handler,
-                &self.terminal_emulator_colors,
-                &self.terminal_emulator_color_codes,
-                &self.character_cell_size,
-                &self.connected_clients_in_app,
-                &self.style,
-                &self.display_area,
-                &mut self.tiled_panes,
-                &mut self.floating_panes,
+                crate::tab::layout_applier::LayoutApplierShared {
+                    viewport: self.viewport.clone(),
+                    senders: self.senders.clone(),
+                    grid: crate::panes::GridResources {
+                        sixel_image_store: std::rc::Rc::clone(&self.sixel_image_store),
+                        kitty_image_store: std::rc::Rc::clone(&self.kitty_image_store),
+                        link_handler: std::rc::Rc::clone(&self.link_handler),
+                        terminal_emulator_colors: std::rc::Rc::clone(
+                            &self.terminal_emulator_colors,
+                        ),
+                        terminal_emulator_color_codes: std::rc::Rc::clone(
+                            &self.terminal_emulator_color_codes,
+                        ),
+                        character_cell_size: std::rc::Rc::clone(&self.character_cell_size),
+                    },
+                    connected_clients: self.connected_clients_in_app.clone(),
+                    display_area: self.display_area.clone(),
+                    os_api: self.os_api.clone(),
+                },
+                crate::tab::layout_applier::LayoutTargets {
+                    tiled_panes: &mut self.tiled_panes,
+                    floating_panes: &mut self.floating_panes,
+                    focus_pane_id: &mut self.focus_pane_id,
+                },
+                crate::panes::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+                crate::panes::GridProtocols {
+                    osc8_hyperlinks: self.osc8_hyperlinks,
+                    explicitly_disable_kitty_keyboard_protocol: self
+                        .explicitly_disable_kitty_keyboard_protocol,
+                },
                 self.pane_frame_style,
-                &mut self.focus_pane_id,
-                &self.os_api,
-                self.debug,
-                self.arrow_fonts,
-                self.styled_underlines,
-                self.osc8_hyperlinks,
-                self.explicitly_disable_kitty_keyboard_protocol,
                 None,
             )
             .with_grapheme_clusters(self.grapheme_clusters)
@@ -2838,22 +2889,8 @@ impl Tab {
                 .clone();
             mode_info.shell = Some(self.default_shell.clone());
             mode_info.editor = self.default_editor.clone();
-            mode_info.web_clients_allowed = Some(self.web_clients_allowed);
-            mode_info.web_sharing = Some(self.web_sharing);
             mode_info.currently_marking_pane_group =
                 currently_marking_pane_group.get(client_id).copied();
-            mode_info.web_server_ip = Some(self.web_server_ip);
-            mode_info.web_server_port = Some(self.web_server_port);
-            mode_info.is_web_client = self
-                .connected_clients_in_app
-                .borrow()
-                .get(&client_id)
-                .copied();
-            if cfg!(feature = "web_server_capability") {
-                mode_info.web_server_capability = Some(true);
-            } else {
-                mode_info.web_server_capability = Some(false);
-            }
             mode_info.pane_frame_style = Some(self.pane_frame_style);
             mode_info.hidden_bars = self.hidden_bars.clone();
             for plugin_id in self.popup_plugin_ids_for_client(*client_id) {
@@ -2874,11 +2911,14 @@ impl Tab {
         if !plugin_updates.is_empty() {
             self.senders
                 .send_to_plugin(PluginInstruction::Update(plugin_updates))
-                .with_context(|| format!("failed to update plugins with mode info"))?;
+                .with_context(|| "failed to update plugins with mode info".to_string())?;
         }
         Ok(())
     }
     fn resolve_hint_text(&self, client_id: ClientId) -> BTreeMap<usize, StyledText> {
+        if let Some(hint) = self.rename_hint_text.get(&client_id) {
+            return BTreeMap::from([(0, hint.clone())]);
+        }
         if let Some(focused_pane) = self.get_active_pane(client_id) {
             if focused_pane.is_held() {
                 let exited = focused_pane.exited();
@@ -2910,12 +2950,19 @@ impl Tab {
         if !plugin_updates.is_empty() {
             self.senders
                 .send_to_plugin(PluginInstruction::Update(plugin_updates))
-                .with_context(|| format!("failed to update plugins with hint text"))?;
+                .with_context(|| "failed to update plugins with hint text".to_string())?;
         }
         Ok(())
     }
     pub fn clear_hint_text_cache(&mut self) {
         self.last_hint_text.clear();
+    }
+    pub fn set_rename_hint_text(&mut self, client_id: ClientId, hint: Option<StyledText>) {
+        if let Some(hint) = hint {
+            self.rename_hint_text.insert(client_id, hint);
+        } else {
+            self.rename_hint_text.remove(&client_id);
+        }
     }
     fn get_selectable_tiled_content_panes(
         &self,
@@ -2982,7 +3029,7 @@ impl Tab {
         if !plugin_updates.is_empty() {
             self.senders
                 .send_to_plugin(PluginInstruction::Update(plugin_updates))
-                .with_context(|| format!("failed to update plugins with active pane scroll"))?;
+                .with_context(|| "failed to update plugins with active pane scroll".to_string())?;
         }
         Ok(())
     }
@@ -3015,7 +3062,7 @@ impl Tab {
             } else {
                 pane_ids.sort(); // TODO: make this predictable
                 pane_ids.retain(|p| !self.tiled_panes.panes_to_hide_contains(*p));
-                *(pane_ids.get(0).with_context(|| {
+                *(pane_ids.first().with_context(|| {
                     format!("failed to acquire id of focused pane while adding client {client_id}",)
                 })?)
             };
@@ -3050,6 +3097,8 @@ impl Tab {
         Ok(())
     }
     pub fn remove_client(&mut self, client_id: ClientId) {
+        self.rename_hint_text.remove(&client_id);
+        self.last_hint_text.remove(&client_id);
         let is_connected_to_this_tab = self.connected_clients.borrow().contains(&client_id);
         if is_connected_to_this_tab {
             let is_last_connected_client = self.connected_clients.borrow().len() == 1;
@@ -3281,7 +3330,7 @@ impl Tab {
                     );
                     self.senders
                         .send_to_pty(instruction)
-                        .with_context(|| format!("failed to open a floating pane for client"))?;
+                        .with_context(|| "failed to open a floating pane for client".to_string())?;
                 },
             }
             self.floating_panes.set_force_render();
@@ -3312,26 +3361,31 @@ impl Tab {
     }
     pub fn new_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         start_suppressed: bool,
         should_focus_pane: bool,
         new_pane_placement: NewPanePlacement,
         client_id: Option<ClientId>,
-        blocking_notification: Option<NotificationEnd>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         let invoked_with = self.normalize_invoked_with_for_default_shell(invoked_with);
         let border_style = new_pane_placement.get_border_style();
         let result = match new_pane_placement {
             NewPanePlacement::NoPreference { borderless, .. } => self.new_no_preference_pane(
-                pid,
-                initial_pane_title,
-                invoked_with,
+                crate::tab::PaneCreation {
+                    pid,
+                    initial_pane_title,
+                    invoked_with,
+                    blocking_notification,
+                },
                 start_suppressed,
                 should_focus_pane,
                 client_id,
-                blocking_notification,
                 borderless,
             ),
             NewPanePlacement::Tiled {
@@ -3339,13 +3393,15 @@ impl Tab {
                 borderless,
                 ..
             } => self.new_tiled_pane(
-                pid,
-                initial_pane_title,
-                invoked_with,
+                crate::tab::PaneCreation {
+                    pid,
+                    initial_pane_title,
+                    invoked_with,
+                    blocking_notification,
+                },
                 start_suppressed,
                 should_focus_pane,
                 client_id,
-                blocking_notification,
                 borderless,
             ),
             NewPanePlacement::Tiled {
@@ -3402,13 +3458,15 @@ impl Tab {
                             },
                             None => {
                                 self.new_tiled_pane(
-                                    pid,
-                                    initial_pane_title,
-                                    invoked_with,
+                                    crate::tab::PaneCreation {
+                                        pid,
+                                        initial_pane_title,
+                                        invoked_with,
+                                        blocking_notification,
+                                    },
                                     start_suppressed,
                                     should_focus_pane,
                                     client_id,
-                                    blocking_notification,
                                     borderless,
                                 )?;
                             },
@@ -3418,13 +3476,15 @@ impl Tab {
                 Ok(())
             },
             NewPanePlacement::Floating(floating_pane_coordinates) => self.new_floating_pane(
-                pid,
-                initial_pane_title,
-                invoked_with,
+                crate::tab::PaneCreation {
+                    pid,
+                    initial_pane_title,
+                    invoked_with,
+                    blocking_notification,
+                },
                 start_suppressed,
                 should_focus_pane,
                 floating_pane_coordinates,
-                blocking_notification,
             ),
             NewPanePlacement::InPlace {
                 pane_id_to_replace,
@@ -3432,13 +3492,15 @@ impl Tab {
                 borderless,
                 ..
             } => self.new_in_place_pane(
-                pid,
-                initial_pane_title,
-                invoked_with,
+                crate::tab::PaneCreation {
+                    pid,
+                    initial_pane_title,
+                    invoked_with,
+                    blocking_notification,
+                },
                 pane_id_to_replace.map(|id| id.into()),
                 close_replaced_pane,
                 client_id,
-                blocking_notification,
                 borderless,
             ),
             NewPanePlacement::Stacked {
@@ -3446,14 +3508,16 @@ impl Tab {
                 borderless,
                 ..
             } => self.new_stacked_pane(
-                pid,
-                initial_pane_title,
-                invoked_with,
+                crate::tab::PaneCreation {
+                    pid,
+                    initial_pane_title,
+                    invoked_with,
+                    blocking_notification,
+                },
                 start_suppressed,
                 should_focus_pane,
                 pane_id_to_stack_under.map(|id| id.into()),
                 client_id,
-                blocking_notification,
                 borderless,
             ),
         };
@@ -3464,15 +3528,18 @@ impl Tab {
     }
     pub fn new_no_preference_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         start_suppressed: bool,
         should_focus_pane: bool,
         client_id: Option<ClientId>,
-        blocking_notification: Option<NotificationEnd>,
         borderless: Option<bool>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         let err_context = || format!("failed to create new pane with id {pid:?}");
         self.close_down_to_max_terminals()
             .with_context(err_context)
@@ -3514,35 +3581,40 @@ impl Tab {
                     .with_grapheme_clusters(self.grapheme_clusters),
                 ) as Box<dyn Pane>
             },
-            PaneId::Plugin(plugin_pid) => {
-                Box::new(PluginPane::new(
-                    plugin_pid,
-                    PaneGeom::default(), // this will be filled out later
-                    self.senders
-                        .to_plugin
-                        .as_ref()
-                        .with_context(err_context)?
-                        .clone(),
-                    initial_pane_title.unwrap_or("".to_owned()),
-                    String::new(),
-                    self.sixel_image_store.clone(),
-                    self.kitty_image_store.clone(),
-                    self.terminal_emulator_colors.clone(),
-                    self.terminal_emulator_color_codes.clone(),
-                    self.link_handler.clone(),
-                    self.character_cell_size.clone(),
-                    self.connected_clients_in_app
+            PaneId::Plugin(plugin_pid) => Box::new(PluginPane::new(
+                crate::panes::PluginPaneInit {
+                    pid: plugin_pid,
+                    position_and_size: PaneGeom::default(),
+                    title: initial_pane_title.unwrap_or("".to_owned()),
+                    pane_name: String::new(),
+                    currently_connected_clients: self
+                        .connected_clients_in_app
                         .borrow()
                         .keys()
                         .copied()
                         .collect(),
-                    self.style,
                     invoked_with,
-                    self.debug,
-                    self.arrow_fonts,
-                    self.styled_underlines,
-                )) as Box<dyn Pane>
-            },
+                },
+                self.senders
+                    .to_plugin
+                    .as_ref()
+                    .with_context(err_context)?
+                    .clone(),
+                crate::panes::grid::GridResources {
+                    terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                    terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                    link_handler: self.link_handler.clone(),
+                    character_cell_size: self.character_cell_size.clone(),
+                    sixel_image_store: self.sixel_image_store.clone(),
+                    kitty_image_store: self.kitty_image_store.clone(),
+                },
+                crate::panes::grid::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+            )) as Box<dyn Pane>,
         };
 
         if let Some(borderless) = borderless {
@@ -3557,7 +3629,7 @@ impl Tab {
             // the default geom of the first floating pane - this is just in order to give it some
             // reasonable size, when it is shown - if needed - it will be given the proper geom as if it were
             // resized
-            let viewport = { self.viewport.borrow().clone() };
+            let viewport = { *self.viewport.borrow() };
             let new_pane_geom = half_size_middle_geom(&viewport, 0);
             new_pane.set_active_at(Instant::now());
             new_pane.set_geom(new_pane_geom);
@@ -3589,15 +3661,18 @@ impl Tab {
     }
     pub fn new_tiled_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         start_suppressed: bool,
         should_focus_pane: bool,
         client_id: Option<ClientId>,
-        blocking_notification: Option<NotificationEnd>,
         borderless: Option<bool>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         let err_context = || format!("failed to create new pane with id {pid:?}");
         if should_focus_pane {
             self.hide_floating_panes();
@@ -3642,35 +3717,40 @@ impl Tab {
                     .with_grapheme_clusters(self.grapheme_clusters),
                 ) as Box<dyn Pane>
             },
-            PaneId::Plugin(plugin_pid) => {
-                Box::new(PluginPane::new(
-                    plugin_pid,
-                    PaneGeom::default(), // this will be filled out later
-                    self.senders
-                        .to_plugin
-                        .as_ref()
-                        .with_context(err_context)?
-                        .clone(),
-                    initial_pane_title.unwrap_or("".to_owned()),
-                    String::new(),
-                    self.sixel_image_store.clone(),
-                    self.kitty_image_store.clone(),
-                    self.terminal_emulator_colors.clone(),
-                    self.terminal_emulator_color_codes.clone(),
-                    self.link_handler.clone(),
-                    self.character_cell_size.clone(),
-                    self.connected_clients_in_app
+            PaneId::Plugin(plugin_pid) => Box::new(PluginPane::new(
+                crate::panes::PluginPaneInit {
+                    pid: plugin_pid,
+                    position_and_size: PaneGeom::default(),
+                    title: initial_pane_title.unwrap_or("".to_owned()),
+                    pane_name: String::new(),
+                    currently_connected_clients: self
+                        .connected_clients_in_app
                         .borrow()
                         .keys()
                         .copied()
                         .collect(),
-                    self.style,
                     invoked_with,
-                    self.debug,
-                    self.arrow_fonts,
-                    self.styled_underlines,
-                )) as Box<dyn Pane>
-            },
+                },
+                self.senders
+                    .to_plugin
+                    .as_ref()
+                    .with_context(err_context)?
+                    .clone(),
+                crate::panes::grid::GridResources {
+                    terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                    terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                    link_handler: self.link_handler.clone(),
+                    character_cell_size: self.character_cell_size.clone(),
+                    sixel_image_store: self.sixel_image_store.clone(),
+                    kitty_image_store: self.kitty_image_store.clone(),
+                },
+                crate::panes::grid::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+            )) as Box<dyn Pane>,
         };
 
         if let Some(borderless) = borderless {
@@ -3685,7 +3765,7 @@ impl Tab {
             // the default geom of the first floating pane - this is just in order to give it some
             // reasonable size, when it is shown - if needed - it will be given the proper geom as if it were
             // resized
-            let viewport = { self.viewport.borrow().clone() };
+            let viewport = { *self.viewport.borrow() };
             let new_pane_geom = half_size_middle_geom(&viewport, 0);
             new_pane.set_active_at(Instant::now());
             new_pane.set_geom(new_pane_geom);
@@ -3708,14 +3788,17 @@ impl Tab {
     }
     pub fn new_floating_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         start_suppressed: bool,
         should_focus_pane: bool,
         floating_pane_coordinates: Option<FloatingPaneCoordinates>,
-        blocking_notification: Option<NotificationEnd>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         let err_context = || format!("failed to create new pane with id {pid:?}");
         if should_focus_pane {
             self.show_floating_panes();
@@ -3760,35 +3843,40 @@ impl Tab {
                     .with_grapheme_clusters(self.grapheme_clusters),
                 ) as Box<dyn Pane>
             },
-            PaneId::Plugin(plugin_pid) => {
-                Box::new(PluginPane::new(
-                    plugin_pid,
-                    PaneGeom::default(), // this will be filled out later
-                    self.senders
-                        .to_plugin
-                        .as_ref()
-                        .with_context(err_context)?
-                        .clone(),
-                    initial_pane_title.unwrap_or("".to_owned()),
-                    String::new(),
-                    self.sixel_image_store.clone(),
-                    self.kitty_image_store.clone(),
-                    self.terminal_emulator_colors.clone(),
-                    self.terminal_emulator_color_codes.clone(),
-                    self.link_handler.clone(),
-                    self.character_cell_size.clone(),
-                    self.connected_clients_in_app
+            PaneId::Plugin(plugin_pid) => Box::new(PluginPane::new(
+                crate::panes::PluginPaneInit {
+                    pid: plugin_pid,
+                    position_and_size: PaneGeom::default(),
+                    title: initial_pane_title.unwrap_or("".to_owned()),
+                    pane_name: String::new(),
+                    currently_connected_clients: self
+                        .connected_clients_in_app
                         .borrow()
                         .keys()
                         .copied()
                         .collect(),
-                    self.style,
                     invoked_with,
-                    self.debug,
-                    self.arrow_fonts,
-                    self.styled_underlines,
-                )) as Box<dyn Pane>
-            },
+                },
+                self.senders
+                    .to_plugin
+                    .as_ref()
+                    .with_context(err_context)?
+                    .clone(),
+                crate::panes::grid::GridResources {
+                    terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                    terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                    link_handler: self.link_handler.clone(),
+                    character_cell_size: self.character_cell_size.clone(),
+                    sixel_image_store: self.sixel_image_store.clone(),
+                    kitty_image_store: self.kitty_image_store.clone(),
+                },
+                crate::panes::grid::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+            )) as Box<dyn Pane>,
         };
 
         if start_suppressed {
@@ -3799,7 +3887,7 @@ impl Tab {
             // the default geom of the first floating pane - this is just in order to give it some
             // reasonable size, when it is shown - if needed - it will be given the proper geom as if it were
             // resized
-            let viewport = { self.viewport.borrow().clone() };
+            let viewport = { *self.viewport.borrow() };
             let new_pane_geom = half_size_middle_geom(&viewport, 0);
             new_pane.set_active_at(Instant::now());
             new_pane.set_geom(new_pane_geom);
@@ -3827,15 +3915,18 @@ impl Tab {
     }
     pub fn new_in_place_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         pane_id_to_replace: Option<PaneId>,
         close_replaced_pane: bool,
         client_id: Option<ClientId>,
-        blocking_notification: Option<NotificationEnd>,
         borderless: Option<bool>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         match (pane_id_to_replace, client_id) {
             (Some(pane_id_to_replace), _) => {
                 self.suppress_pane_and_replace_with_pid(
@@ -3887,16 +3978,19 @@ impl Tab {
     }
     pub fn new_stacked_pane(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         start_suppressed: bool,
         should_focus_pane: bool,
         pane_id_to_stack_under: Option<PaneId>,
         client_id: Option<ClientId>,
-        blocking_notification: Option<NotificationEnd>,
         borderless: Option<bool>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification,
+        } = creation;
         let err_context = || format!("failed to create new pane with id {pid:?}");
         if should_focus_pane {
             self.hide_floating_panes();
@@ -3941,35 +4035,40 @@ impl Tab {
                     .with_grapheme_clusters(self.grapheme_clusters),
                 ) as Box<dyn Pane>
             },
-            PaneId::Plugin(plugin_pid) => {
-                Box::new(PluginPane::new(
-                    plugin_pid,
-                    PaneGeom::default(), // this will be filled out later
-                    self.senders
-                        .to_plugin
-                        .as_ref()
-                        .with_context(err_context)?
-                        .clone(),
-                    initial_pane_title.unwrap_or("".to_owned()),
-                    String::new(),
-                    self.sixel_image_store.clone(),
-                    self.kitty_image_store.clone(),
-                    self.terminal_emulator_colors.clone(),
-                    self.terminal_emulator_color_codes.clone(),
-                    self.link_handler.clone(),
-                    self.character_cell_size.clone(),
-                    self.connected_clients_in_app
+            PaneId::Plugin(plugin_pid) => Box::new(PluginPane::new(
+                crate::panes::PluginPaneInit {
+                    pid: plugin_pid,
+                    position_and_size: PaneGeom::default(),
+                    title: initial_pane_title.unwrap_or("".to_owned()),
+                    pane_name: String::new(),
+                    currently_connected_clients: self
+                        .connected_clients_in_app
                         .borrow()
                         .keys()
                         .copied()
                         .collect(),
-                    self.style,
                     invoked_with,
-                    self.debug,
-                    self.arrow_fonts,
-                    self.styled_underlines,
-                )) as Box<dyn Pane>
-            },
+                },
+                self.senders
+                    .to_plugin
+                    .as_ref()
+                    .with_context(err_context)?
+                    .clone(),
+                crate::panes::grid::GridResources {
+                    terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                    terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                    link_handler: self.link_handler.clone(),
+                    character_cell_size: self.character_cell_size.clone(),
+                    sixel_image_store: self.sixel_image_store.clone(),
+                    kitty_image_store: self.kitty_image_store.clone(),
+                },
+                crate::panes::grid::GridAppearance {
+                    style: self.style,
+                    debug: self.debug,
+                    arrow_fonts: self.arrow_fonts,
+                    styled_underlines: self.styled_underlines,
+                },
+            )) as Box<dyn Pane>,
         };
 
         if let Some(borderless) = borderless {
@@ -3984,7 +4083,7 @@ impl Tab {
             // the default geom of the first floating pane - this is just in order to give it some
             // reasonable size, when it is shown - if needed - it will be given the proper geom as if it were
             // resized
-            let viewport = { self.viewport.borrow().clone() };
+            let viewport = { *self.viewport.borrow() };
             let new_pane_geom = half_size_middle_geom(&viewport, 0);
             new_pane.set_active_at(Instant::now());
             new_pane.set_geom(new_pane_geom);
@@ -4094,7 +4193,7 @@ impl Tab {
         // this method creates a new pane from pid and replaces it with the pane with the given pane_id_to_replace
         // the pane with the given pane_id_to_replace is then suppressed (hidden and not rendered) until the current
         // created pane is closed, in which case it will be replaced back by it
-        let err_context = || format!("failed to suppress pane");
+        let err_context = || "failed to suppress pane".to_string();
 
         match pid {
             PaneId::Terminal(pid) => {
@@ -4162,7 +4261,7 @@ impl Tab {
         // this method creates a new pane from pid and replaces it with the active pane
         // the active pane is then suppressed (hidden and not rendered) until the current
         // created pane is closed, in which case it will be replaced back by it
-        let err_context = || format!("failed to suppress active pane");
+        let err_context = || "failed to suppress active pane".to_string();
 
         match new_pane_id {
             PaneId::Terminal(new_pane_id) => {
@@ -4247,31 +4346,38 @@ impl Tab {
                     return Ok(());
                 }
                 let mut new_pane = PluginPane::new(
-                    plugin_pid,
-                    PaneGeom::default(), // this will be filled out later
+                    crate::panes::PluginPaneInit {
+                        pid: plugin_pid,
+                        position_and_size: PaneGeom::default(),
+                        title: String::new(),
+                        pane_name: String::new(),
+                        currently_connected_clients: self
+                            .connected_clients_in_app
+                            .borrow()
+                            .keys()
+                            .copied()
+                            .collect(),
+                        invoked_with: run,
+                    },
                     self.senders
                         .to_plugin
                         .as_ref()
                         .with_context(err_context)?
                         .clone(),
-                    String::new(),
-                    String::new(),
-                    self.sixel_image_store.clone(),
-                    self.kitty_image_store.clone(),
-                    self.terminal_emulator_colors.clone(),
-                    self.terminal_emulator_color_codes.clone(),
-                    self.link_handler.clone(),
-                    self.character_cell_size.clone(),
-                    self.connected_clients_in_app
-                        .borrow()
-                        .keys()
-                        .copied()
-                        .collect(),
-                    self.style,
-                    run,
-                    self.debug,
-                    self.arrow_fonts,
-                    self.styled_underlines,
+                    crate::panes::grid::GridResources {
+                        terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                        terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                        link_handler: self.link_handler.clone(),
+                        character_cell_size: self.character_cell_size.clone(),
+                        sixel_image_store: self.sixel_image_store.clone(),
+                        kitty_image_store: self.kitty_image_store.clone(),
+                    },
+                    crate::panes::grid::GridAppearance {
+                        style: self.style,
+                        debug: self.debug,
+                        arrow_fonts: self.arrow_fonts,
+                        styled_underlines: self.styled_underlines,
+                    },
                 );
                 if let Some(borderless) = borderless {
                     new_pane.set_borderless(borderless);
@@ -4577,12 +4683,14 @@ impl Tab {
         borderless: Option<bool>,
     ) -> Result<()> {
         self.split_of_pane_id(
-            pid,
-            initial_pane_title,
-            invoked_with,
+            crate::tab::PaneCreation {
+                pid,
+                initial_pane_title,
+                invoked_with,
+                blocking_notification: completion_tx,
+            },
             target_pane_id,
             SplitDirection::Horizontal,
-            completion_tx,
             borderless,
         )
     }
@@ -4596,25 +4704,30 @@ impl Tab {
         borderless: Option<bool>,
     ) -> Result<()> {
         self.split_of_pane_id(
-            pid,
-            initial_pane_title,
-            invoked_with,
+            crate::tab::PaneCreation {
+                pid,
+                initial_pane_title,
+                invoked_with,
+                blocking_notification: completion_tx,
+            },
             target_pane_id,
             SplitDirection::Vertical,
-            completion_tx,
             borderless,
         )
     }
     fn split_of_pane_id(
         &mut self,
-        pid: PaneId,
-        initial_pane_title: Option<String>,
-        invoked_with: Option<Run>,
+        creation: PaneCreation,
         target_pane_id: PaneId,
         split_direction: SplitDirection,
-        completion_tx: Option<NotificationEnd>,
         borderless: Option<bool>,
     ) -> Result<()> {
+        let PaneCreation {
+            pid,
+            initial_pane_title,
+            invoked_with,
+            blocking_notification: completion_tx,
+        } = creation;
         let err_context =
             || format!("failed to split pane {target_pane_id:?} without changing focus");
         if self.floating_panes.panes_are_visible() {
@@ -5268,7 +5381,7 @@ impl Tab {
     }
     pub fn process_pending_vte_events(&mut self, pid: u32) -> Result<()> {
         if let Some(pending_vte_events) = self.pending_vte_events.get_mut(&pid) {
-            let vte_events: Vec<VteBytes> = pending_vte_events.drain(..).collect();
+            let vte_events: Vec<VteBytes> = std::mem::take(pending_vte_events);
             for vte_event in vte_events {
                 self.process_pty_bytes(pid, vte_event)
                     .context("failed to process pending vte events")?;
@@ -6125,12 +6238,14 @@ impl Tab {
             .render(
                 output,
                 self.floating_panes.panes_are_visible(),
-                &self.mouse_hover_pane_id,
-                current_pane_group.clone(),
+                crate::panes::TiledRenderInput {
+                    mouse_hover_pane_id: &self.mouse_hover_pane_id,
+                    current_pane_group: current_pane_group.clone(),
+                    help_text_visible: &self.mouse_help_text_visible,
+                    mouse_scroll_resize: self.mouse_scroll_resize,
+                    mouse_hover_tips: self.mouse_hover_tips,
+                },
                 client_id_override,
-                &self.mouse_help_text_visible,
-                self.mouse_scroll_resize,
-                self.mouse_hover_tips,
             )
             .with_context(err_context)
             .non_fatal();
@@ -6374,13 +6489,25 @@ impl Tab {
         self.get_floating_panes().filter(|(_, p)| p.selectable())
     }
     pub fn preview_panes(&self) -> Vec<(PaneId, String)> {
+        // A selectable navigation surface is still UI chrome. Live previews do
+        // not carry plugin role metadata, so filter it before exporting panes.
+        fn is_content(pane: &dyn Pane) -> bool {
+            !pane.invoked_with().as_ref().is_some_and(|run| {
+                run.bar_names().iter().any(|name| {
+                    bar_role_label(name).is_some()
+                        || matches!(name.as_str(), "mode-hints" | "contextual-help" | "link")
+                })
+            })
+        }
         let mut tiled: Vec<(PaneId, String, usize, usize)> = self
             .get_selectable_tiled_panes()
+            .filter(|(_, pane)| is_content(pane.as_ref()))
             .map(|(id, pane)| (*id, pane.current_title(), pane.y(), pane.x()))
             .collect();
         tiled.sort_by_key(|(_, _, y, x)| (*y, *x));
         let mut floating: Vec<(PaneId, String, usize, usize)> = self
             .get_selectable_floating_panes()
+            .filter(|(_, pane)| is_content(pane.as_ref()))
             .map(|(id, pane)| (*id, pane.current_title(), pane.y(), pane.x()))
             .collect();
         floating.sort_by_key(|(_, _, y, x)| (*y, *x));
@@ -6437,6 +6564,28 @@ impl Tab {
     pub fn has_selectable_tiled_panes(&self) -> bool {
         let selectable_tiled_panes = self.tiled_panes.get_panes().filter(|(_, p)| p.selectable());
         selectable_tiled_panes.count() > 0
+    }
+    /// Navigation UI must not keep an otherwise empty tab alive. Floating panes
+    /// and hidden stack members still own content even without a tiled terminal.
+    pub fn has_selectable_content_panes(&self) -> bool {
+        self.get_selectable_tiled_panes()
+            .chain(self.get_selectable_floating_panes())
+            .chain(
+                self.suppressed_stack_list_members()
+                    .filter(|(_, p)| p.selectable()),
+            )
+            .any(|(_, pane)| {
+                !pane.invoked_with().as_ref().is_some_and(|run| {
+                    run.get_run_plugin().is_some_and(|plugin| {
+                        zellij_utils::input::plugins::canonical_plugin_location(&plugin.location)
+                            .display()
+                            == "zellij:bars"
+                    }) && run.bar_names().iter().any(|name| {
+                        bar_role_label(name).is_some()
+                            || matches!(name.as_str(), "mode-hints" | "contextual-help" | "link")
+                    })
+                })
+            })
     }
     pub fn resize_pty_all_panes(&mut self) -> Result<()> {
         let err_context = || format!("failed to resize PTYs of all panes in tab {}", self.id);
@@ -6530,7 +6679,7 @@ impl Tab {
         Ok(())
     }
     pub fn resize(&mut self, client_id: ClientId, strategy: ResizeStrategy) -> Result<()> {
-        let err_context = || format!("unable to resize pane");
+        let err_context = || "unable to resize pane".to_string();
         if self.floating_panes.fullscreen_is_active() {
             return Ok(());
         }
@@ -6668,6 +6817,9 @@ impl Tab {
         }
     }
     pub fn move_focus_down(&mut self, client_id: ClientId) -> Result<bool> {
+        if self.forward_sidebar_key(client_id, BareKey::Down)? {
+            return Ok(true);
+        }
         let err_context = || format!("failed to move focus down for client {}", client_id);
 
         if self.floating_panes.panes_are_visible() {
@@ -6698,6 +6850,9 @@ impl Tab {
         }
     }
     pub fn move_focus_up(&mut self, client_id: ClientId) -> Result<bool> {
+        if self.forward_sidebar_key(client_id, BareKey::Up)? {
+            return Ok(true);
+        }
         let err_context = || format!("failed to move focus up for client {}", client_id);
 
         if self.floating_panes.panes_are_visible() {
@@ -7011,7 +7166,7 @@ impl Tab {
 
         // Check tiled panes
         if let Some(pane) = self.tiled_panes.get_pane(pane_id) {
-            let mut info = pane_info_for_pane(&pane_id, pane, &current_pane_group);
+            let mut info = pane_info_for_pane(&pane_id, (pane).as_ref(), &current_pane_group);
             // Note: is_focused will be false since we don't have a specific client_id context
             // Plugins calling this API would need to compare the pane_id with their own focused pane
             info.is_focused = false;
@@ -7023,7 +7178,7 @@ impl Tab {
 
         // Check floating panes
         if let Some(pane) = self.floating_panes.get_pane(pane_id) {
-            let mut info = pane_info_for_pane(&pane_id, pane, &current_pane_group);
+            let mut info = pane_info_for_pane(&pane_id, (pane).as_ref(), &current_pane_group);
             info.is_focused = false;
             info.is_fullscreen = self.floating_panes.fullscreen_pane_id() == Some(pane_id);
             info.is_floating = true;
@@ -7033,7 +7188,7 @@ impl Tab {
 
         // Check suppressed panes
         if let Some((_previous_id, pane)) = self.suppressed_panes.get(&pane_id) {
-            let mut info = pane_info_for_pane(&pane_id, pane, &current_pane_group);
+            let mut info = pane_info_for_pane(&pane_id, (pane).as_ref(), &current_pane_group);
             info.is_focused = false;
             info.is_fullscreen = false;
             info.is_floating = false;
@@ -7099,7 +7254,15 @@ impl Tab {
                 let is_at_top = geom.y == 0;
                 let is_at_bottom = geom.y + geom.rows.as_usize() == display_area.rows;
                 let is_strip = geom.rows.as_usize() < display_area.rows;
-                spans_full_width && is_strip && (is_at_top || is_at_bottom)
+                let viewport = *self.viewport.borrow();
+                let spans_full_height = (geom.y == 0 && geom.rows.as_usize() == display_area.rows)
+                    || (geom.y == viewport.y && geom.rows.as_usize() == viewport.rows);
+                let vertical_edge =
+                    geom.x == 0 || geom.x + geom.cols.as_usize() == display_area.cols;
+                (spans_full_width && is_strip && (is_at_top || is_at_bottom))
+                    || (spans_full_height
+                        && geom.cols.as_usize() < display_area.cols
+                        && vertical_edge)
             })
             .map(|(pane_id, _)| *pane_id)
             .collect()
@@ -7177,6 +7340,46 @@ impl Tab {
                     .unwrap_or(false)
         })
     }
+    pub fn set_pane_width(&mut self, pane_id: PaneId, columns: usize) {
+        if !self.tiled_panes.set_pane_width(pane_id, columns) {
+            return;
+        }
+        LayoutApplier::offset_viewport(
+            self.viewport.clone(),
+            self.display_area.clone(),
+            &mut self.tiled_panes,
+            self.pane_frame_style,
+        );
+        self.tiled_panes.resize_pty_all_panes().non_fatal();
+        self.set_force_render();
+        self.set_should_clear_display_before_rendering();
+    }
+
+    pub fn forward_sidebar_key(&self, client_id: ClientId, key: BareKey) -> Result<bool> {
+        let Some(PaneId::Plugin(id)) = self.get_active_pane_id(client_id) else {
+            return Ok(false);
+        };
+        let is_sidebar = self
+            .get_pane_with_id(PaneId::Plugin(id))
+            .and_then(|pane| pane.invoked_with().as_ref())
+            .map(|run| {
+                run.bar_names()
+                    .iter()
+                    .any(|name| name == zellij_utils::data::SIDEBAR)
+            })
+            .unwrap_or(false);
+        if !is_sidebar {
+            return Ok(false);
+        }
+        self.senders
+            .send_to_plugin(PluginInstruction::Update(vec![(
+                Some(id),
+                Some(client_id),
+                Event::Key(KeyWithModifier::new(key)),
+            )]))?;
+        Ok(true)
+    }
+
     pub fn set_pane_collapsed(&mut self, pane_id: PaneId, collapsed: bool) {
         if !self.tiled_panes.panes_contain(&pane_id) {
             return;
@@ -7201,20 +7404,19 @@ impl Tab {
         if !ignore_suppressed_panes
             && !id_parks_a_different_pane
             && self.pane_is_stack_list_member(&id)
+            && self.close_stack_list_member(id, exit_status)
         {
-            if self.close_stack_list_member(id, exit_status) {
-                let _ = self.senders.send_to_plugin(PluginInstruction::Update(vec![(
-                    None,
-                    None,
-                    Event::PaneClosed(id.into()),
-                )]));
-                let _ =
-                    self.senders
-                        .send_to_screen(ScreenInstruction::NotifyPaneClosedToSubscribers {
-                            pane_id: id.into(),
-                        });
-                return;
-            }
+            let _ = self.senders.send_to_plugin(PluginInstruction::Update(vec![(
+                None,
+                None,
+                Event::PaneClosed(id.into()),
+            )]));
+            let _ = self
+                .senders
+                .send_to_screen(ScreenInstruction::NotifyPaneClosedToSubscribers {
+                    pane_id: id.into(),
+                });
+            return;
         }
         // we need to ignore suppressed panes when we toggle a pane to be floating/embedded(tiled)
         // this is because in that case, while we do use this logic, we're not actually closing the
@@ -7378,7 +7580,7 @@ impl Tab {
         } else if let Some(suppressed_key_of_pane) = self
             .suppressed_panes
             .iter()
-            .find_map(|(key, (_, pane))| if &pane.pid() == &id { Some(*key) } else { None })
+            .find_map(|(key, (_, pane))| if pane.pid() == id { Some(*key) } else { None })
         {
             // TODO: test this (from the path in screen.rs focus_plugin_pane ~line 2519
             self.suppressed_panes
@@ -7593,22 +7795,16 @@ impl Tab {
         }
     }
     pub fn get_dump_terminal_screen(&mut self, pane_id: PaneId, full: bool) -> Option<String> {
-        if let Some(pane) = self.get_pane_with_id(pane_id) {
-            Some(pane.dump_screen(full, None))
-        } else {
-            None
-        }
+        self.get_pane_with_id(pane_id)
+            .map(|pane| pane.dump_screen(full, None))
     }
     pub fn get_dump_with_ansi_terminal_screen(
         &mut self,
         pane_id: PaneId,
         full: bool,
     ) -> Option<String> {
-        if let Some(pane) = self.get_pane_with_id(pane_id) {
-            Some(pane.dump_screen_with_ansi(full, None))
-        } else {
-            None
-        }
+        self.get_pane_with_id(pane_id)
+            .map(|pane| pane.dump_screen_with_ansi(full, None))
     }
     pub fn edit_scrollback(
         &mut self,
@@ -8014,7 +8210,7 @@ impl Tab {
                 .stacked_pane_ids_under_and_over_flexible_panes()
                 .with_context(err_context)?
         };
-        let pane_contains_point = |p: &Box<dyn Pane>,
+        let pane_contains_point = |p: &dyn Pane,
                                    point: &Position,
                                    stacked_pane_ids_under_flexible_pane: &HashSet<PaneId>|
          -> bool {
@@ -8047,12 +8243,16 @@ impl Tab {
         let found_pane_id = if search_selectable {
             self.get_selectable_tiled_panes()
                 .filter(|(id, _)| !self.tiled_panes.pane_is_collapsed(id))
-                .find(|(_, p)| pane_contains_point(p, point, &stacked_pane_ids_under_flexible_pane))
+                .find(|(_, p)| {
+                    pane_contains_point((p).as_ref(), point, &stacked_pane_ids_under_flexible_pane)
+                })
                 .map(|(&id, _)| id)
         } else {
             self.get_tiled_panes()
                 .filter(|(id, _)| !self.tiled_panes.pane_is_collapsed(id))
-                .find(|(_, p)| pane_contains_point(p, point, &stacked_pane_ids_under_flexible_pane))
+                .find(|(_, p)| {
+                    pane_contains_point((p).as_ref(), point, &stacked_pane_ids_under_flexible_pane)
+                })
                 .map(|(&id, _)| id)
         };
         let resolved_pane_id = found_pane_id.map(|id| self.stack_list_member_at_point(id, point));
@@ -8128,7 +8328,7 @@ impl Tab {
     }
     pub fn copy_text_to_clipboard(&self, text: &str) -> Result<()> {
         self.write_selection_to_clipboard(text)
-            .with_context(|| format!("failed to write text to clipboard"))?;
+            .with_context(|| "failed to write text to clipboard".to_string())?;
         self.senders
             .send_to_plugin(PluginInstruction::Update(vec![(
                 None,
@@ -8153,11 +8353,7 @@ impl Tab {
                     connected_clients,
                     vte_instruction,
                 ))
-                .and_then(|_| {
-                    Ok(Event::CopyToClipboard(
-                        self.clipboard_provider.as_copy_destination(),
-                    ))
-                })
+                .map(|_| Event::CopyToClipboard(self.clipboard_provider.as_copy_destination()))
                 .with_context(err_context)?,
             Err(err) => {
                 Err::<(), _>(err).with_context(err_context).non_fatal();
@@ -8203,7 +8399,7 @@ impl Tab {
                     },
                     _ => &clean_string_from_control_and_linebreak(s),
                 };
-                active_pane.update_name(&to_update);
+                active_pane.update_name(to_update);
             })?;
         Ok(())
     }
@@ -8782,7 +8978,8 @@ impl Tab {
                 }
             },
             None => {
-                let expand_panes_success = self.tiled_panes.expand_pane_in_stack(pane_id).len() > 0;
+                let expand_panes_success =
+                    !self.tiled_panes.expand_pane_in_stack(pane_id).is_empty();
                 if !expand_panes_success {
                     log::error!(
                         "Could not find suppressed or stacked pane with id: {:?}",
@@ -8836,17 +9033,6 @@ impl Tab {
         }
     }
 
-    pub fn pane_last_activity(&self) -> HashMap<PaneId, u64> {
-        let now = Instant::now();
-        let mut activity = HashMap::new();
-        for pane_id in self.get_all_pane_ids() {
-            if let Some(pane) = self.get_pane_with_id(pane_id) {
-                let secs_ago = now.saturating_duration_since(pane.active_at()).as_secs();
-                activity.insert(pane_id, secs_ago);
-            }
-        }
-        activity
-    }
     pub fn pane_infos(&self) -> Vec<PaneInfo> {
         let mut pane_info = vec![];
         let current_pane_group = { self.current_pane_group.borrow().clone_inner() };
@@ -8858,7 +9044,7 @@ impl Tab {
             self.suppressed_panes.iter()
         {
             let mut pane_info_for_suppressed_pane =
-                pane_info_for_pane(&pane.pid(), pane, &current_pane_group);
+                pane_info_for_pane(&pane.pid(), (pane).as_ref(), &current_pane_group);
             pane_info_for_suppressed_pane.is_floating = false;
             pane_info_for_suppressed_pane.is_suppressed = true;
             pane_info_for_suppressed_pane.is_focused = false;
@@ -8913,7 +9099,7 @@ impl Tab {
         should_focus_new_pane: bool,
         client_id: Option<ClientId>,
     ) -> Result<Option<Box<dyn Pane>>> {
-        let err_context = || format!("failed to add floating pane");
+        let err_context = || "failed to add floating pane".to_string();
         if self.floating_panes.fullscreen_is_active() {
             self.floating_panes.unset_fullscreen();
         }
@@ -9291,7 +9477,7 @@ impl Tab {
         }
     }
     pub fn resize_pane_with_id(&mut self, strategy: ResizeStrategy, pane_id: PaneId) -> Result<()> {
-        let err_context = || format!("unable to resize pane");
+        let err_context = || "unable to resize pane".to_string();
         if self.pane_is_stack_list_member(&pane_id) {
             self.dissolve_stack_lists_for_classic_mutation();
         }
@@ -9558,13 +9744,6 @@ impl Tab {
         self.mouse_last_pane_id.clear();
         self.mouse_help_text_visible.clear();
     }
-    pub fn update_web_sharing(&mut self, web_sharing: WebSharing) {
-        let old_value = self.web_sharing;
-        self.web_sharing = web_sharing;
-        if old_value != self.web_sharing {
-            let _ = self.update_input_modes();
-        }
-    }
     pub fn extract_suppressed_panes(&mut self) -> SuppressedPanes {
         let stack_list_members = &self.stack_list_of_member;
         self.suppressed_panes
@@ -9668,7 +9847,7 @@ impl Tab {
             // if these panes are not floating, we make them floating (assuming doing so wouldn't
             // be removing the last selectable tiled pane in the tab, which would close it)
             let should_float_tiled_pane = float_tiled_panes
-                && self.tiled_panes.panes_contain(&pane_id)
+                && self.tiled_panes.panes_contain(pane_id)
                 && self.get_selectable_tiled_panes().count() > 1;
             let pane_is_suppressed = self.pane_location(pane_id) == PaneLocation::Suppressed
                 || self.pane_is_hidden_stack_list_member(pane_id);
@@ -9790,10 +9969,10 @@ impl Tab {
         false
     }
     pub fn get_viewport(&self) -> Viewport {
-        self.viewport.borrow().clone()
+        *self.viewport.borrow()
     }
     pub fn get_display_area(&self) -> Size {
-        self.display_area.borrow().clone()
+        *self.display_area.borrow()
     }
     pub fn get_client_input_mode(&self, client_id: ClientId) -> Option<InputMode> {
         self.mode_info.borrow().get(&client_id).map(|m| m.mode)
@@ -10086,7 +10265,7 @@ fn without_paste_markers(mut bytes: Vec<u8>) -> Vec<u8> {
 }
 
 pub fn pane_rect_for_pane(
-    pane: &Box<dyn Pane>,
+    pane: &dyn Pane,
     framed: bool,
     focused: bool,
     extra_flags: u8,
@@ -10130,34 +10309,36 @@ pub fn pane_rect_for_pane(
 
 pub fn pane_info_for_pane(
     pane_id: &PaneId,
-    pane: &Box<dyn Pane>,
+    pane: &dyn Pane,
     current_pane_group: &HashMap<ClientId, Vec<PaneId>>,
 ) -> PaneInfo {
-    let mut pane_info = PaneInfo::default();
-    pane_info.pane_x = pane.x();
-    pane_info.pane_content_x = pane.get_content_x();
-    pane_info.pane_y = pane.y();
-    pane_info.pane_content_y = pane.get_content_y();
-    pane_info.pane_rows = pane.rows();
-    pane_info.pane_content_rows = pane.get_content_rows();
-    pane_info.pane_columns = pane.cols();
-    pane_info.pane_content_columns = pane.get_content_columns();
-    pane_info.cursor_coordinates_in_pane = pane
-        .cursor_coordinates(None)
-        .and_then(|(x, y, is_visible)| if is_visible { Some((x, y)) } else { None });
-    pane_info.is_selectable = pane.selectable();
-    pane_info.title = pane.current_title();
-    pane_info.exited = pane.exited();
-    pane_info.exit_status = pane.exit_status();
-    pane_info.is_held = pane.is_held();
+    let mut pane_info = PaneInfo {
+        pane_x: pane.x(),
+        pane_content_x: pane.get_content_x(),
+        pane_y: pane.y(),
+        pane_content_y: pane.get_content_y(),
+        pane_rows: pane.rows(),
+        pane_content_rows: pane.get_content_rows(),
+        pane_columns: pane.cols(),
+        pane_content_columns: pane.get_content_columns(),
+        cursor_coordinates_in_pane: pane
+            .cursor_coordinates(None)
+            .and_then(|(x, y, is_visible)| if is_visible { Some((x, y)) } else { None }),
+        is_selectable: pane.selectable(),
+        title: pane.current_title(),
+        exited: pane.exited(),
+        exit_status: pane.exit_status(),
+        is_held: pane.is_held(),
+        ..PaneInfo::default()
+    };
+
     let index_in_pane_group: BTreeMap<ClientId, usize> = current_pane_group
         .iter()
         .filter_map(|(client_id, pane_ids)| {
-            if let Some(position) = pane_ids.iter().position(|p_id| p_id == &pane.pid()) {
-                Some((*client_id, position))
-            } else {
-                None
-            }
+            pane_ids
+                .iter()
+                .position(|p_id| p_id == &pane.pid())
+                .map(|position| (*client_id, position))
         })
         .collect();
     pane_info.index_in_pane_group = index_in_pane_group;
@@ -10205,3 +10386,23 @@ mod tab_integration_tests;
 #[cfg(test)]
 #[path = "./unit/layout_applier_tests.rs"]
 mod layout_applier_tests;
+
+pub struct PaneCreation {
+    pub pid: PaneId,
+    pub initial_pane_title: Option<String>,
+    pub invoked_with: Option<Run>,
+    pub blocking_notification: Option<NotificationEnd>,
+}
+
+pub struct LayoutApplication {
+    pub layout: TiledPaneLayout,
+    pub floating_panes_layout: Vec<FloatingPaneLayout>,
+    pub new_terminal_ids: Vec<(u32, HoldForCommand)>,
+    pub new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
+    pub new_plugin_ids: HashMap<RunPluginOrAlias, Vec<u32>>,
+}
+
+pub struct RetainPanes {
+    pub terminal: bool,
+    pub plugin: bool,
+}

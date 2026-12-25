@@ -3,8 +3,8 @@ source: default-plugins/bars/src/render_tests/logic.rs
 expression: report.finish()
 ---
 == three tabs, width 120
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -15,14 +15,14 @@ f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-regions       │....................mmmmmmmm000000000011111111112222222222..............................................................│
-segments      28..38=0 38..48=1 48..58=2
+click targets │ooooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................mmmmmmmm000000000011111111112222222222.............................................................│
+segments      29..39=0 39..49=1 49..59=2
 session indicator None
 
 == three tabs, width 60
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghi│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -33,14 +33,14 @@ f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo000000000011111111112222222222ee│
-regions       │....................mmmmmmmm000000000011111111112222222222..│
-segments      28..38=0 38..48=1 48..58=2
+click targets │ooooooooooooooooooooooooooooo000000000011111111112222222222e│
+regions       │.....................mmmmmmmm000000000011111111112222222222.│
+segments      29..39=0 39..49=1 49..59=2
 session indicator None
 
 == simplified three tabs, width 120
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -48,14 +48,14 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo000000001111111122222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-regions       │....................mmmmmmmm000000001111111122222222....................................................................│
-segments      28..36=0 36..44=1 44..52=2
+click targets │ooooooooooooooooooooooooooooo000000001111111122222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................mmmmmmmm000000001111111122222222...................................................................│
+segments      29..37=0 37..45=1 45..53=2
 session indicator None
 
 == simplified three tabs, width 60
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3         │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3        │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -63,14 +63,14 @@ c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo000000001111111122222222eeeeeeee│
-regions       │....................mmmmmmmm000000001111111122222222........│
-segments      28..36=0 36..44=1 44..52=2
+click targets │ooooooooooooooooooooooooooooo000000001111111122222222eeeeeee│
+regions       │.....................mmmmmmmm000000001111111122222222.......│
+segments      29..37=0 37..45=1 45..53=2
 session indicator None
 
 == collapsed tabs, width 120
- 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →      │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghfggggggggghcddddddelllll│
+ 0 │ Tessera (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghfggggggggghcddddddellll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -84,14 +84,14 @@ i: fg=text_unselected.bg bg=ribbon_selected.bg bold
 j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo2222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaeeeee│
-regions       │....................mmmmmmmm<<<<<<<<33333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>.....│
-segments      36..46=3 46..56=4 56..66=5 66..76=6 76..86=7 86..96=8 96..107=9
+click targets │ooooooooooooooooooooooooooooo2222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaeeee│
+regions       │.....................mmmmmmmm<<<<<<<<33333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>....│
+segments      37..47=3 47..57=4 57..67=5 67..77=6 77..87=7 87..97=8 97..108=9
 session indicator None
 
 == collapsed tabs, width 60
- 0 │ Zellij (my-session) NORMAL  ← +6  Tab #7  +5 →       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghcddddddeiiiiii│
+ 0 │ Tessera (my-session) NORMAL  ← +6  Tab #7  +5 →      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghcddddddeiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -102,14 +102,14 @@ f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo55555555666666666677777777eeeeee│
-regions       │....................mmmmmmmm<<<<<<<<6666666666>>>>>>>>......│
-segments      36..46=6
+click targets │ooooooooooooooooooooooooooooo55555555666666666677777777eeeee│
+regions       │.....................mmmmmmmm<<<<<<<<6666666666>>>>>>>>.....│
+segments      37..47=6
 session indicator None
 
 == tabs in every state, width 120
- 0 │ Zellij (my-session) NORMAL  ← +2  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  +3 → │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefggggggggggggghfiiiiiiiiihjkkkkkkkklfggggggmmhfggggggmmhfgggggggghfgggggggghcdddddde│
+ 0 │ Tessera (my-session) NORMAL  ← +2  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  +4 →          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefggggggggggggghfiiiiiiiiihjkkkkkkkklfggggggmmhfggggggmmhfgggggggghcddddddennnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -124,14 +124,15 @@ j: fg=text_unselected.bg bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 l: fg=ribbon_selected.bg bg=text_unselected.bg bold
 m: fg=ribbon_unselected.base bg=ribbon_unselected.bg
-click targets │oooooooooooooooooooooooooooo11111111222222222222222333333333334444444444555555555566666666667777777777888888888899999999│
-regions       │....................mmmmmmmm<<<<<<<<2222222222222223333333333344444444445555555555666666666677777777778888888888>>>>>>>>│
-segments      36..51=2 51..62=3 62..72=4 72..82=5 82..92=6 92..102=7 102..112=8
+n: fg=text_unselected.bg bg=text_unselected.bg
+click targets │ooooooooooooooooooooooooooooo1111111122222222222222233333333333444444444455555555556666666666777777777788888888eeeeeeeee│
+regions       │.....................mmmmmmmm<<<<<<<<222222222222222333333333334444444444555555555566666666667777777777>>>>>>>>.........│
+segments      37..52=2 52..63=3 63..73=4 73..83=5 83..93=6 93..103=7
 session indicator None
 
 == tabs in every state, width 60
- 0 │ Zellij (my-session) NORMAL  ← +4  rung ●  +7 →       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghcddddddeiiiiii│
+ 0 │ Tessera (my-session) NORMAL  ← +4  rung ●  +7 →      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghcddddddeiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -142,14 +143,14 @@ f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo33333333444444444455555555eeeeee│
-regions       │....................mmmmmmmm<<<<<<<<4444444444>>>>>>>>......│
-segments      36..46=4
+click targets │ooooooooooooooooooooooooooooo33333333444444444455555555eeeee│
+regions       │.....................mmmmmmmm<<<<<<<<4444444444>>>>>>>>.....│
+segments      37..47=4
 session indicator None
 
 == breadcrumbs, width 120
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3                                                      │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijhiiiiiiiijkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3                                                     │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijhiiiiiiiijkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -162,14 +163,14 @@ h: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 i: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 j: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
-click targets │ooooooooooooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-regions       │........bbbbbbbbb............mmmmmmmm000000000011111111112222222222.....................................................│
-segments      37..47=0 47..57=1 57..67=2
+click targets │oooooooooooooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.........bbbbbbbbb............mmmmmmmm000000000011111111112222222222....................................................│
+segments      38..48=0 48..58=1 58..68=2
 session indicator None
 
 == breadcrumbs, width 60
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  +2 →      │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiijkkkkk│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  +2 →     │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiijkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -182,14 +183,14 @@ h: fg=text_unselected.bg bg=text_selected.e0 bold
 i: fg=ribbon_unselected.base bg=text_selected.e0 bold
 j: fg=text_selected.e0 bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
-click targets │ooooooooooooooooooooooooooooooooooooo000000000011111111eeeee│
-regions       │........bbbbbbbbb............mmmmmmmm0000000000>>>>>>>>.....│
-segments      37..47=0
+click targets │oooooooooooooooooooooooooooooooooooooo000000000011111111eeee│
+regions       │.........bbbbbbbbb............mmmmmmmm0000000000>>>>>>>>....│
+segments      38..48=0
 session indicator None
 
 == dimmed, width 120
- 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →      │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccdeffffffffgeffffffffgeffffffffgeffffffffgeffffffffgeffffffffgefffffffffgbccccccdhhhhh│
+ 0 │ Tessera (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccdeffffffffgeffffffffgeffffffffgeffffffffgeffffffffgeffffffffgefffffffffgbccccccdhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=text_selected.e0 bold
@@ -199,14 +200,14 @@ e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo2222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaeeeee│
-regions       │....................mmmmmmmm<<<<<<<<33333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>.....│
-segments      36..46=3 46..56=4 56..66=5 66..76=6 76..86=7 86..96=8 96..107=9
+click targets │ooooooooooooooooooooooooooooo2222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaeeee│
+regions       │.....................mmmmmmmm<<<<<<<<33333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>....│
+segments      37..47=3 47..57=4 57..67=5 67..77=6 77..87=7 87..97=8 97..108=9
 session indicator None
 
 == dimmed, width 60
- 0 │ Zellij (my-session) NORMAL  ← +6  Tab #7  +5 →       │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccdeffffffffgbccccccdhhhhhh│
+ 0 │ Tessera (my-session) NORMAL  ← +6  Tab #7  +5 →      │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaabccccccdeffffffffgbccccccdhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg italic
 b: fg=text_unselected.bg bg=text_selected.e0 bold
@@ -216,14 +217,14 @@ e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
 g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo55555555666666666677777777eeeeee│
-regions       │....................mmmmmmmm<<<<<<<<6666666666>>>>>>>>......│
-segments      36..46=6
+click targets │ooooooooooooooooooooooooooooo55555555666666666677777777eeeee│
+regions       │.....................mmmmmmmm<<<<<<<<6666666666>>>>>>>>.....│
+segments      37..47=6
 session indicator None
 
 == pane mode, width 120
- 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                 │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -234,14 +235,14 @@ f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-regions       │....................mmmmmm000000000011111111112222222222................................................................│
-segments      26..36=0 36..46=1 46..56=2
+click targets │ooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................mmmmmm000000000011111111112222222222...............................................................│
+segments      27..37=0 37..47=1 47..57=2
 session indicator None
 
 == pane mode, width 60
- 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiii│
+ 0 │ Tessera (my-session) PANE  Tab #1  Tab #2  Tab #3    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -252,14 +253,14 @@ f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooo000000000011111111112222222222eeee│
-regions       │....................mmmmmm000000000011111111112222222222....│
-segments      26..36=0 36..46=1 46..56=2
+click targets │ooooooooooooooooooooooooooo000000000011111111112222222222eee│
+regions       │.....................mmmmmm000000000011111111112222222222...│
+segments      27..37=0 37..47=1 47..57=2
 session indicator None
 
 == wide characters, width 120
- 0 │ Zellij (my-session) NORMAL  日本語  éé  abc                                                                      │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggghcdddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  日本語  éé  abc                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggghcdddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -270,14 +271,14 @@ f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo00000000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
-regions       │....................mmmmmmmm00000000001111112222222.....................................................................│
-segments      28..38=0 38..44=1 44..51=2
+click targets │ooooooooooooooooooooooooooooo00000000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................mmmmmmmm00000000001111112222222....................................................................│
+segments      29..39=0 39..45=1 45..52=2
 session indicator None
 
 == wide characters, width 60
- 0 │ Zellij (my-session) NORMAL  日本語  éé  abc          │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggghcdddddeiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  日本語  éé  abc         │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggghcdddddeiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -288,14 +289,14 @@ f: fg=text_unselected.bg bg=ribbon_selected.bg bold
 g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
-click targets │oooooooooooooooooooooooooooo00000000001111112222222eeeeeeeee│
-regions       │....................mmmmmmmm00000000001111112222222.........│
-segments      28..38=0 38..44=1 44..51=2
+click targets │ooooooooooooooooooooooooooooo00000000001111112222222eeeeeeee│
+regions       │.....................mmmmmmmm00000000001111112222222........│
+segments      29..39=0 39..45=1 45..52=2
 session indicator None
 
 == tooltip key and session indicator
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                 Ctrl y  Tooltip  [ 0 running ▾ ]│
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafgggggggggh.klllllllllllllk│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                Ctrl y  Tooltip  [ 0 running ▾ ]│
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjafgggggggggh.klllllllllllllk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -309,7 +310,7 @@ i: fg=text_unselected.bg bg=text_unselected.bg
 j: fg=text_unselected.e3 bg=text_unselected.bg bold
 k: fg=text_unselected.e2 bold
 l: fg=text_unselected.base bold
-click targets │oooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeoooooooooooooooooooooooooooooooooo│
-regions       │....................mmmmmmmm000000000011111111112222222222..................................................................................│
-segments      28..38=0 38..48=1 48..58=2
+click targets │ooooooooooooooooooooooooooooo000000000011111111112222222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeoooooooooooooooooooooooooooooooooo│
+regions       │.....................mmmmmmmm000000000011111111112222222222.................................................................................│
+segments      29..39=0 39..49=1 49..59=2
 session indicator Some((125, 140))

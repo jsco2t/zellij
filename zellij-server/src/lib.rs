@@ -1,3 +1,20 @@
+#[cfg(test)]
+type SessionScreenPluginFixture = (
+    Arc<RwLock<Option<SessionMetaData>>>,
+    zellij_utils::channels::Receiver<(ScreenInstruction, zellij_utils::errors::ErrorContext)>,
+    zellij_utils::channels::Receiver<(PluginInstruction, zellij_utils::errors::ErrorContext)>,
+);
+#[cfg(test)]
+type ShutdownFixture = (
+    SessionMetaData,
+    channels::Receiver<(ScreenInstruction, zellij_utils::errors::ErrorContext)>,
+    channels::Receiver<(PluginInstruction, zellij_utils::errors::ErrorContext)>,
+);
+#[cfg(test)]
+type SessionServerFixture = (
+    Arc<RwLock<Option<SessionMetaData>>>,
+    zellij_utils::channels::Receiver<(ServerInstruction, zellij_utils::errors::ErrorContext)>,
+);
 #[cfg(not(windows))]
 #[path = "os_input_output_unix.rs"]
 mod os_input_output_unix;
@@ -18,8 +35,6 @@ mod desktop_app;
 mod diagnostics;
 pub use desktop_app::{set_app_starter, AppStarter};
 mod global_async_runtime;
-mod logging_pipe;
-mod mobile_web;
 pub mod nested_guest;
 pub mod notifications;
 mod pane_groups;
@@ -45,7 +60,6 @@ use log::info;
 use pty_writer::{pty_writer_main, PtyWriteInstruction};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::{
-    net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -59,8 +73,6 @@ use zellij_utils::pane_size::Size;
 use zellij_utils::input::cli_assets::CliAssets;
 use zellij_utils::input::options::{PaneFrameStyle, DEFAULT_WORD_SEPARATORS};
 use zellij_utils::input::terminal::TerminalSettings;
-
-use wasmi::Engine;
 
 use crate::{
     os_input_output::{env_value, PaneEnv, ServerOsApi},
@@ -81,7 +93,7 @@ use zellij_utils::{
     data::{
         ConfigSnapshot, ConnectToSession, Direction, HostTerminalThemeMode, InputMode,
         KeyWithModifier, KeybindPresetSource, LayoutInfo, LayoutWithError, MouseTrigger,
-        SettingKey, Style, Styling, WebSharing,
+        SettingKey, Style, Styling,
     },
     errors::{prelude::*, ContextType, ErrorInstruction, FatalError, ServerContext},
     home::{default_layout_dir, get_default_data_dir},
@@ -109,7 +121,6 @@ use zellij_utils::{
         ClientAttributes, ClientToServerMsg, ExitReason, IpcReceiveError, IpcReceiverWithContext,
         ServerToClientMsg,
     },
-    shared::{web_server_base_url, web_server_base_url_from_config},
 };
 
 pub use zellij_utils::data::ClientId;
@@ -120,16 +131,12 @@ pub(crate) type SharedKeybinds = Arc<zellij_utils::data::KeybindsVec>;
 const ACCEPT_ERROR_BACKOFF: std::time::Duration = std::time::Duration::from_millis(100);
 
 const PRE_HANDSHAKE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-const UNREADABLE_FIRST_MESSAGE_ERROR: &str = "This session could not read the request. It may be running a different version of Zellij that does not support it.";
+const UNREADABLE_FIRST_MESSAGE_ERROR: &str = "This session could not read the request. It may be running a different version of Tessera that does not support it.";
 
 /// Instructions related to server-side application
 #[derive(Debug, Clone)]
 pub enum ServerInstruction {
-    FirstClientConnected(
-        CliAssets,
-        bool, // is_web_client
-        ClientId,
-    ),
+    FirstClientConnected(CliAssets, ClientId),
     Render(Option<HashMap<ClientId, RenderPayload>>),
     UnblockInputThread,
     ClientExit(ClientId, Option<NotificationEnd>),
@@ -141,10 +148,9 @@ pub enum ServerInstruction {
         CliAssets,
         Option<usize>,       // tab position to focus
         Option<(u32, bool)>, // (pane_id, is_plugin) => pane_id to focus
-        bool,                // is_web_client
         ClientId,
     ),
-    AttachWatcherClient(ClientId, Size, bool), // bool -> is_web_client
+    AttachWatcherClient(ClientId, Size),
     ConnStatus(ClientId),
     Log(Vec<String>, ClientId, Option<NotificationEnd>),
     LogError(Vec<String>, ClientId, Option<NotificationEnd>),
@@ -171,7 +177,7 @@ pub enum ServerInstruction {
         config: String,
         write_config_to_disk: bool,
     },
-    ConfigWrittenToDisk(Config),
+    ConfigWrittenToDisk(Box<Config>),
     TerminalSettingsChanged(ClientId, Box<TerminalSettings>),
     FontFamilies(ClientId, Vec<String>),
     AdoptSessionHistory(ClientId, zellij_utils::session_history::SessionHistory),
@@ -241,12 +247,6 @@ pub enum ServerInstruction {
         triggers: Vec<(InputMode, MouseTrigger)>,
         write_config_to_disk: bool,
     },
-    StartWebServer,
-    ShareCurrentSession(ClientId),
-    StopSharingCurrentSession(ClientId),
-    SendWebClientsForbidden(ClientId),
-    WebServerStarted(String), // String -> base_url
-    FailedToStartWebServer(String),
     ClearMouseHelpText(ClientId),
     ClearCommandOutputFlash(PaneId),
     /// Relay a forwarded-query dispatch from Screen to the server main
@@ -311,13 +311,6 @@ impl From<&ServerInstruction> for ServerContext {
             ServerInstruction::SaveKeybindsAsPreset { .. } => ServerContext::SaveKeybindsAsPreset,
             ServerInstruction::WriteThemeFile { .. } => ServerContext::WriteThemeFile,
             ServerInstruction::DeleteThemeFile { .. } => ServerContext::DeleteThemeFile,
-            ServerInstruction::StartWebServer => ServerContext::StartWebServer,
-            ServerInstruction::ShareCurrentSession(..) => ServerContext::ShareCurrentSession,
-            ServerInstruction::StopSharingCurrentSession(..) => {
-                ServerContext::StopSharingCurrentSession
-            },
-            ServerInstruction::WebServerStarted(..) => ServerContext::WebServerStarted,
-            ServerInstruction::FailedToStartWebServer(..) => ServerContext::FailedToStartWebServer,
             ServerInstruction::ConfigWrittenToDisk(..) => ServerContext::ConfigWrittenToDisk,
             ServerInstruction::TerminalSettingsChanged(..) => {
                 ServerContext::TerminalSettingsChanged
@@ -326,9 +319,6 @@ impl From<&ServerInstruction> for ServerContext {
             ServerInstruction::AdoptSessionHistory(..) => ServerContext::AdoptSessionHistory,
             ServerInstruction::HostTerminalThemeModeChanged(..) => {
                 ServerContext::HostTerminalThemeModeChanged
-            },
-            ServerInstruction::SendWebClientsForbidden(..) => {
-                ServerContext::SendWebClientsForbidden
             },
             ServerInstruction::ClearMouseHelpText(..) => ServerContext::ClearMouseHelpText,
             ServerInstruction::ClearCommandOutputFlash(..) => {
@@ -604,7 +594,7 @@ impl SessionConfiguration {
                     path,
                     Theme {
                         sourced_from_external_file: true,
-                        palette: source.palette.clone(),
+                        palette: source.palette,
                         terminal_colors: source.terminal_colors,
                     },
                 ))
@@ -668,10 +658,7 @@ impl SessionConfiguration {
             .or_else(|| config_blocks::built_in_themes().get_theme(name).cloned());
         Ok((path, replacement))
     }
-    pub fn change_saved_config(
-        &mut self,
-        mut new_saved_config: Config,
-    ) -> (Vec<(ClientId, Config)>, Vec<(ClientId, Vec<SettingKey>)>) {
+    pub fn change_saved_config(&mut self, mut new_saved_config: Config) -> ConfigSavedChanges {
         self.carry_session_keybinds_state(&mut new_saved_config);
         self.apply_layout_settings(&mut new_saved_config);
         let only_the_preset_files_changed =
@@ -855,11 +842,14 @@ impl SessionConfiguration {
         client_id: ClientId,
         mut client_config: Config,
     ) {
-        let mut command_line_keybinds = Options::default();
-        command_line_keybinds.keybinds_preset = client_config.options.keybinds_preset.clone();
-        command_line_keybinds.keybinds_primary = client_config.options.keybinds_primary.clone();
-        command_line_keybinds.keybinds_secondary = client_config.options.keybinds_secondary.clone();
-        command_line_keybinds.keybinds_unlock = client_config.options.keybinds_unlock.clone();
+        let command_line_keybinds = Options {
+            keybinds_preset: client_config.options.keybinds_preset.clone(),
+            keybinds_primary: client_config.options.keybinds_primary.clone(),
+            keybinds_secondary: client_config.options.keybinds_secondary.clone(),
+            keybinds_unlock: client_config.options.keybinds_unlock.clone(),
+            ..Options::default()
+        };
+
         self.command_line_keybinds
             .insert(client_id, command_line_keybinds);
         if client_config.has_command_line_keybinds() {
@@ -903,14 +893,14 @@ impl SessionConfiguration {
     pub fn get_client_default_input_mode(&self, client_id: &ClientId) -> InputMode {
         self.runtime_config
             .get(client_id)
-            .or_else(|| Some(&self.saved_config))
-            .and_then(|c| c.options.default_mode.clone())
+            .or(Some(&self.saved_config))
+            .and_then(|c| c.options.default_mode)
             .unwrap_or_default()
     }
     pub fn get_client_configuration(&self, client_id: &ClientId) -> Config {
         self.runtime_config
             .get(client_id)
-            .or_else(|| Some(&self.saved_config))
+            .or(Some(&self.saved_config))
             .cloned()
             .unwrap_or_default()
     }
@@ -1138,10 +1128,8 @@ pub(crate) struct SessionMetaData {
     pub modal_popup_clients: HashSet<ClientId>,
     pub live_view_captures: crate::pane_mirror::SharedLiveViewCaptures,
     pub terminal_command_submitted: Arc<std::sync::atomic::AtomicBool>,
-    pub web_sharing: WebSharing, // this is a special attribute explicitly set on session
-    // initialization because we don't want it to be overridden by
-    // configuration changes, the only way it can be overwritten is by
-    // explicit plugin action
+    #[cfg(test)]
+    before_screen_join: Option<Box<dyn FnOnce() + Send + Sync>>,
     screen_thread: Option<thread::JoinHandle<()>>,
     pty_thread: Option<thread::JoinHandle<()>>,
     plugin_thread: Option<thread::JoinHandle<()>>,
@@ -1362,74 +1350,88 @@ impl SessionMetaData {
             self.senders
                 .send_to_screen(ScreenInstruction::Reconfigure {
                     client_id,
-                    keybinds: shared_keybinds.clone(),
-                    default_mode: new_config
-                        .options
-                        .default_mode
-                        .unwrap_or_else(Default::default),
-                    theme: new_config
-                        .theme_config(new_config.options.theme.as_ref())
-                        .unwrap_or_else(Styling::default),
-                    host_theme_dark,
-                    host_theme_light,
-                    explicit_theme_hue: new_config.options.explicit_theme_hue,
-                    simplified_ui: new_config.options.simplified_ui.unwrap_or(false),
-                    default_shell: new_config
-                        .options
-                        .default_shell
-                        .or_else(|| env_value(&pane_env, "SHELL").map(PathBuf::from)),
-                    pane_frame_style,
-                    copy_command: new_config.options.copy_command,
-                    copy_to_clipboard: new_config.options.copy_clipboard,
-                    copy_on_select: new_config.options.copy_on_select.unwrap_or(true),
-                    auto_layout: new_config.options.auto_layout.unwrap_or(true),
-                    rounded_corners: new_config.ui.pane_frames.rounded_corners,
-                    hide_session_name: new_config.ui.pane_frames.hide_session_name,
-                    border_style: new_config.ui.pane_frames.resolved_border_style(),
-                    floating_border_style: new_config
-                        .ui
-                        .pane_frames
-                        .resolved_floating_border_style(),
-                    stacked_resize: new_config.options.stacked_resize.unwrap_or(true),
-                    stacked_pane_list: new_config.options.stacked_pane_list.unwrap_or(true),
-                    default_editor: new_config.options.scrollback_editor.clone().or_else(|| {
-                        env_value(&pane_env, "EDITOR")
-                            .or_else(|| env_value(&pane_env, "VISUAL"))
-                            .map(PathBuf::from)
+                    settings: Box::new(crate::screen::ScreenSettings {
+                        new_keybinds: shared_keybinds.clone(),
+                        new_default_mode: new_config
+                            .options
+                            .default_mode
+                            .unwrap_or_else(Default::default),
+                        theme: new_config
+                            .theme_config(new_config.options.theme.as_ref())
+                            .unwrap_or_else(Styling::default),
+                        simplified_ui: new_config.options.simplified_ui.unwrap_or(false),
+                        default_shell: new_config
+                            .options
+                            .default_shell
+                            .or_else(|| env_value(&pane_env, "SHELL").map(PathBuf::from)),
+                        pane_frame_style,
+                        window_title_hostname: new_config
+                            .options
+                            .window_title_hostname
+                            .unwrap_or(false),
+                        copy_command: new_config.options.copy_command,
+                        copy_to_clipboard: new_config.options.copy_clipboard,
+                        copy_on_select: new_config.options.copy_on_select.unwrap_or(true),
+                        auto_layout: new_config.options.auto_layout.unwrap_or(true),
+                        rounded_corners: new_config.ui.pane_frames.rounded_corners,
+                        hide_session_name: new_config.ui.pane_frames.hide_session_name,
+                        border_style: new_config.ui.pane_frames.resolved_border_style(),
+                        floating_border_style: new_config
+                            .ui
+                            .pane_frames
+                            .resolved_floating_border_style(),
+                        stacked_resize: new_config.options.stacked_resize.unwrap_or(true),
+                        stacked_pane_list: new_config.options.stacked_pane_list.unwrap_or(true),
+                        default_editor: new_config.options.scrollback_editor.clone().or_else(
+                            || {
+                                env_value(&pane_env, "EDITOR")
+                                    .or_else(|| env_value(&pane_env, "VISUAL"))
+                                    .map(PathBuf::from)
+                            },
+                        ),
+                        advanced_mouse_actions: new_config
+                            .options
+                            .advanced_mouse_actions
+                            .unwrap_or(true),
+                        mouse_scroll_resize: new_config.options.mouse_scroll_resize.unwrap_or(true),
+                        scroll_mode_sync: new_config.options.scroll_mode_sync.unwrap_or(true),
+                        mouse_hover_effects: new_config.options.mouse_hover_effects.unwrap_or(true),
+                        mouse_hover_tips: new_config.options.mouse_hover_tips.unwrap_or(true),
+                        visual_bell: new_config.options.visual_bell.unwrap_or(true),
+                        focus_follows_mouse: new_config
+                            .options
+                            .focus_follows_mouse
+                            .unwrap_or(false),
+                        mouse_click_through: new_config
+                            .options
+                            .mouse_click_through
+                            .unwrap_or(false),
+                        osc133_command_selection: new_config
+                            .options
+                            .osc133_command_selection
+                            .unwrap_or(true),
+                        word_separators: new_config
+                            .options
+                            .word_separators
+                            .clone()
+                            .unwrap_or_else(|| DEFAULT_WORD_SEPARATORS.to_owned()),
+                        host_notification_protocol: new_config
+                            .options
+                            .host_notification_protocol
+                            .unwrap_or_default(),
+                        nested_session_handling: new_config
+                            .options
+                            .nested_session_handling
+                            .unwrap_or_default(),
+                        dangerously_enable_paste_buffer_read: new_config
+                            .options
+                            .dangerously_enable_paste_buffer_read
+                            .unwrap_or(false),
                     }),
-                    advanced_mouse_actions: new_config
-                        .options
-                        .advanced_mouse_actions
-                        .unwrap_or(true),
-                    mouse_scroll_resize: new_config.options.mouse_scroll_resize.unwrap_or(true),
-                    scroll_mode_sync: new_config.options.scroll_mode_sync.unwrap_or(true),
-                    mouse_hover_effects: new_config.options.mouse_hover_effects.unwrap_or(true),
-                    mouse_hover_tips: new_config.options.mouse_hover_tips.unwrap_or(true),
-                    visual_bell: new_config.options.visual_bell.unwrap_or(true),
-                    focus_follows_mouse: new_config.options.focus_follows_mouse.unwrap_or(false),
-                    mouse_click_through: new_config.options.mouse_click_through.unwrap_or(false),
+                    host_theme_dark: (host_theme_dark).map(Box::new),
+                    host_theme_light: (host_theme_light).map(Box::new),
+                    explicit_theme_hue: new_config.options.explicit_theme_hue,
                     context_menu_enabled: new_config.options.context_menu_enabled.unwrap_or(true),
-                    osc133_command_selection: new_config
-                        .options
-                        .osc133_command_selection
-                        .unwrap_or(true),
-                    dangerously_enable_paste_buffer_read: new_config
-                        .options
-                        .dangerously_enable_paste_buffer_read
-                        .unwrap_or(false),
-                    word_separators: new_config
-                        .options
-                        .word_separators
-                        .clone()
-                        .unwrap_or_else(|| DEFAULT_WORD_SEPARATORS.to_owned()),
-                    host_notification_protocol: new_config
-                        .options
-                        .host_notification_protocol
-                        .unwrap_or_default(),
-                    nested_session_handling: new_config
-                        .options
-                        .nested_session_handling
-                        .unwrap_or_default(),
                 })
                 .unwrap();
             let _ = self
@@ -1539,21 +1541,30 @@ impl Drop for SessionMetaData {
             .send_to_screen(ScreenInstruction::SessionEnding);
         let _ = self.senders.send_to_pty(PtyInstruction::Exit);
         let _ = self.senders.send_to_screen(ScreenInstruction::Exit);
-        let _ = self.senders.send_to_plugin(PluginInstruction::Exit);
-        let _ = self.senders.send_to_pty_writer(PtyWriteInstruction::Exit);
-        let _ = self.senders.send_to_background_jobs(BackgroundJob::Exit);
+        // Screen and PTY may still publish during shutdown. Their consumers
+        // must stay alive until both workers have returned.
+        #[cfg(test)]
+        if let Some(before_screen_join) = self.before_screen_join.take() {
+            before_screen_join();
+        }
+        // Screen owns the bounded input receivers: dropping them first also
+        // releases producers blocked on their final screen messages.
         if let Some(screen_thread) = self.screen_thread.take() {
             let _ = screen_thread.join();
         }
         if let Some(pty_thread) = self.pty_thread.take() {
             let _ = pty_thread.join();
         }
+        let _ = self.senders.send_to_plugin(PluginInstruction::Exit);
         if let Some(plugin_thread) = self.plugin_thread.take() {
             let _ = plugin_thread.join();
         }
+        // Plugin cleanup can still enqueue writes and background work.
+        let _ = self.senders.send_to_pty_writer(PtyWriteInstruction::Exit);
         if let Some(pty_writer_thread) = self.pty_writer_thread.take() {
             let _ = pty_writer_thread.join();
         }
+        let _ = self.senders.send_to_background_jobs(BackgroundJob::Exit);
         if let Some(background_jobs_thread) = self.background_jobs_thread.take() {
             let _ = background_jobs_thread.join();
         }
@@ -1605,13 +1616,6 @@ macro_rules! remove_client {
     };
 }
 
-macro_rules! remove_watcher {
-    ($client_id:expr, $os_input:expr, $session_state:expr) => {
-        $os_input.remove_client($client_id).unwrap();
-        $session_state.write().unwrap().remove_watcher($client_id);
-    };
-}
-
 macro_rules! send_to_client {
     ($client_id:expr, $os_input:expr, $msg:expr, $session_state:expr, $session_data:expr) => {
         let send_to_client_res = $os_input.send_to_client($client_id, $msg);
@@ -1638,9 +1642,9 @@ macro_rules! send_to_client {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SessionState {
-    clients: HashMap<ClientId, Option<(Size, bool)>>, // bool -> is_web_client
-    pipes: HashMap<String, ClientId>,                 // String => pipe_id
-    watchers: HashMap<ClientId, bool>, // watcher clients (read-only observers) bool -> is_web_client
+    clients: HashMap<ClientId, Option<Size>>,
+    pipes: HashMap<String, ClientId>,     // String => pipe_id
+    watchers: HashMap<ClientId, ()>,      // read-only observers
     last_active_client: Option<ClientId>, // last client that sent a Key message
     /// Host-query forward tokens that have been dispatched to a
     /// specific client and are waiting for a reply. Used to clean up
@@ -1726,43 +1730,18 @@ impl SessionState {
         stuck
     }
     pub fn set_client_size(&mut self, client_id: ClientId, size: Size) {
-        self.clients
-            .entry(client_id)
-            .or_insert_with(Default::default)
-            .as_mut()
-            .map(|(s, _is_web_client)| *s = size);
+        if let Some(s) = self.clients.entry(client_id).or_default().as_mut() {
+            *s = size;
+        };
     }
-    pub fn set_client_data(&mut self, client_id: ClientId, size: Size, is_web_client: bool) {
-        self.clients.insert(client_id, Some((size, is_web_client)));
+    pub fn set_client_data(&mut self, client_id: ClientId, size: Size) {
+        self.clients.insert(client_id, Some(size));
     }
     pub fn client_ids(&self) -> Vec<ClientId> {
         self.clients.keys().copied().collect()
     }
     pub fn watcher_client_ids(&self) -> Vec<ClientId> {
         self.watchers.keys().copied().collect()
-    }
-    pub fn web_client_ids(&self) -> Vec<ClientId> {
-        self.clients
-            .iter()
-            .filter_map(|(c_id, size_and_is_web_client)| {
-                size_and_is_web_client
-                    .and_then(|(_s, is_web_client)| if is_web_client { Some(*c_id) } else { None })
-            })
-            .collect()
-    }
-    pub fn web_watcher_client_ids(&self) -> Vec<ClientId> {
-        self.watchers
-            .iter()
-            .filter_map(
-                |(&c_id, &is_web_client)| {
-                    if is_web_client {
-                        Some(c_id)
-                    } else {
-                        None
-                    }
-                },
-            )
-            .collect()
     }
     pub fn get_pipe(&self, pipe_name: &str) -> Option<ClientId> {
         self.pipes.get(pipe_name).copied()
@@ -1778,12 +1757,12 @@ impl SessionState {
         }
         active_clients_connected
     }
-    pub fn convert_client_to_watcher(&mut self, client_id: ClientId, is_web_client: bool) {
+    pub fn convert_client_to_watcher(&mut self, client_id: ClientId) {
         self.clients.remove(&client_id);
-        self.watchers.insert(client_id, is_web_client);
+        self.watchers.insert(client_id, ());
     }
     pub fn is_watcher(&self, client_id: &ClientId) -> bool {
-        self.watchers.get(client_id).is_some()
+        self.watchers.contains_key(client_id)
     }
     pub fn remove_watcher(&mut self, client_id: ClientId) {
         self.watchers.remove(&client_id);
@@ -2564,7 +2543,7 @@ mod session_state_tests {
                 file_contents,
                 saved_config,
                 ..
-            } => (file_contents, saved_config),
+            } => (file_contents, *saved_config),
             other => panic!("the config was not written: {:?}", other),
         }
     }
@@ -2685,13 +2664,12 @@ mod session_state_tests {
             .keybinds
             .get_actions_for_key_in_mode(&InputMode::Normal, &alt_n)
             .is_some());
-        assert!(reset
+        assert!(!reset
             .keybinds_layers
             .user
             .changes
             .modes
-            .get(&InputMode::Normal)
-            .is_none());
+            .contains_key(&InputMode::Normal));
     }
 
     #[test]
@@ -2762,11 +2740,7 @@ mod session_state_tests {
     fn test_session(
         session_configuration: SessionConfiguration,
         config_file_path: Option<PathBuf>,
-    ) -> (
-        Arc<RwLock<Option<SessionMetaData>>>,
-        zellij_utils::channels::Receiver<(ScreenInstruction, zellij_utils::errors::ErrorContext)>,
-        zellij_utils::channels::Receiver<(PluginInstruction, zellij_utils::errors::ErrorContext)>,
-    ) {
+    ) -> SessionScreenPluginFixture {
         let (to_screen, screen_receiver): ChannelWithContext<ScreenInstruction> =
             channels::unbounded();
         let (to_plugin, plugin_receiver): ChannelWithContext<PluginInstruction> =
@@ -2799,7 +2773,7 @@ mod session_state_tests {
             modal_popup_clients: HashSet::new(),
             live_view_captures: Default::default(),
             terminal_command_submitted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            web_sharing: WebSharing::Off,
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -2822,12 +2796,315 @@ mod session_state_tests {
         )
     }
 
+    const SHUTDOWN_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn strict_shutdown_session() -> ShutdownFixture {
+        let (session, screen, plugin) = test_session(Default::default(), None);
+        let mut session = session.write().unwrap().take().unwrap();
+        session.senders.should_silently_fail = false;
+        (session, screen, plugin)
+    }
+
+    #[test]
+    fn shutdown_delivers_final_screen_update_before_plugin_exit() {
+        use zellij_utils::data::Event;
+        let (mut session, screen, plugin) = strict_shutdown_session();
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_plugin, plugin_gate) = channels::bounded(1);
+        let (acknowledge, acknowledgement) = channels::bounded(1);
+        let (screen_result, screen_results) = channels::bounded(1);
+        let (plugin_result, plugin_results) = channels::bounded(1);
+        let senders = session.senders.clone();
+        session
+            .senders
+            .send_to_screen(ScreenInstruction::RenderToClients)
+            .unwrap();
+        session.screen_thread = Some(thread::spawn(move || {
+            let mut result = (false, false, false, false);
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        ScreenInstruction::RenderToClients => {
+                            result.0 = senders
+                                .send_to_plugin(PluginInstruction::Update(vec![(
+                                    None,
+                                    Some(1),
+                                    Event::TabUpdate(vec![]),
+                                )]))
+                                .is_ok();
+                            result.1 = acknowledgement.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok();
+                        },
+                        ScreenInstruction::SessionEnding => result.2 = true,
+                        ScreenInstruction::Exit => {
+                            result.3 = true;
+                            break;
+                        },
+                        _ => {},
+                    }
+                }
+            }
+            let _ = screen_result.send(result);
+        }));
+        session.plugin_thread = Some(thread::spawn(move || {
+            let mut delivered = 0;
+            if plugin_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = plugin.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        PluginInstruction::Update(updates) if matches!(updates.as_slice(), [(None, Some(1), Event::TabUpdate(tabs))] if tabs.is_empty()) =>
+                        {
+                            delivered += 1;
+                            let _ = acknowledge.send(());
+                        },
+                        PluginInstruction::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = plugin_result.send(delivered);
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            // Old Drop has already queued plugin Exit here. Keep that ordering
+            // deterministic rather than racing workers against the destructor.
+            let _ = release_plugin.send(());
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        let (published, acknowledged, ending, exited) =
+            screen_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap();
+        let delivered = plugin_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap();
+        assert!(
+            published,
+            "the strict final screen Update publication failed"
+        );
+        assert!(
+            acknowledged,
+            "the plugin exited before acknowledging the final screen Update"
+        );
+        assert_eq!(
+            delivered, 1,
+            "an enqueue behind Exit is not a delivered update"
+        );
+        assert!(
+            ending && exited,
+            "the early SessionEnding and Screen Exit requests must remain"
+        );
+    }
+
+    #[test]
+    fn shutdown_disconnects_a_full_screen_queue_before_joining_its_producer() {
+        let (mut session, screen, _plugin) = strict_shutdown_session();
+        let (to_pty, pty) = channels::unbounded();
+        session.senders.to_pty = Some(SenderWithContext::new(to_pty));
+        let (to_bounded_screen, bounded_screen) = channels::bounded(1);
+        to_bounded_screen
+            .send((
+                ScreenInstruction::Render,
+                zellij_utils::errors::ErrorContext::default(),
+            ))
+            .unwrap();
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_pty, pty_gate) = channels::bounded(1);
+        let (started, producer_started) = channels::bounded(1);
+        let (producer_result, producer_results) = channels::bounded(1);
+        let (screen_result, screen_results) = channels::bounded(1);
+        session.screen_thread = Some(thread::spawn(move || {
+            let mut saw_exit = false;
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    if matches!(event, ScreenInstruction::Exit) {
+                        saw_exit = true;
+                        break;
+                    }
+                }
+            }
+            // This is the only receiver; retaining a clone would conceal the
+            // production bounded-channel shutdown dependency.
+            drop(bounded_screen);
+            let _ = screen_result.send(saw_exit);
+        }));
+        session.pty_thread = Some(thread::spawn(move || {
+            let exit_requested = matches!(
+                pty.recv_timeout(SHUTDOWN_TEST_TIMEOUT),
+                Ok((PtyInstruction::Exit, _))
+            );
+            let mut disconnected = false;
+            if pty_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                let _ = started.send(());
+                disconnected = matches!(
+                    to_bounded_screen.send_timeout(
+                        (
+                            ScreenInstruction::Render,
+                            zellij_utils::errors::ErrorContext::default()
+                        ),
+                        SHUTDOWN_TEST_TIMEOUT,
+                    ),
+                    Err(crossbeam::channel::SendTimeoutError::Disconnected(_))
+                );
+            }
+            let _ = producer_result.send((exit_requested, disconnected));
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            let _ = release_pty.send(());
+            let _ = producer_started.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        assert!(screen_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap());
+        assert_eq!(producer_results.recv_timeout(SHUTDOWN_TEST_TIMEOUT).unwrap(), (true, true),
+            "the early PTY stop must finish with a disconnected screen queue, not a timed-out retained receiver");
+    }
+
+    #[test]
+    fn shutdown_keeps_writer_and_background_alive_through_all_producer_cleanup() {
+        fn publish_cleanup(
+            senders: &ThreadSenders,
+            phase: u32,
+            writer_ack: &channels::Receiver<u32>,
+            background_ack: &channels::Receiver<u32>,
+        ) -> (u32, bool, bool, bool, bool) {
+            let writer_sent = senders
+                .send_to_pty_writer(PtyWriteInstruction::Write(vec![], phase, None))
+                .is_ok();
+            let writer_delivered = writer_ack.recv_timeout(SHUTDOWN_TEST_TIMEOUT) == Ok(phase);
+            let background_sent = senders
+                .send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(phase))
+                .is_ok();
+            let background_delivered =
+                background_ack.recv_timeout(SHUTDOWN_TEST_TIMEOUT) == Ok(phase);
+            (
+                phase,
+                writer_sent,
+                writer_delivered,
+                background_sent,
+                background_delivered,
+            )
+        }
+        let (mut session, screen, plugin) = strict_shutdown_session();
+        let (to_pty, pty) = channels::unbounded();
+        let (to_writer, writer) = channels::unbounded();
+        let (to_background, background) = channels::unbounded();
+        session.senders.to_pty = Some(SenderWithContext::new(to_pty));
+        session.senders.to_pty_writer = Some(SenderWithContext::new(to_writer));
+        session.senders.to_background_jobs = Some(SenderWithContext::new(to_background));
+        let (release_screen, screen_gate) = channels::bounded(1);
+        let (release_writer, writer_gate) = channels::bounded(1);
+        let (release_background, background_gate) = channels::bounded(1);
+        let (writer_ack, writer_acknowledged) = channels::unbounded();
+        let (background_ack, background_acknowledged) = channels::unbounded();
+        let (screen_done, screen_finished) = channels::bounded(1);
+        let (pty_done, pty_finished) = channels::bounded(1);
+        let (cleanup_result, cleanup_results) = channels::unbounded();
+        let (consumer_result, consumer_results) = channels::unbounded();
+        let senders = session.senders.clone();
+        let screen_result = cleanup_result.clone();
+        let screen_writer_ack = writer_acknowledged.clone();
+        let screen_background_ack = background_acknowledged.clone();
+        session.screen_thread = Some(thread::spawn(move || {
+            if screen_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = screen.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    if matches!(event, ScreenInstruction::Exit) {
+                        break;
+                    }
+                }
+            }
+            let _ = screen_result.send(publish_cleanup(
+                &senders,
+                1,
+                &screen_writer_ack,
+                &screen_background_ack,
+            ));
+            let _ = screen_done.send(());
+        }));
+        let senders = session.senders.clone();
+        let pty_result = cleanup_result.clone();
+        let pty_writer_ack = writer_acknowledged.clone();
+        let pty_background_ack = background_acknowledged.clone();
+        session.pty_thread = Some(thread::spawn(move || {
+            let _ = pty.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = screen_finished.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = pty_result.send(publish_cleanup(
+                &senders,
+                2,
+                &pty_writer_ack,
+                &pty_background_ack,
+            ));
+            let _ = pty_done.send(());
+        }));
+        let senders = session.senders.clone();
+        session.plugin_thread = Some(thread::spawn(move || {
+            let _ = plugin.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = pty_finished.recv_timeout(SHUTDOWN_TEST_TIMEOUT);
+            let _ = cleanup_result.send(publish_cleanup(
+                &senders,
+                3,
+                &writer_acknowledged,
+                &background_acknowledged,
+            ));
+        }));
+        let writer_result = consumer_result.clone();
+        session.pty_writer_thread = Some(thread::spawn(move || {
+            let mut phases = vec![];
+            if writer_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = writer.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        PtyWriteInstruction::Write(_, phase, _) => {
+                            phases.push(phase);
+                            let _ = writer_ack.send(phase);
+                        },
+                        PtyWriteInstruction::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = writer_result.send(("writer", phases));
+        }));
+        session.background_jobs_thread = Some(thread::spawn(move || {
+            let mut phases = vec![];
+            if background_gate.recv_timeout(SHUTDOWN_TEST_TIMEOUT).is_ok() {
+                while let Ok((event, _)) = background.recv_timeout(SHUTDOWN_TEST_TIMEOUT) {
+                    match event {
+                        BackgroundJob::StopPluginLoadingAnimation(phase) => {
+                            phases.push(phase);
+                            let _ = background_ack.send(phase);
+                        },
+                        BackgroundJob::Exit => break,
+                        _ => {},
+                    }
+                }
+            }
+            let _ = consumer_result.send(("background", phases));
+        }));
+        session.before_screen_join = Some(Box::new(move || {
+            let _ = release_writer.send(());
+            let _ = release_background.send(());
+            let _ = release_screen.send(());
+        }));
+        drop(session);
+        let cleanup: Vec<_> = cleanup_results.try_iter().collect();
+        let consumers: Vec<_> = consumer_results.try_iter().collect();
+        assert_eq!(
+            cleanup.len(),
+            3,
+            "worker join errors must not conceal missing cleanup results"
+        );
+        assert_eq!(consumers.len(), 2);
+        for (phase, writer_sent, writer_delivered, background_sent, background_delivered) in cleanup
+        {
+            assert!(writer_sent && writer_delivered && background_sent && background_delivered,
+                "cleanup phase {phase} lost a downstream consumer: writer={writer_sent}/{writer_delivered}, background={background_sent}/{background_delivered}");
+        }
+        for (consumer, phases) in consumers {
+            assert_eq!(
+                phases,
+                [1, 2, 3],
+                "{consumer} exited before all producers finished"
+            );
+        }
+    }
+
     fn test_session_with_server(
         session_configuration: SessionConfiguration,
-    ) -> (
-        Arc<RwLock<Option<SessionMetaData>>>,
-        zellij_utils::channels::Receiver<(ServerInstruction, zellij_utils::errors::ErrorContext)>,
-    ) {
+    ) -> SessionServerFixture {
         let (session_data, _screen_receiver, _plugin_receiver) =
             test_session(session_configuration, None);
         let (to_server, server_receiver): ChannelWithContext<ServerInstruction> =
@@ -3445,7 +3722,7 @@ theme \"first\"
 }
 
 pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
-    info!("Starting Zellij server!");
+    info!("Starting Tessera server!");
 
     #[cfg(unix)]
     {
@@ -3514,7 +3791,7 @@ fn handle_new_connection(
                 reply_stream,
                 ServerToClientMsg::Connected,
             );
-            return Ok(());
+            Ok(())
         },
         ClientToServerMsg::RequestSessionAttention {
             include_command_text,
@@ -3535,7 +3812,7 @@ fn handle_new_connection(
                 reply_stream,
                 ServerToClientMsg::SessionAttention { attention },
             );
-            return Ok(());
+            Ok(())
         },
         ClientToServerMsg::RequestSessionPreview {
             tab_index,
@@ -3559,24 +3836,7 @@ fn handle_new_connection(
                 reply_stream,
                 ServerToClientMsg::SessionPreview { preview },
             );
-            return Ok(());
-        },
-        ClientToServerMsg::SetWebSharing { share } => {
-            if let Some(session_data) = session_data.read().unwrap().as_ref() {
-                let instruction = if share {
-                    ServerInstruction::ShareCurrentSession(0)
-                } else {
-                    ServerInstruction::StopSharingCurrentSession(0)
-                };
-                let _ = session_data.senders.send_to_server(instruction);
-            }
-            answer_before_registration(
-                &receiver,
-                #[cfg(windows)]
-                reply_stream,
-                ServerToClientMsg::Connected,
-            );
-            return Ok(());
+            Ok(())
         },
         ClientToServerMsg::PeerAttentionChanged {
             session_name,
@@ -3598,7 +3858,7 @@ fn handle_new_connection(
                 reply_stream,
                 ServerToClientMsg::Connected,
             );
-            return Ok(());
+            Ok(())
         },
         ClientToServerMsg::PaneMirror { payload } => {
             crate::pane_mirror::source::serve_mirror_connection(
@@ -3608,7 +3868,7 @@ fn handle_new_connection(
                 reply_stream,
                 payload,
             );
-            return Ok(());
+            Ok(())
         },
         first_instruction => {
             return handle_client_connection(
@@ -3692,6 +3952,7 @@ impl SocketOwnership {
             let file = std::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
+                .truncate(false)
                 .mode(0o600)
                 .open(&lock_path)?;
             let lock = Flock::lock(file, FlockArg::LockExclusiveNonblock).map_err(
@@ -3868,6 +4129,25 @@ mod server_socket_tests {
 
         assert!(path.exists());
         assert!(zellij_utils::consts::ipc_connect(&path).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn acquiring_socket_ownership_preserves_lock_file_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session");
+        let lock_path = SocketOwnership::lock_path(&path).unwrap();
+        let sentinel = b"existing ownership metadata";
+        std::fs::write(&lock_path, sentinel).unwrap();
+        let owner = SocketOwnership::acquire(&path).unwrap();
+        assert_eq!(std::fs::read(&lock_path).unwrap(), sentinel);
+        let error = SocketOwnership::acquire(&path)
+            .err()
+            .expect("the held lock must reject a second owner");
+        assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+        assert_eq!(std::fs::read(&lock_path).unwrap(), sentinel);
+        owner.release();
+        assert!(!lock_path.exists());
     }
 
     #[cfg(unix)]
@@ -4109,7 +4389,7 @@ pub fn start_server_impl(
         let (instruction, mut err_ctx) = server_receiver.recv().unwrap();
         err_ctx.add_call(ContextType::IPCServer((&instruction).into()));
         match instruction {
-            ServerInstruction::FirstClientConnected(cli_assets, is_web_client, client_id) => {
+            ServerInstruction::FirstClientConnected(cli_assets, client_id) => {
                 let is_resumed_session = match &cli_assets.layout {
                     Some(LayoutInfo::File(path, _)) => Path::new(path)
                         .starts_with(&*zellij_utils::consts::ZELLIJ_SESSION_INFO_CACHE_DIR),
@@ -4180,12 +4460,14 @@ pub fn start_server_impl(
                 let mut session = init_session(
                     os_input.clone(),
                     to_server.clone(),
-                    client_attributes.clone(),
-                    Box::new(runtime_config_options.clone()), // TODO: no box
-                    Box::new(layout.clone()),                 // TODO: no box
-                    cli_assets.clone(),
-                    config.clone(),
-                    config.plugins.clone(),
+                    crate::SessionStartup {
+                        client_attributes: client_attributes.clone(),
+                        config_options: Box::new(runtime_config_options.clone()),
+                        layout: Box::new(layout.clone()),
+                        cli_assets: cli_assets.clone(),
+                        config: config.clone(),
+                        plugin_aliases: config.plugins.clone(),
+                    },
                     client_id,
                     session_id.clone(),
                 );
@@ -4220,14 +4502,10 @@ pub fn start_server_impl(
                     .insert(client_id, default_input_mode);
 
                 *session_data.write().unwrap() = Some(session);
-                session_state.write().unwrap().set_client_data(
-                    client_id,
-                    client_attributes.size,
-                    is_web_client,
-                );
-                if starts_web_server_with_session(&runtime_config_options) {
-                    start_web_server(&session_data);
-                }
+                session_state
+                    .write()
+                    .unwrap()
+                    .set_client_data(client_id, client_attributes.size);
 
                 session_data
                     .read()
@@ -4249,9 +4527,7 @@ pub fn start_server_impl(
                         ..Default::default()
                     })
                 });
-                let cwd = cli_assets
-                    .cwd
-                    .or_else(|| runtime_config_options.default_cwd);
+                let cwd = cli_assets.cwd.or(runtime_config_options.default_cwd);
 
                 let mut spawn_tabs = |tab_layout,
                                       floating_panes_layout,
@@ -4279,7 +4555,7 @@ pub fn start_server_impl(
                             initial_panes,
                             false, // block_on_first_terminal
                             should_focus_tab,
-                            (client_id, is_web_client),
+                            client_id,
                             None,
                         ))
                         .unwrap()
@@ -4291,7 +4567,7 @@ pub fn start_server_impl(
                     onboarding_floating_pane(&Onboarding {
                         setup_wizard: should_launch_setup_wizard,
                         in_desktop_terminal,
-                        is_web_client,
+
                         show_release_notes: runtime_config_options.show_release_notes,
                         show_startup_tips: runtime_config_options.show_startup_tips,
                         layout_is_welcome_screen,
@@ -4386,7 +4662,6 @@ pub fn start_server_impl(
                 cli_assets,
                 tab_position_to_focus,
                 pane_id_to_focus,
-                is_web_client,
                 client_id,
             ) => {
                 let mut rlock = session_data.write().unwrap();
@@ -4467,11 +4742,10 @@ pub fn start_server_impl(
                     .current_input_modes
                     .insert(client_id, default_input_mode);
 
-                session_state.write().unwrap().set_client_data(
-                    client_id,
-                    client_attributes.size,
-                    is_web_client,
-                );
+                session_state
+                    .write()
+                    .unwrap()
+                    .set_client_data(client_id, client_attributes.size);
 
                 session_data
                     .senders
@@ -4484,7 +4758,6 @@ pub fn start_server_impl(
                     .senders
                     .send_to_screen(ScreenInstruction::AddClient(
                         client_id,
-                        is_web_client,
                         client_attributes.size,
                         tab_position_to_focus,
                         pane_id_to_focus,
@@ -4525,7 +4798,7 @@ pub fn start_server_impl(
                     );
                 }
             },
-            ServerInstruction::AttachWatcherClient(client_id, terminal_size, is_web_client) => {
+            ServerInstruction::AttachWatcherClient(client_id, terminal_size) => {
                 // the client_id was inserted into clients upon ipc tunnel initialization
                 // now that it identified itself as a watcher, we need to convert it
 
@@ -4533,7 +4806,7 @@ pub fn start_server_impl(
                 session_state
                     .write()
                     .unwrap()
-                    .convert_client_to_watcher(client_id, is_web_client);
+                    .convert_client_to_watcher(client_id);
 
                 // Also notify Screen to add this as a watcher client (for rendering) with the terminal size
                 session_data
@@ -4731,15 +5004,6 @@ pub fn start_server_impl(
                             .send_to_plugin(PluginInstruction::RemoveClient(client_id));
                     }
                 }
-            },
-            ServerInstruction::SendWebClientsForbidden(client_id) => {
-                let _ = os_input.send_to_client(
-                    client_id,
-                    ServerToClientMsg::Exit {
-                        exit_reason: ExitReason::WebClientsForbidden,
-                    },
-                );
-                remove_client!(client_id, os_input, session_state, session_data);
             },
             ServerInstruction::KillSession => {
                 let client_ids = session_state.read().unwrap().client_ids();
@@ -4964,7 +5228,7 @@ pub fn start_server_impl(
                 ) {
                     Ok(HistoryStep::Switch(connect_to_session)) => {
                         let _ = to_server.send(ServerInstruction::SwitchSession(
-                            connect_to_session,
+                            *connect_to_session,
                             client_id,
                             completion_tx,
                         ));
@@ -5009,7 +5273,7 @@ pub fn start_server_impl(
                         .get_client_configuration(&client_id)
                         .options
                         .layout_dir
-                        .or_else(|| default_layout_dir());
+                        .or_else(default_layout_dir);
                     if let Some(layout_dir) = layout_dir {
                         connect_to_session.apply_layout_dir(&layout_dir);
                     }
@@ -5102,7 +5366,7 @@ pub fn start_server_impl(
                 );
             },
             ServerInstruction::ConfigWrittenToDisk(new_config) => {
-                apply_new_saved_config(new_config, &session_data);
+                apply_new_saved_config(*new_config, &session_data);
                 let watcher_ids = session_state.read().unwrap().watcher_client_ids();
                 if let Some(session_data) = session_data.write().unwrap().as_mut() {
                     session_data.send_saved_terminal_settings(&watcher_ids);
@@ -5402,111 +5666,6 @@ pub fn start_server_impl(
                     client_id,
                 );
             },
-            ServerInstruction::StartWebServer => {
-                if cfg!(feature = "web_server_capability") {
-                    start_web_server(&session_data);
-                } else {
-                    // TODO: test this
-                    log::error!("Cannot start web server: this instance of Zellij was compiled without web_server_capability");
-                }
-            },
-            ServerInstruction::ShareCurrentSession(_client_id) => {
-                if cfg!(feature = "web_server_capability") {
-                    let successfully_changed = session_data
-                        .write()
-                        .ok()
-                        .and_then(|mut s| s.as_mut().map(|s| s.web_sharing.set_sharing()))
-                        .unwrap_or(false);
-                    if successfully_changed {
-                        session_data
-                            .write()
-                            .unwrap()
-                            .as_ref()
-                            .unwrap()
-                            .senders
-                            .send_to_screen(ScreenInstruction::SessionSharingStatusChange(true))
-                            .unwrap();
-                    }
-                } else {
-                    log::error!("Cannot share session: this instance of Zellij was compiled without web_server_capability");
-                }
-            },
-            ServerInstruction::StopSharingCurrentSession(_client_id) => {
-                if cfg!(feature = "web_server_capability") {
-                    let successfully_changed = session_data
-                        .write()
-                        .ok()
-                        .and_then(|mut s| s.as_mut().map(|s| s.web_sharing.set_not_sharing()))
-                        .unwrap_or(false);
-                    if successfully_changed {
-                        // disconnect existing web clients
-                        let web_client_ids: Vec<ClientId> = session_state
-                            .read()
-                            .unwrap()
-                            .web_client_ids()
-                            .iter()
-                            .copied()
-                            .collect();
-                        for client_id in web_client_ids {
-                            let _ = os_input.send_to_client(
-                                client_id,
-                                ServerToClientMsg::Exit {
-                                    exit_reason: ExitReason::WebClientsForbidden,
-                                },
-                            );
-                            remove_client!(client_id, os_input, session_state, session_data);
-                        }
-                        let web_watcher_client_ids: Vec<ClientId> = session_state
-                            .read()
-                            .unwrap()
-                            .web_watcher_client_ids()
-                            .iter()
-                            .copied()
-                            .collect();
-                        for client_id in web_watcher_client_ids {
-                            let _ = os_input.send_to_client(
-                                client_id,
-                                ServerToClientMsg::Exit {
-                                    exit_reason: ExitReason::WebClientsForbidden,
-                                },
-                            );
-                            remove_watcher!(client_id, os_input, session_state);
-                        }
-
-                        session_data
-                            .write()
-                            .unwrap()
-                            .as_ref()
-                            .unwrap()
-                            .senders
-                            .send_to_screen(ScreenInstruction::SessionSharingStatusChange(false))
-                            .unwrap();
-                    }
-                } else {
-                    // TODO: test this
-                    log::error!("Cannot start web server: this instance of Zellij was compiled without web_server_capability");
-                }
-            },
-            ServerInstruction::WebServerStarted(base_url) => {
-                session_data
-                    .write()
-                    .unwrap()
-                    .as_ref()
-                    .unwrap()
-                    .senders
-                    .send_to_plugin(PluginInstruction::WebServerStarted(base_url))
-                    .unwrap();
-            },
-            ServerInstruction::FailedToStartWebServer(error) => {
-                session_data
-                    .write()
-                    .unwrap()
-                    .as_ref()
-                    .unwrap()
-                    .senders
-                    .send_to_plugin(PluginInstruction::FailedToStartWebServer(error))
-                    .unwrap();
-            },
             ServerInstruction::ClearMouseHelpText(client_id) => {
                 session_data
                     .write()
@@ -5704,15 +5863,18 @@ fn delete_unused_session_after_exit(session_id: &str, session_name: &str) {
 fn init_session(
     os_input: Box<dyn ServerOsApi>,
     to_server: SenderWithContext<ServerInstruction>,
-    client_attributes: ClientAttributes,
-    config_options: Box<Options>,
-    layout: Box<Layout>,
-    cli_assets: CliAssets,
-    mut config: Config,
-    plugin_aliases: PluginAliases,
+    startup: SessionStartup,
     client_id: ClientId,
     session_id: String,
 ) -> SessionMetaData {
+    let SessionStartup {
+        client_attributes,
+        config_options,
+        layout,
+        cli_assets,
+        mut config,
+        plugin_aliases,
+    } = startup;
     config.options = config.options.merge(*config_options.clone());
     if config.has_command_line_keybinds() {
         config.resolve_keybinds();
@@ -5752,17 +5914,6 @@ fn init_session(
 
     let serialization_interval = config_options.serialization_interval;
     let disable_session_metadata = config_options.disable_session_metadata.unwrap_or(false);
-    let web_server_ip = config_options
-        .web_server_ip
-        .unwrap_or_else(|| IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
-    let web_server_port = config_options.web_server_port.unwrap_or_else(|| 8082);
-    let has_certificate =
-        config_options.web_server_cert.is_some() && config_options.web_server_key.is_some();
-    let enforce_https_for_localhost = config_options.enforce_https_for_localhost.unwrap_or(false);
-    let dangerously_allow_web_serving_without_a_certificate = config_options
-        .dangerously_allow_web_serving_without_a_certificate
-        .unwrap_or(false);
-
     let default_shell = config_options.default_shell.clone().map(|command| {
         TerminalAction::RunCommand(RunCommand {
             command,
@@ -5773,7 +5924,7 @@ fn init_session(
     let path_to_default_shell = config_options
         .default_shell
         .clone()
-        .unwrap_or_else(|| get_default_shell());
+        .unwrap_or_else(get_default_shell);
 
     let default_mode = config.options.default_mode.unwrap_or_default();
     let default_keybinds: SharedKeybinds = Arc::new(config.keybinds.to_keybinds_vec());
@@ -5787,12 +5938,15 @@ fn init_session(
             let pty = Pty::new(
                 Bus::new(
                     vec![pty_receiver],
-                    Some(&to_screen_bounded),
-                    None,
-                    Some(&to_plugin),
-                    Some(&to_server),
-                    Some(&to_pty_writer),
-                    Some(&to_background_jobs),
+                    crate::thread_bus::ThreadSenders {
+                        to_screen: (Some(&to_screen_bounded)).cloned(),
+                        to_pty: None,
+                        to_plugin: (Some(&to_plugin)).cloned(),
+                        to_server: (Some(&to_server)).cloned(),
+                        to_pty_writer: (Some(&to_pty_writer)).cloned(),
+                        to_background_jobs: (Some(&to_background_jobs)).cloned(),
+                        ..Default::default()
+                    },
                     Some(os_input.clone()),
                 ),
                 cli_assets.is_debug,
@@ -5811,13 +5965,15 @@ fn init_session(
         .spawn({
             let screen_bus = Bus::new(
                 vec![screen_receiver, bounded_screen_receiver],
-                Some(&to_screen), // there are certain occasions (eg. caching) where the screen
-                // needs to send messages to itself
-                Some(&to_pty),
-                Some(&to_plugin),
-                Some(&to_server),
-                Some(&to_pty_writer),
-                Some(&to_background_jobs),
+                crate::thread_bus::ThreadSenders {
+                    to_screen: (Some(&to_screen)).cloned(),
+                    to_pty: (Some(&to_pty)).cloned(),
+                    to_plugin: (Some(&to_plugin)).cloned(),
+                    to_server: (Some(&to_server)).cloned(),
+                    to_pty_writer: (Some(&to_pty_writer)).cloned(),
+                    to_background_jobs: (Some(&to_background_jobs)).cloned(),
+                    ..Default::default()
+                },
                 Some(os_input.clone()),
             )
             .with_priority(screen_priority_receiver, &to_screen_priority);
@@ -5833,12 +5989,14 @@ fn init_session(
             move || {
                 screen_thread_main(
                     screen_bus,
-                    max_panes,
+                    crate::screen::ScreenThreadSettings {
+                        max_panes,
+                        config,
+                        debug,
+                        default_layout: layout,
+                        default_keybinds,
+                    },
                     client_attributes_clone,
-                    config,
-                    debug,
-                    layout,
-                    default_keybinds,
                     session_id,
                     live_view_captures,
                 )
@@ -5853,46 +6011,51 @@ fn init_session(
     let (available_layouts, available_layout_errors) = get_available_layouts(&config_options);
 
     let plugin_thread = thread::Builder::new()
-        .name("wasm".to_string())
+        .name("components".to_string())
         .spawn({
             let plugin_bus = Bus::new(
                 vec![plugin_receiver],
-                Some(&to_screen_bounded),
-                Some(&to_pty),
-                Some(&to_plugin),
-                Some(&to_server),
-                Some(&to_pty_writer),
-                Some(&to_background_jobs),
+                crate::thread_bus::ThreadSenders {
+                    to_screen: (Some(&to_screen_bounded)).cloned(),
+                    to_pty: (Some(&to_pty)).cloned(),
+                    to_plugin: (Some(&to_plugin)).cloned(),
+                    to_server: (Some(&to_server)).cloned(),
+                    to_pty_writer: (Some(&to_pty_writer)).cloned(),
+                    to_background_jobs: (Some(&to_background_jobs)).cloned(),
+                    ..Default::default()
+                },
                 None,
             );
-            let engine = get_engine();
 
             let layout = layout.clone();
             let default_shell = default_shell.clone();
             let layout_dir = config_options
                 .layout_dir
                 .clone()
-                .or_else(|| default_layout_dir());
+                .or_else(default_layout_dir);
             let background_plugins = config.background_plugins.clone();
             let session_env_vars = session_env_vars.clone();
             let redact_diagnostics = config_options.redact_diagnostics.unwrap_or(true);
             move || {
                 plugin_thread_main(
                     plugin_bus,
-                    engine,
                     data_dir,
                     layout,
-                    layout_dir,
-                    available_layouts,
-                    available_layout_errors,
-                    path_to_default_shell,
-                    zellij_cwd,
-                    session_env_vars,
-                    default_shell,
-                    plugin_aliases,
-                    default_mode,
-                    default_keybinds,
-                    background_plugins,
+                    crate::plugins::NativeBridgeSettings {
+                        path_to_default_shell,
+                        zellij_cwd,
+                        session_env_vars,
+                        default_shell,
+                        layout_dir,
+                        available_layouts,
+                        available_layout_errors,
+                        default_mode,
+                        default_keybinds,
+                    },
+                    crate::plugins::PluginStartup {
+                        plugin_aliases,
+                        background_plugins,
+                    },
                     client_id,
                     redact_diagnostics,
                 )
@@ -5906,12 +6069,15 @@ fn init_session(
         .spawn({
             let pty_writer_bus = Bus::new(
                 vec![pty_writer_receiver],
-                Some(&to_screen),
-                Some(&to_pty),
-                Some(&to_plugin),
-                Some(&to_server),
-                None,
-                Some(&to_background_jobs),
+                crate::thread_bus::ThreadSenders {
+                    to_screen: (Some(&to_screen)).cloned(),
+                    to_pty: (Some(&to_pty)).cloned(),
+                    to_plugin: (Some(&to_plugin)).cloned(),
+                    to_server: (Some(&to_server)).cloned(),
+                    to_pty_writer: None,
+                    to_background_jobs: (Some(&to_background_jobs)).cloned(),
+                    ..Default::default()
+                },
                 Some(os_input.clone()),
             );
             || pty_writer_main(pty_writer_bus).fatal()
@@ -5925,20 +6091,16 @@ fn init_session(
             let live_sessions = live_sessions.clone();
             let background_jobs_bus = Bus::new(
                 vec![background_jobs_receiver],
-                Some(&to_screen),
-                Some(&to_pty),
-                Some(&to_plugin),
-                Some(&to_server),
-                Some(&to_pty_writer),
-                None,
+                crate::thread_bus::ThreadSenders {
+                    to_screen: (Some(&to_screen)).cloned(),
+                    to_pty: (Some(&to_pty)).cloned(),
+                    to_plugin: (Some(&to_plugin)).cloned(),
+                    to_server: (Some(&to_server)).cloned(),
+                    to_pty_writer: (Some(&to_pty_writer)).cloned(),
+                    to_background_jobs: None,
+                    ..Default::default()
+                },
                 Some(os_input.clone()),
-            );
-            let web_server_base_url = web_server_base_url(
-                web_server_ip,
-                web_server_port,
-                has_certificate,
-                enforce_https_for_localhost,
-                dangerously_allow_web_serving_without_a_certificate,
             );
             let session_id = session_id.clone();
             move || {
@@ -5946,7 +6108,6 @@ fn init_session(
                     background_jobs_bus,
                     serialization_interval,
                     disable_session_metadata,
-                    web_server_base_url,
                     session_id,
                     live_sessions,
                 )
@@ -5959,7 +6120,7 @@ fn init_session(
         let layout_dir = config_options
             .layout_dir
             .clone()
-            .or_else(|| default_layout_dir());
+            .or_else(default_layout_dir);
         let default_layout_name = config_options
             .default_layout
             .map(|l| format!("{}", l.display()));
@@ -6008,15 +6169,13 @@ fn init_session(
         default_shell,
         session_configuration: Default::default(),
         current_input_modes: HashMap::new(),
+        #[cfg(test)]
+        before_screen_join: None,
         screen_thread: Some(screen_thread),
         pty_thread: Some(pty_thread),
         plugin_thread: Some(plugin_thread),
         pty_writer_thread: Some(pty_writer_thread),
         background_jobs_thread: Some(background_jobs_thread),
-        #[cfg(feature = "web_server_capability")]
-        web_sharing: config.options.web_sharing.unwrap_or(WebSharing::Off),
-        #[cfg(not(feature = "web_server_capability"))]
-        web_sharing: WebSharing::Disabled,
         key_passthrough_clients: HashMap::new(),
         popup_clients: HashSet::new(),
         modal_popup_clients: HashSet::new(),
@@ -6053,7 +6212,6 @@ fn session_may_show_setup(
 struct Onboarding {
     setup_wizard: bool,
     in_desktop_terminal: bool,
-    is_web_client: bool,
     show_release_notes: Option<bool>,
     show_startup_tips: Option<bool>,
     layout_is_welcome_screen: bool,
@@ -6122,7 +6280,6 @@ fn onboarding_floating_pane(onboarding: &Onboarding) -> Option<FloatingPaneLayou
             show_startup_tips: onboarding.show_startup_tips.unwrap_or(true),
             show_release_notes: onboarding.show_release_notes.unwrap_or(true),
             inside_desktop_terminal: onboarding.in_desktop_terminal,
-            web_client: onboarding.is_web_client,
         };
         let mut configuration = BTreeMap::from([("is_startup_tip".to_owned(), "true".to_owned())]);
         if state.should_offer_desktop_tip(&reminders) {
@@ -6179,19 +6336,19 @@ fn should_show_release_notes(
         }
     }
     if ZELLIJ_SEEN_RELEASE_NOTES_CACHE_FILE.exists() {
-        return false;
+        false
     } else {
         if let Some(parent) = ZELLIJ_SEEN_RELEASE_NOTES_CACHE_FILE.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Err(e) = std::fs::write(&*ZELLIJ_SEEN_RELEASE_NOTES_CACHE_FILE, &[]) {
+        if let Err(e) = std::fs::write(&*ZELLIJ_SEEN_RELEASE_NOTES_CACHE_FILE, []) {
             log::error!(
                 "Failed to write seen release notes indication to disk: {}",
                 e
             );
             return false;
         }
-        return true;
+        true
     }
 }
 
@@ -6216,7 +6373,8 @@ fn report_changes_in_config_file(
         watch_config_file_changes(config_file_path, config_dir.as_deref(), move |new_config| {
             let to_server = to_server.clone();
             async move {
-                let _ = to_server.send(ServerInstruction::ConfigWrittenToDisk(new_config));
+                let _ =
+                    to_server.send(ServerInstruction::ConfigWrittenToDisk(Box::new(new_config)));
             }
         })
         .await;
@@ -6378,11 +6536,11 @@ fn history_move_switch(
                         &target,
                         zellij_utils::session_history::SessionArrival::Toggle,
                     );
-                    return Ok(HistoryStep::Switch(ConnectToSession {
+                    return Ok(HistoryStep::Switch(Box::new(ConnectToSession {
                         name: Some(target),
                         switch_context: Some(context),
                         ..Default::default()
-                    }));
+                    })));
                 }
             }
             client_histories.insert(client_id, history.clone());
@@ -6405,12 +6563,12 @@ fn history_move_switch(
                 if zellij_utils::remote_http::saved_login(url).is_some() {
                     let (url, session) = (url.to_owned(), session.to_owned());
                     history.apply(history_move, own_session_name);
-                    return Ok(HistoryStep::Switch(ConnectToSession {
+                    return Ok(HistoryStep::Switch(Box::new(ConnectToSession {
                         name: Some(session),
                         remote_url: Some(url),
                         switch_context: Some(switch_context(history)),
                         ..Default::default()
-                    }));
+                    })));
                 }
             },
             HistoryEntry::Local(_) => {
@@ -6419,11 +6577,11 @@ fn history_move_switch(
                     .unwrap_or_else(|| zellij_utils::consts::session_socket_path(&target).exists());
                 if is_live {
                     history.apply(history_move, own_session_name);
-                    return Ok(HistoryStep::Switch(ConnectToSession {
+                    return Ok(HistoryStep::Switch(Box::new(ConnectToSession {
                         name: Some(target),
                         switch_context: Some(switch_context(history)),
                         ..Default::default()
-                    }));
+                    })));
                 }
             },
         }
@@ -6433,7 +6591,7 @@ fn history_move_switch(
 
 #[derive(Debug, PartialEq)]
 enum HistoryStep {
-    Switch(ConnectToSession),
+    Switch(Box<ConnectToSession>),
     GoHome,
 }
 
@@ -6619,6 +6777,7 @@ fn write_config_change(
             saved_config,
             changed_outside,
         } => {
+            let saved_config = *saved_config;
             let saved_config = if changed_outside {
                 load_saved_config_from_disk(session_data)
                     .map(|(_, reloaded)| reloaded)
@@ -6665,64 +6824,6 @@ fn notify_every_client_that_the_config_file_changed(
     }
 }
 
-fn start_web_server(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
-    let Some((config_file, config_dir, base_url, senders)) =
-        session_data.read().unwrap().as_ref().map(|session_data| {
-            (
-                session_data.config_file_path.clone(),
-                session_data.config_file.config_dir.clone(),
-                web_server_base_url_from_config(
-                    session_data
-                        .session_configuration
-                        .saved_configuration()
-                        .options
-                        .clone(),
-                ),
-                session_data.senders.clone(),
-            )
-        })
-    else {
-        return;
-    };
-    let started = thread::Builder::new()
-        .name("web_server_start".to_owned())
-        .spawn(move || {
-            let instruction = web_server_start_outcome(
-                zellij_utils::web_server_commands::local_web_server().running,
-                base_url,
-                || {
-                    zellij_utils::web_server_commands::start_web_server_process(
-                        config_file.as_deref(),
-                        config_dir.as_deref(),
-                    )
-                },
-            );
-            let _ = senders.send_to_server(instruction);
-        });
-    if let Err(e) = started {
-        log::error!("Failed to start the web server: {}", e);
-    }
-}
-
-fn web_server_start_outcome(
-    already_running: bool,
-    base_url: String,
-    launch: impl FnOnce() -> std::result::Result<(), String>,
-) -> ServerInstruction {
-    let outcome = if already_running { Ok(()) } else { launch() };
-    match outcome {
-        Ok(()) => ServerInstruction::WebServerStarted(base_url),
-        Err(error) => {
-            log::error!("Failed to start the web server: {}", error);
-            ServerInstruction::FailedToStartWebServer(error)
-        },
-    }
-}
-
-fn starts_web_server_with_session(options: &Options) -> bool {
-    cfg!(feature = "web_server_capability") && options.web_server == Some(true)
-}
-
 fn load_saved_config_from_disk(
     session_data: &Arc<RwLock<Option<SessionMetaData>>>,
 ) -> Result<(Option<String>, Config), Option<PathBuf>> {
@@ -6767,17 +6868,12 @@ fn reload_config_file(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
     }
 }
 
-pub fn get_engine() -> Engine {
-    log::info!("Loading plugins using Wasmi interpreter");
-    Engine::default()
-}
-
 // TODO: move elsewhere
 fn get_available_layouts(config_options: &Options) -> (Vec<LayoutInfo>, Vec<LayoutWithError>) {
     let layout_dir = config_options
         .layout_dir
         .clone()
-        .or_else(|| default_layout_dir());
+        .or_else(default_layout_dir);
     let default_layout_name = config_options
         .default_layout
         .as_ref()
@@ -6952,54 +7048,6 @@ mod adopted_history_tests {
 }
 
 #[cfg(test)]
-mod web_server_start_tests {
-    use super::*;
-
-    #[test]
-    fn a_running_web_server_is_reported_as_started_without_launching_another() {
-        let mut launched = false;
-        let instruction = web_server_start_outcome(true, "https://box:8082".to_owned(), || {
-            launched = true;
-            Ok(())
-        });
-        assert!(!launched);
-        assert!(
-            matches!(instruction, ServerInstruction::WebServerStarted(ref url) if url == "https://box:8082")
-        );
-    }
-
-    #[test]
-    fn a_stopped_web_server_is_launched_and_its_failure_is_passed_on() {
-        let mut launched = false;
-        let started = web_server_start_outcome(false, "http://127.0.0.1:8082".to_owned(), || {
-            launched = true;
-            Ok(())
-        });
-        assert!(launched);
-        assert!(matches!(started, ServerInstruction::WebServerStarted(_)));
-        let failed = web_server_start_outcome(false, String::new(), || {
-            Err("port 8082 is in use".to_owned())
-        });
-        assert!(
-            matches!(failed, ServerInstruction::FailedToStartWebServer(ref error) if error == "port 8082 is in use")
-        );
-    }
-
-    #[test]
-    fn only_web_server_true_starts_the_web_server_with_the_session() {
-        let mut options = Options::default();
-        assert!(!starts_web_server_with_session(&options));
-        options.web_server = Some(false);
-        assert!(!starts_web_server_with_session(&options));
-        options.web_server = Some(true);
-        assert_eq!(
-            starts_web_server_with_session(&options),
-            cfg!(feature = "web_server_capability")
-        );
-    }
-}
-
-#[cfg(test)]
 mod way_home_tests {
     use super::*;
     use zellij_utils::session_history::{home_entry, HistoryMove, SessionHistory};
@@ -7052,4 +7100,15 @@ mod setup_screen_session_tests {
         assert!(!session_may_show_setup(false, false, true, false));
         assert!(!session_may_show_setup(false, false, false, true));
     }
+}
+
+pub type ConfigSavedChanges = (Vec<(ClientId, Config)>, Vec<(ClientId, Vec<SettingKey>)>);
+
+pub struct SessionStartup {
+    pub client_attributes: ClientAttributes,
+    pub config_options: Box<Options>,
+    pub layout: Box<Layout>,
+    pub cli_assets: CliAssets,
+    pub config: Config,
+    pub plugin_aliases: PluginAliases,
 }

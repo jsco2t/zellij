@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use zellij_tile::prelude::remote::{
-    ConnectionLine, IncomingToken, NewToken, RemoteCommand, RemoteConnections, RemoteServerInfo,
-    RemoteServerStatus, RemoteSessionSummary, Secret,
+    ConnectionLine, RemoteCommand, RemoteConnections, RemoteServerInfo, RemoteServerStatus,
+    RemoteSessionSummary, Secret,
 };
 use zellij_tile::prelude::*;
 
@@ -9,8 +9,6 @@ use crate::panel::truncate_plain;
 
 const DIALOG_MAX_WIDTH: usize = 104;
 const DIALOG_MIN_WIDTH: usize = 50;
-const TOKEN_DIALOG_MAX_WIDTH: usize = 96;
-const TOKEN_FORM_WIDTH: usize = 72;
 const FORM_WIDTH: usize = 80;
 const FORM_LABEL_WIDTH: usize = 14;
 const BUTTON_GAP: usize = 2;
@@ -39,20 +37,16 @@ fn key_label(label: &str) -> String {
 pub enum Page {
     #[default]
     Servers,
-    Here,
-    Machines,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Servers, Page::Here, Page::Machines];
+    const ALL: [Page; 1] = [Page::Servers];
     fn index(&self) -> usize {
         Page::ALL.iter().position(|p| p == self).unwrap_or(0)
     }
     fn description(&self) -> &'static str {
         match self {
             Page::Servers => "Other machines whose sessions and notifications show up here, next to your own. Their sessions appear in the Sessions list as name/session.",
-            Page::Here => "Let another machine see and use the sessions on this one: start the web server, make a login token, then paste its connection line on the other machine.",
-            Page::Machines => "Machines that logged in here with a login token, and what they are connected to. Revoking a token stops it from working and disconnects everything using it.",
         }
     }
 }
@@ -64,7 +58,6 @@ enum Style {
     Dim,
     Good,
     Bad,
-    Action,
 }
 
 impl Style {
@@ -75,7 +68,6 @@ impl Style {
             Style::Dim => text.dim_range(range),
             Style::Good => text.success_color_range(range),
             Style::Bad => text.error_color_range(range),
-            Style::Action => text.color_range(3, range),
         }
     }
 }
@@ -85,7 +77,6 @@ enum Line {
     Note(String),
     Problem(String),
     Blank,
-    Info(String, String),
     Action(usize, String),
     Row(usize, Vec<(String, Style)>),
 }
@@ -124,19 +115,13 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {
-    WebServer,
     Server(String),
     AddServer,
-    Token(String),
-    Connection(String, String),
-    NewToken(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Confirm {
     Forget(String),
-    Block(String),
-    Disconnect(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,10 +149,10 @@ impl Field {
     }
     fn description(&self, editing: bool) -> &'static str {
         match self {
-            Field::Address => "The web address of the other machine, shown on its Share this machine page. Pasting a connection line here fills in the whole form.",
+            Field::Address => "The address supplied by the remote server administrator. Pasting a connection line here fills in the whole form.",
             Field::Name => "A short name shown before its sessions, as in name/session. Leave it empty to use the host name.",
             Field::Token if editing => "Only needed to log in again, for example after the old token was revoked. Leave it empty to keep the current login.",
-            Field::Token => "A login token made on the other machine. It is kept on this machine only, and works like a password.",
+            Field::Token => "A login token supplied by the remote server administrator. It is kept on this machine only, and works like a password.",
             Field::Submit if editing => "Saves the name, and logs in again if you entered a token.",
             Field::Submit => "Connects to the server, checks its certificate and logs in. Nothing is saved if that fails.",
             Field::Test => "Checks that the address can be reached, without logging in or saving anything.",
@@ -379,86 +364,9 @@ impl ServerForm {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TokenField {
-    Name,
-    Create,
-    Cancel,
-}
-
-struct TokenForm {
-    read_only: bool,
-    group: FocusGroup<TokenField>,
-    waiting: bool,
-    notice_before: Option<String>,
-    error: Option<String>,
-}
-
-impl TokenForm {
-    fn new(read_only: bool) -> Self {
-        let mut group = FocusGroup::new();
-        group.add(
-            TokenField::Name,
-            TextInput::empty()
-                .placeholder("for example work-laptop")
-                .accent_brackets(),
-        );
-        group.add(TokenField::Create, Button::new("Create").accent_brackets());
-        group.add(TokenField::Cancel, Button::new("Cancel").accent_brackets());
-        group.focus(&TokenField::Name);
-        TokenForm {
-            read_only,
-            group,
-            waiting: false,
-            notice_before: None,
-            error: None,
-        }
-    }
-
-    fn name(&self) -> String {
-        self.group
-            .text_input(&TokenField::Name)
-            .map(|input| input.get_text().trim().to_owned())
-            .unwrap_or_default()
-    }
-
-    fn title(&self) -> &'static str {
-        if self.read_only {
-            "New read-only login token"
-        } else {
-            "New login token"
-        }
-    }
-
-    fn explanation(&self) -> &'static str {
-        if self.read_only {
-            "A read-only token lets another machine watch the sessions you share here (Ctrl s in the Sessions list). It cannot type, and it cannot see sessions you do not share."
-        } else {
-            "A login token lets another machine log in to this one. It gives full access to this account, like a password: the other machine can open, watch and type into every session here."
-        }
-    }
-}
-
-struct TokenView {
-    labels: Vec<&'static str>,
-    group: FocusGroup<usize>,
-}
-
-impl TokenView {
-    fn new(labels: Vec<&'static str>) -> Self {
-        let mut group = FocusGroup::new();
-        for (index, label) in labels.iter().enumerate() {
-            group.add(index, Button::new(*label).accent_brackets());
-        }
-        group.focus(&0);
-        TokenView { labels, group }
-    }
-}
-
 enum Dialog {
     List,
-    Form(ServerForm),
-    NewToken(TokenForm),
+    Form(Box<ServerForm>),
 }
 
 #[derive(Default)]
@@ -471,9 +379,6 @@ pub struct Remote {
     row_lines: Vec<(usize, usize)>,
     seen_outcome: u64,
     trusted: BTreeSet<String>,
-    token_view: Option<TokenView>,
-    ignored_token: Option<String>,
-    copied: Option<String>,
     page: Page,
     menu: Option<SideMenu>,
     menu_focused: bool,
@@ -513,7 +418,7 @@ impl Remote {
                         };
                         let check = match pending.matches_expected() {
                             Some(true) => "It matches the fingerprint in the connection line you pasted.",
-                            _ => "Compare it with the one shown on that machine (Ctrl e in the session manager there, or `zellij web --status`).",
+                            _ => "Compare it with the fingerprint supplied by the administrator of the remote server.",
                         };
                         let message = format!(
                             "{}\n\nFingerprint:\n{}\n\n{}",
@@ -548,25 +453,6 @@ impl Remote {
                 }
             }
         }
-        if let Some(Dialog::NewToken(form)) = self.dialog.as_mut() {
-            if form.waiting {
-                let connections = self.connections.as_ref();
-                let ignored = self.ignored_token.as_ref();
-                if connections
-                    .and_then(|c| c.new_token.as_ref())
-                    .filter(|t| Some(&t.token) != ignored)
-                    .is_some()
-                {
-                    back_to_list = true;
-                } else if let Some(notice) = connections
-                    .and_then(|c| c.notice.clone())
-                    .filter(|notice| Some(notice) != form.notice_before.as_ref())
-                {
-                    form.waiting = false;
-                    form.error = Some(notice);
-                }
-            }
-        }
         if back_to_list {
             self.dialog = Some(Dialog::List);
         }
@@ -581,13 +467,6 @@ impl Remote {
         self.connections
             .as_ref()
             .map(|c| c.servers.as_slice())
-            .unwrap_or(&[])
-    }
-
-    fn incoming(&self) -> &[IncomingToken] {
-        self.connections
-            .as_ref()
-            .map(|c| c.incoming.as_slice())
             .unwrap_or(&[])
     }
 
@@ -637,16 +516,6 @@ impl Remote {
     }
 
     pub fn open(&mut self) {
-        self.ignored_token = self
-            .connections
-            .as_ref()
-            .and_then(|c| c.new_token.as_ref())
-            .map(|t| t.token.clone());
-        if self.ignored_token.is_some() {
-            remote_connections(RemoteCommand::DismissNewToken);
-        }
-        self.token_view = None;
-        self.copied = None;
         self.open_page(self.page);
         self.menu_focused = true;
     }
@@ -669,15 +538,11 @@ impl Remote {
         self.menu = Some(menu);
     }
 
-    fn menu_title(&self, page: Page) -> String {
-        match page {
-            Page::Servers if self.servers_needing_attention() > 0 => {
-                format!("Remote servers ⚠ {}", self.servers_needing_attention())
-            },
-            Page::Servers => format!("Remote servers ({})", self.servers().len()),
-            Page::Here if self.local_running() => "Share this machine ●".to_owned(),
-            Page::Here => "Share this machine".to_owned(),
-            Page::Machines => format!("Connected machines ({})", self.incoming().len()),
+    fn menu_title(&self, _page: Page) -> String {
+        if self.servers_needing_attention() > 0 {
+            format!("Remote servers ⚠ {}", self.servers_needing_attention())
+        } else {
+            format!("Remote servers ({})", self.servers().len())
         }
     }
 
@@ -690,29 +555,14 @@ impl Remote {
         self.rows_of(self.page)
     }
 
-    fn rows_of(&self, page: Page) -> Vec<Row> {
-        match page {
-            Page::Here => vec![Row::WebServer, Row::NewToken(false), Row::NewToken(true)],
-            Page::Servers => {
-                let mut rows: Vec<Row> = self
-                    .servers()
-                    .iter()
-                    .map(|s| Row::Server(s.host.url.clone()))
-                    .collect();
-                rows.push(Row::AddServer);
-                rows
-            },
-            Page::Machines => {
-                let mut rows = vec![];
-                for token in self.incoming() {
-                    rows.push(Row::Token(token.name.clone()));
-                    for connection in token.connections.iter() {
-                        rows.push(Row::Connection(token.name.clone(), connection.id.clone()));
-                    }
-                }
-                rows
-            },
-        }
+    fn rows_of(&self, _page: Page) -> Vec<Row> {
+        let mut rows: Vec<Row> = self
+            .servers()
+            .iter()
+            .map(|s| Row::Server(s.host.url.clone()))
+            .collect();
+        rows.push(Row::AddServer);
+        rows
     }
 
     fn server(&self, url: &str) -> Option<&RemoteServerInfo> {
@@ -720,253 +570,42 @@ impl Remote {
     }
 
     fn ask(&mut self, confirm: Confirm) {
-        let (title, message, button) = match &confirm {
-            Confirm::Forget(url) => (
-                "Forget this server?",
-                format!(
-                    "{} and its login will be removed from this machine. Its sessions will no longer be listed here.",
-                    self.server(url)
-                        .map(|s| s.host.label())
-                        .unwrap_or_else(|| url.clone())
-                ),
-                "Forget",
-            ),
-            Confirm::Block(name) => (
-                "Revoke this token?",
-                format!(
-                    "The token '{}' will stop working for good. Every machine using it will be disconnected right away, including any session it has open here. To let that machine in again, make a new token.",
-                    name
-                ),
-                "Revoke",
-            ),
-            Confirm::Disconnect(_) => (
-                "Disconnect?",
-                "This connection will be closed, including any session it has open here. Its token will keep working, so it can connect again.".to_owned(),
-                "Disconnect",
-            ),
-        };
-        let dialog = ConfirmDialog::new(title, message)
-            .buttons(vec![button, "Cancel"])
-            .selected(1)
-            .opened();
-        self.confirm = Some((confirm, dialog));
+        let Confirm::Forget(url) = &confirm;
+        let message = format!("{} and its login will be removed from this machine. Its sessions will no longer be listed here.", self.server(url).map(|s| s.host.label()).unwrap_or_else(|| url.clone()));
+        self.confirm = Some((
+            confirm,
+            ConfirmDialog::new("Forget this server?", message)
+                .buttons(vec!["Forget", "Cancel"])
+                .selected(1)
+                .opened(),
+        ));
     }
 
     fn confirmed(&mut self, confirm: Confirm) {
-        match confirm {
-            Confirm::Forget(url) => {
-                remote_connections(RemoteCommand::ForgetServer { url });
-                self.dialog = Some(Dialog::List);
-            },
-            Confirm::Block(name) => remote_connections(RemoteCommand::BlockToken { name }),
-            Confirm::Disconnect(id) => {
-                remote_connections(RemoteCommand::DisconnectConnection { id })
-            },
-        }
-    }
-
-    fn local_running(&self) -> bool {
-        self.connections
-            .as_ref()
-            .map(|c| c.local_server.running)
-            .unwrap_or(false)
+        let Confirm::Forget(url) = confirm;
+        remote_connections(RemoteCommand::ForgetServer { url });
+        self.dialog = Some(Dialog::List);
     }
 
     fn activate(&mut self) {
         match self.rows().get(self.selected).cloned() {
-            Some(Row::WebServer) => remote_connections(if self.local_running() {
-                RemoteCommand::StopWebServer
-            } else {
-                RemoteCommand::StartWebServer
-            }),
             Some(Row::Server(url)) => {
                 if let Some(server) = self.server(&url) {
-                    self.dialog = Some(Dialog::Form(ServerForm::edit(server)));
+                    self.dialog = Some(Dialog::Form(Box::new(ServerForm::edit(server))));
                 }
             },
-            Some(Row::AddServer) => self.dialog = Some(Dialog::Form(ServerForm::add())),
-            Some(Row::Token(name)) => self.ask(Confirm::Block(name)),
-            Some(Row::Connection(_, id)) => self.ask(Confirm::Disconnect(id)),
-            Some(Row::NewToken(read_only)) => {
-                self.dialog = Some(Dialog::NewToken(TokenForm::new(read_only)))
-            },
+            Some(Row::AddServer) => self.dialog = Some(Dialog::Form(Box::new(ServerForm::add()))),
             None => {},
         }
     }
 
     fn remove_selected(&mut self) {
-        match self.rows().get(self.selected).cloned() {
-            Some(Row::Server(url)) => self.ask(Confirm::Forget(url)),
-            Some(Row::Token(name)) => self.ask(Confirm::Block(name)),
-            Some(Row::Connection(_, id)) => self.ask(Confirm::Disconnect(id)),
-            _ => {},
-        }
-    }
-
-    fn current_new_token(&self) -> Option<NewToken> {
-        self.connections
-            .as_ref()
-            .and_then(|c| c.new_token.as_ref())
-            .filter(|t| Some(&t.token) != self.ignored_token.as_ref())
-            .cloned()
-    }
-
-    fn shows_new_token(&self) -> bool {
-        self.current_new_token().is_some()
-    }
-
-    fn connection_line(&self) -> Option<String> {
-        let connections = self.connections.as_ref()?;
-        let token = self.current_new_token()?;
-        let url = connections.local_server.url.clone()?;
-        Some(
-            ConnectionLine {
-                url,
-                token: token.token.clone(),
-                fingerprint: connections.local_server.fingerprint.clone(),
-            }
-            .to_line(),
-        )
-    }
-
-    fn token_buttons(&self) -> Vec<&'static str> {
-        if self.connection_line().is_some() {
-            vec!["Copy connection line", "Copy token", "Done"]
-        } else {
-            vec!["Copy token", "Done"]
-        }
-    }
-
-    fn token_choice(&mut self, index: usize) {
-        let label = self.token_buttons().get(index).copied().unwrap_or("Done");
-        let token = self.current_new_token().map(|t| t.token);
-        match label {
-            "Copy connection line" => {
-                if let Some(line) = self.connection_line() {
-                    copy_to_clipboard(line);
-                    self.copied = Some("✓ Copied the connection line".to_owned());
-                }
-            },
-            "Copy token" => {
-                if let Some(token) = token {
-                    copy_to_clipboard(token);
-                    self.copied = Some("✓ Copied the token".to_owned());
-                }
-            },
-            _ => {
-                self.copied = None;
-                self.token_view = None;
-                remote_connections(RemoteCommand::DismissNewToken);
-            },
-        }
-    }
-
-    fn token_view_mut(&mut self) -> &mut TokenView {
-        let labels = self.token_buttons();
-        if self.token_view.as_ref().map(|view| &view.labels) != Some(&labels) {
-            self.token_view = Some(TokenView::new(labels));
-        }
-        self.token_view.as_mut().expect("the token view exists")
-    }
-
-    fn handle_token_view_key(&mut self, key: &KeyWithModifier) {
-        let cancel = key.is_key_without_modifier(BareKey::Esc)
-            || key.is_key_with_ctrl_modifier(BareKey::Char('c'));
-        if cancel {
-            self.token_choice(usize::MAX);
-            return;
-        }
-        let view = self.token_view_mut();
-        if key.is_key_without_modifier(BareKey::Left) {
-            view.group.focus_prev();
-            return;
-        }
-        if key.is_key_without_modifier(BareKey::Right) {
-            view.group.focus_next();
-            return;
-        }
-        if let FocusEvent::Element {
-            key: index,
-            response: UiResponse::Activated,
-        } = view.group.handle_key(key)
-        {
-            self.token_choice(index);
-        }
-    }
-
-    fn handle_token_form_key(&mut self, key: &KeyWithModifier) {
-        let Some(Dialog::NewToken(form)) = self.dialog.as_mut() else {
-            return;
-        };
-        let cancel = key.is_key_without_modifier(BareKey::Esc)
-            || key.is_key_with_ctrl_modifier(BareKey::Char('c'));
-        let on_name = form.group.focused_key() == Some(&TokenField::Name);
-        if cancel {
-            if on_name && !form.name().is_empty() {
-                if let Some(input) = form.group.text_input_mut(&TokenField::Name) {
-                    input.clear();
-                }
-                form.error = None;
-            } else {
-                self.dialog = Some(Dialog::List);
-            }
-            return;
-        }
-        if key.is_key_without_modifier(BareKey::Down) {
-            form.group.focus_next();
-            return;
-        }
-        if key.is_key_without_modifier(BareKey::Up) {
-            form.group.focus_prev();
-            return;
-        }
-        if on_name && key.is_key_without_modifier(BareKey::Enter) {
-            self.press_token(TokenField::Create);
-            return;
-        }
-        match form.group.handle_key(key) {
-            FocusEvent::Element {
-                key: field,
-                response: UiResponse::Activated,
-            } => self.press_token(field),
-            FocusEvent::Element {
-                response: UiResponse::Changed(_),
-                ..
-            } => form.error = None,
-            _ => {},
-        }
-    }
-
-    fn press_token(&mut self, field: TokenField) {
-        let notice = self.connections.as_ref().and_then(|c| c.notice.clone());
-        let Some(Dialog::NewToken(form)) = self.dialog.as_mut() else {
-            return;
-        };
-        match field {
-            TokenField::Cancel => self.dialog = Some(Dialog::List),
-            TokenField::Create | TokenField::Name if !form.waiting => {
-                let name = form.name();
-                form.waiting = true;
-                form.error = None;
-                form.notice_before = notice;
-                remote_connections(RemoteCommand::CreateToken {
-                    name: if name.is_empty() { None } else { Some(name) },
-                    read_only: form.read_only,
-                });
-            },
-            _ => {},
+        if let Some(Row::Server(url)) = self.rows().get(self.selected).cloned() {
+            self.ask(Confirm::Forget(url));
         }
     }
 
     pub fn handle_key(&mut self, key: &KeyWithModifier) -> DialogOutcome {
-        if self.shows_new_token() && matches!(self.dialog, Some(Dialog::List)) {
-            self.handle_token_view_key(key);
-            return DialogOutcome::Kept;
-        }
-        if matches!(self.dialog, Some(Dialog::NewToken(_))) {
-            self.handle_token_form_key(key);
-            return DialogOutcome::Kept;
-        }
         if let Some((confirm, dialog)) = self.confirm.as_mut() {
             match dialog.handle_key(key) {
                 UiResponse::Submitted(UiValue::Choice { index: 0, .. }) => {
@@ -982,7 +621,6 @@ impl Remote {
         match self.dialog.as_mut() {
             Some(Dialog::List) => self.handle_list_key(key),
             Some(Dialog::Form(_)) => self.handle_form_key(key),
-            Some(Dialog::NewToken(_)) => DialogOutcome::Kept,
             None => DialogOutcome::Closed,
         }
     }
@@ -1187,15 +825,6 @@ impl Remote {
     }
 
     pub fn paste(&mut self, text: &str) -> bool {
-        if let Some(Dialog::NewToken(form)) = self.dialog.as_mut() {
-            let Some(input) = form.group.text_input_mut(&TokenField::Name) else {
-                return false;
-            };
-            for c in text.trim().chars().filter(|c| !c.is_control()) {
-                input.insert_char(c);
-            }
-            return true;
-        }
         let Some(Dialog::Form(form)) = self.dialog.as_mut() else {
             return false;
         };
@@ -1219,26 +848,6 @@ impl Remote {
     }
 
     pub fn handle_mouse(&mut self, mouse: Mouse) -> DialogOutcome {
-        if self.shows_new_token() && matches!(self.dialog, Some(Dialog::List)) {
-            if let FocusEvent::Element {
-                key: index,
-                response: UiResponse::Activated,
-            } = self.token_view_mut().group.handle_mouse(mouse)
-            {
-                self.token_choice(index);
-            }
-            return DialogOutcome::Kept;
-        }
-        if let Some(Dialog::NewToken(form)) = self.dialog.as_mut() {
-            if let FocusEvent::Element {
-                key: field,
-                response: UiResponse::Activated,
-            } = form.group.handle_mouse(mouse)
-            {
-                self.press_token(field);
-            }
-            return DialogOutcome::Kept;
-        }
         if let Some((confirm, dialog)) = self.confirm.as_mut() {
             match dialog.handle_mouse(mouse) {
                 UiResponse::Submitted(UiValue::Choice { index: 0, .. }) => {
@@ -1310,436 +919,97 @@ impl Remote {
                     self.press(field);
                 }
             },
-            Some(Dialog::NewToken(_)) => {},
             None => return DialogOutcome::Closed,
         }
         DialogOutcome::Kept
     }
 
     pub fn render(&mut self, rows: usize, cols: usize) {
-        let new_token = self.current_new_token();
-        if new_token.is_none() {
-            self.token_view = None;
-            self.copied = None;
-        }
-        match (self.dialog.as_ref(), new_token) {
-            (Some(Dialog::List), Some(token)) => self.render_token_view(&token, rows, cols),
-            (Some(Dialog::List), None) => self.render_list(rows, cols),
-            (Some(Dialog::Form(_)), _) => self.render_form(rows, cols),
-            (Some(Dialog::NewToken(_)), _) => self.render_token_form(rows, cols),
-            (None, _) => return,
+        match self.dialog.as_ref() {
+            Some(Dialog::List) => self.render_list(rows, cols),
+            Some(Dialog::Form(_)) => self.render_form(rows, cols),
+            None => return,
         }
         if let Some((_, dialog)) = self.confirm.as_mut() {
             dialog.render_centered(rows, cols);
         }
     }
 
-    fn render_token_form(&mut self, rows: usize, cols: usize) {
-        let Some(Dialog::NewToken(form)) = self.dialog.as_mut() else {
-            return;
-        };
-        let width = TOKEN_FORM_WIDTH
-            .min(cols.saturating_sub(2))
-            .max(30.min(cols));
-        let inner = width.saturating_sub(4);
-        let value_width = inner.saturating_sub(FORM_LABEL_WIDTH);
-        let explanation = wrap(form.explanation(), inner);
-        let name_help = wrap(
-            "So you can tell tokens apart on the Connected machines page, for example the name of the other machine. Leave it empty for an automatic name.",
-            value_width,
-        );
-        let height = (explanation.len() + name_help.len() + 10).min(rows.saturating_sub(1));
-        let x = cols.saturating_sub(width) / 2;
-        let y = rows.saturating_sub(height) / 2;
-        render_frame(form.title(), x, y, width, height);
-        form.group.clear_areas();
-        let mut row = y + 2;
-        for line in explanation {
-            print_text_with_coordinates(Text::from(line.as_str()), x + 2, row, Some(inner), None);
-            row += 1;
-        }
-        row += 1;
-        let focused = form.group.focused_key().copied();
-        let label = Text::from("Name");
-        let label = if focused == Some(TokenField::Name) {
-            label.color_all(0)
-        } else {
-            label
-        };
-        print_text_with_coordinates(label, x + 2, row, None, None);
-        if let Some(input) = form.group.text_input_mut(&TokenField::Name) {
-            input.set_show_cursor(focused == Some(TokenField::Name));
-            input.render(x + 2 + FORM_LABEL_WIDTH, row, value_width);
-        }
-        row += 1;
-        for line in name_help {
-            print_text_with_coordinates(
-                Text::from(line.as_str()).dim_all().italic_all(),
-                x + 2 + FORM_LABEL_WIDTH,
-                row,
-                Some(value_width),
-                None,
-            );
-            row += 1;
-        }
-        let hints_y = y + height.saturating_sub(2);
-        let button_y = hints_y.saturating_sub(2);
-        let status_y = button_y.saturating_sub(2);
-        let status = if let Some(error) = form.error.as_ref() {
-            Some(Text::from(truncate_plain(error, inner).as_str()).error_color_all())
-        } else if form.waiting {
-            Some(Text::from("Creating…").color_all(3))
-        } else {
-            None
-        };
-        if let Some(status) = status {
-            print_text_with_coordinates(status, x + 2, status_y, Some(inner), None);
-        }
-        let buttons = [TokenField::Create, TokenField::Cancel];
-        render_buttons(&mut form.group, &buttons, x + 2, button_y, inner);
-        let hints: Vec<(&str, &str)> = match focused {
-            Some(TokenField::Name) => vec![
-                ("<Enter>", "create"),
-                ("<↓↑>", "field"),
-                (
-                    "<Esc>",
-                    if form.name().is_empty() {
-                        "cancel"
-                    } else {
-                        "clear"
-                    },
-                ),
-            ],
-            _ => vec![("<Enter>", "press"), ("<↓↑>", "field"), ("<Esc>", "cancel")],
-        };
-        print_text_with_coordinates(key_hints(&hints, inner), x + 2, hints_y, Some(inner), None);
-    }
-
-    fn render_token_view(&mut self, token: &NewToken, rows: usize, cols: usize) {
-        let line = self.connection_line();
-        let copied = self.copied.clone();
-        let width = TOKEN_DIALOG_MAX_WIDTH
-            .min(cols.saturating_sub(2))
-            .max(30.min(cols));
-        let inner = width.saturating_sub(4);
-        let warning = if token.read_only {
-            "Shown only once. It can watch the sessions you share."
-        } else {
-            "Shown only once. It gives full access to this account, like a password."
-        };
-        let mut body: Vec<Text> = vec![];
-        for part in wrap(warning, inner) {
-            body.push(Text::from(part.as_str()).error_color_all());
-        }
-        body.push(Text::from(""));
-        match line.as_ref() {
-            Some(line) => {
-                body.push(Text::from("Connection line").color_all(2));
-                for part in wrap(
-                    "On the other machine, open the session manager, press Ctrl e for Remote machines, choose Add a server and paste this into Address. It holds the address, the token and the certificate fingerprint.",
-                    inner,
-                ) {
-                    body.push(Text::from(part.as_str()).dim_all());
-                }
-                body.push(Text::from(""));
-                for part in chunk(line, inner.saturating_sub(2)) {
-                    let shown = pad_to(&format!(" {}", part), inner);
-                    body.push(Text::from(shown.as_str()).color_all(3).selected());
-                }
-            },
-            None => {
-                for part in wrap(
-                    "Start the web server on the Share this machine page to also get a connection line, which fills in everything on the other machine.",
-                    inner,
-                ) {
-                    body.push(Text::from(part.as_str()).dim_all().italic_all());
-                }
-            },
-        }
-        body.push(Text::from(""));
-        body.push(Text::from("Token only").color_all(2));
-        for (label, value) in [
-            ("Name", token.name.as_str()),
-            ("Token", token.token.as_str()),
-        ] {
-            let shown = truncate_plain(
-                &format!("{:<w$}{}", label, value, w = FORM_LABEL_WIDTH),
-                inner,
-            );
-            body.push(Text::from(shown.as_str()).dim_range(0..label.chars().count()));
-        }
-        let height = (body.len() + 8).min(rows.saturating_sub(1));
-        let x = cols.saturating_sub(width) / 2;
-        let y = rows.saturating_sub(height) / 2;
-        let title = if token.read_only {
-            "Read-only login token created"
-        } else {
-            "Login token created"
-        };
-        render_frame(title, x, y, width, height);
-        let hints_y = y + height.saturating_sub(2);
-        let button_y = hints_y.saturating_sub(2);
-        let status_y = button_y.saturating_sub(1);
-        for (offset, text) in body.into_iter().enumerate() {
-            let row = y + 2 + offset;
-            if row >= status_y {
-                break;
-            }
-            print_text_with_coordinates(text, x + 2, row, Some(inner), None);
-        }
-        if let Some(copied) = copied {
-            print_text_with_coordinates(
-                Text::from(copied.as_str()).success_color_all(),
-                x + 2,
-                status_y,
-                Some(inner),
-                None,
-            );
-        }
-        let view = self.token_view_mut();
-        view.group.clear_areas();
-        let buttons: Vec<usize> = (0..view.labels.len()).collect();
-        render_buttons(&mut view.group, &buttons, x + 2, button_y, inner);
-        print_text_with_coordinates(
-            key_hints(
-                &[("<←→>", "choose"), ("<Enter>", "press"), ("<Esc>", "done")],
-                inner,
-            ),
-            x + 2,
-            hints_y,
-            Some(inner),
-            None,
-        );
-    }
-
     fn page_lines(&self, page: Page) -> Vec<Line> {
         let rows = self.rows_of(page);
         let index_of = |wanted: &Row| rows.iter().position(|row| row == wanted);
         let mut lines = vec![];
-        match page {
-            Page::Here => {
-                let local = self
-                    .connections
-                    .as_ref()
-                    .map(|c| c.local_server.clone())
-                    .unwrap_or_default();
-                lines.push(Line::Heading("Web server".to_owned()));
-                let (state, style, action) = if local.running {
-                    ("● running", Style::Good, "Stop")
-                } else {
-                    ("○ stopped", Style::Dim, "Start")
-                };
-                if let Some(index) = index_of(&Row::WebServer) {
-                    lines.push(Line::Row(
-                        index,
-                        vec![
-                            ("Status".to_owned(), Style::Name),
-                            (state.to_owned(), style),
-                            (format!("[ {} ]", action), Style::Action),
-                        ],
-                    ));
-                }
-                if let Some(url) = local.url.as_ref() {
-                    lines.push(Line::Info("Address".to_owned(), url.clone()));
-                }
-                if let Some(fingerprint) = local.fingerprint.as_ref() {
-                    lines.push(Line::Info("Certificate".to_owned(), fingerprint.clone()));
-                }
-                if local.running && local.loopback_only {
-                    lines.push(Line::Blank);
-                    lines.push(Line::Note(
-                        "Only this machine can reach it. To let other machines in, set web_server_ip \"0.0.0.0\" and a certificate (web_server_cert, web_server_key) in the config."
-                            .to_owned(),
-                    ));
-                }
-                lines.push(Line::Blank);
-                lines.push(Line::Heading("Login tokens".to_owned()));
-                if let Some(index) = index_of(&Row::NewToken(false)) {
-                    lines.push(Line::Action(index, "+ New login token".to_owned()));
-                }
-                if let Some(index) = index_of(&Row::NewToken(true)) {
-                    lines.push(Line::Action(
-                        index,
-                        "+ New read-only login token".to_owned(),
-                    ));
-                }
-            },
-            Page::Servers => {
-                lines.push(Line::Heading("Servers".to_owned()));
-                for server in self.servers() {
-                    let (status, style) = match server.status {
-                        RemoteServerStatus::Online if server.read_only => {
-                            ("● online, read-only".to_owned(), Style::Good)
-                        },
-                        RemoteServerStatus::Online => ("● online".to_owned(), Style::Good),
-                        RemoteServerStatus::Connecting | RemoteServerStatus::Paused => {
-                            (format!("○ {}", server.status.label()), Style::Dim)
-                        },
-                        _ => (format!("⚠ {}", server.status.label()), Style::Bad),
-                    };
-                    let sessions = match server.sessions.len() {
-                        _ if server.status != RemoteServerStatus::Online => String::new(),
-                        1 => "1 session".to_owned(),
-                        count => format!("{} sessions", count),
-                    };
-                    let mut url = server.host.url.clone();
-                    if server.insecure {
-                        url.push_str("  (not secure)");
-                    }
-                    if let Some(index) = index_of(&Row::Server(server.host.url.clone())) {
-                        lines.push(Line::Row(
-                            index,
-                            vec![
-                                (server.host.label(), Style::Name),
-                                (status, style),
-                                (sessions, Style::Plain),
-                                (url, Style::Dim),
-                            ],
-                        ));
-                    }
-                    if let Some(error) = server.last_error.as_ref() {
-                        lines.push(Line::Problem(error.clone()));
-                    }
-                }
-                if self.servers().is_empty() {
-                    lines.push(Line::Note("None yet.".to_owned()));
-                }
-                lines.push(Line::Blank);
-                if let Some(index) = index_of(&Row::AddServer) {
-                    lines.push(Line::Action(index, "+ Add a server…".to_owned()));
-                }
-            },
-            Page::Machines => {
-                if self.connections.as_ref().map(|c| c.web_server_running) == Some(false) {
-                    lines.push(Line::Note(
-                        "This machine's web server is not running, so nobody can connect right now."
-                            .to_owned(),
-                    ));
-                    lines.push(Line::Blank);
-                }
-                lines.push(Line::Heading("Login tokens".to_owned()));
-                for token in self.incoming() {
-                    let seen = token
-                        .last_seen
-                        .as_ref()
-                        .map(|seen| format!("last seen {} UTC", seen))
-                        .unwrap_or_else(|| "never used".to_owned());
-                    let connected = match token.connections.len() {
-                        0 => "not connected".to_owned(),
-                        1 => "1 connection".to_owned(),
-                        count => format!("{} connections", count),
-                    };
-                    if let Some(index) = index_of(&Row::Token(token.name.clone())) {
-                        lines.push(Line::Row(
-                            index,
-                            vec![
-                                (token.name.clone(), Style::Name),
-                                (
-                                    if token.read_only {
-                                        "read-only"
-                                    } else {
-                                        "full access"
-                                    }
-                                    .to_owned(),
-                                    Style::Plain,
-                                ),
-                                (connected, Style::Plain),
-                                (seen, Style::Dim),
-                            ],
-                        ));
-                    }
-                    for connection in token.connections.iter() {
-                        let address = if connection.address.is_empty() {
-                            "unknown address".to_owned()
-                        } else {
-                            connection.address.clone()
-                        };
-                        let what = match connection.session.as_ref() {
-                            Some(session) => format!("{} in {}", connection.kind, session),
-                            None => connection.kind.clone(),
-                        };
-                        if let Some(index) =
-                            index_of(&Row::Connection(token.name.clone(), connection.id.clone()))
-                        {
-                            lines.push(Line::Row(
-                                index,
-                                vec![
-                                    (format!("  └ {}", address), Style::Plain),
-                                    (what, Style::Dim),
-                                ],
-                            ));
-                        }
-                    }
-                }
-                if self.incoming().is_empty() {
-                    lines.push(Line::Note(
-                        "None yet. Make one on the Share this machine page.".to_owned(),
-                    ));
-                }
-            },
+
+        lines.push(Line::Heading("Servers".to_owned()));
+        for server in self.servers() {
+            let (status, style) = match server.status {
+                RemoteServerStatus::Online if server.read_only => {
+                    ("● online, read-only".to_owned(), Style::Good)
+                },
+                RemoteServerStatus::Online => ("● online".to_owned(), Style::Good),
+                RemoteServerStatus::Connecting | RemoteServerStatus::Paused => {
+                    (format!("○ {}", server.status.label()), Style::Dim)
+                },
+                _ => (format!("⚠ {}", server.status.label()), Style::Bad),
+            };
+            let sessions = match server.sessions.len() {
+                _ if server.status != RemoteServerStatus::Online => String::new(),
+                1 => "1 session".to_owned(),
+                count => format!("{} sessions", count),
+            };
+            let mut url = server.host.url.clone();
+            if server.insecure {
+                url.push_str("  (not secure)");
+            }
+            if let Some(index) = index_of(&Row::Server(server.host.url.clone())) {
+                lines.push(Line::Row(
+                    index,
+                    vec![
+                        (server.host.label(), Style::Name),
+                        (status, style),
+                        (sessions, Style::Plain),
+                        (url, Style::Dim),
+                    ],
+                ));
+            }
+            if let Some(error) = server.last_error.as_ref() {
+                lines.push(Line::Problem(error.clone()));
+            }
+        }
+        if self.servers().is_empty() {
+            lines.push(Line::Note("None yet.".to_owned()));
+        }
+        lines.push(Line::Blank);
+        if let Some(index) = index_of(&Row::AddServer) {
+            lines.push(Line::Action(index, "+ Add a server…".to_owned()));
         }
         lines
     }
 
     fn row_description(&self, row: &Row) -> String {
         match row {
-            Row::WebServer if self.local_running() => {
-                "Other machines connect to the address below. Enter stops the web server and closes every connection.".to_owned()
-            },
-            Row::WebServer => {
-                "Enter starts the web server so other machines can connect. To start it with every session, set web_server true in the config.".to_owned()
-            },
-            Row::NewToken(false) => {
-                "Makes a token with full access to this account, like a password. Give it to the other machine; it is shown only once.".to_owned()
-            },
-            Row::NewToken(true) => {
-                "Makes a token that can only watch sessions you share (Ctrl s in the Sessions list). It is shown only once.".to_owned()
-            },
             Row::Server(url) => match self.server(url) {
-                Some(server) if server.status == RemoteServerStatus::Online => format!(
-                    "Its sessions are in the Sessions list as {}/<session>. Enter to rename it, log in again or pause it.",
-                    key_label(&server.host.label())
-                ),
-                Some(server) if server.status == RemoteServerStatus::LoginNeeded => {
-                    "Its login stopped working. Enter to log in again with a new token.".to_owned()
-                },
+                Some(server) if server.status == RemoteServerStatus::Online => format!("Its sessions are in the Sessions list as {}/<session>. Enter to rename it, log in again or pause it.", key_label(&server.host.label())),
+                Some(server) if server.status == RemoteServerStatus::LoginNeeded => "Its login stopped working. Enter to log in again with a new token.".to_owned(),
                 _ => "Enter to see its details, rename it, log in again or pause it.".to_owned(),
             },
-            Row::AddServer => {
-                "Connect to another machine running the Zellij web server. You need a connection line or login token made on that machine.".to_owned()
-            },
-            Row::Token(_) => {
-                "Enter revokes this token: it will stop working, and every machine using it will be disconnected, including open sessions.".to_owned()
-            },
-            Row::Connection(..) => {
-                "Enter closes this connection. Its token keeps working, so it can connect again.".to_owned()
-            },
+            Row::AddServer => "Connect to an external Tessera server using its address and login token or connection line.".to_owned(),
         }
     }
 
     fn row_hints(&self) -> Vec<(&'static str, &'static str)> {
         if self.menu_focused {
-            return vec![("<↓↑>", "page"), ("<→>", "open"), ("<Esc>", "close")];
+            return vec![("<→>", "open"), ("<Esc>", "close")];
         }
         let mut hints = vec![("<↓↑>", "select")];
         match self.rows().get(self.selected) {
-            Some(Row::WebServer) if self.local_running() => hints.push(("<Enter>", "stop")),
-            Some(Row::WebServer) => hints.push(("<Enter>", "start")),
-            Some(Row::NewToken(_)) => hints.push(("<Enter>", "make token")),
             Some(Row::Server(_)) => {
                 hints.push(("<Enter>", "open"));
                 hints.push(("<Del>", "forget"));
             },
             Some(Row::AddServer) => hints.push(("<Enter>", "add")),
-            Some(Row::Token(_)) => {
-                hints.push(("<Enter>", "revoke"));
-                hints.push(("<Del>", "revoke"));
-            },
-            Some(Row::Connection(..)) => hints.push(("<Enter>", "disconnect")),
             None => {},
         }
-        hints.push(("<Tab>", "next page"));
-        hints.push(("<←>", "pages"));
         hints.push(("<Esc>", "close"));
         hints
     }
@@ -1822,24 +1092,15 @@ impl Remote {
 
         let lines = self.page_lines(self.page);
         let mut widths: Vec<usize> = vec![];
-        let mut info_width = 0;
         for line in lines.iter() {
-            match line {
-                Line::Row(_, cells) => {
-                    for (column, (text, _)) in cells.iter().enumerate() {
-                        if widths.len() <= column {
-                            widths.push(0);
-                        }
-                        widths[column] = widths[column].max(text.chars().count());
+            if let Line::Row(_, cells) = line {
+                for (column, (text, _)) in cells.iter().enumerate() {
+                    if widths.len() <= column {
+                        widths.push(0);
                     }
-                },
-                Line::Info(label, _) => info_width = info_width.max(label.chars().count()),
-                _ => {},
+                    widths[column] = widths[column].max(text.chars().count());
+                }
             }
-        }
-        if let Some(first) = widths.first_mut() {
-            *first = (*first).max(info_width);
-            info_width = *first;
         }
         let selected_line = lines
             .iter()
@@ -1873,21 +1134,6 @@ impl Remote {
                 },
                 Line::Problem(text) => {
                     row_y = print_wrapped(&text, true, cx, row_y, body_end, content_width)
-                },
-                Line::Info(label, value) => {
-                    let shown = truncate_plain(
-                        &format!("{}{:<w$}{}{}", indent, label, gap(), value, w = info_width),
-                        content_width,
-                    );
-                    let label_end = ROW_INDENT + label.chars().count();
-                    print_text_with_coordinates(
-                        Text::from(shown.as_str()).dim_range(ROW_INDENT..label_end),
-                        cx,
-                        row_y,
-                        Some(content_width),
-                        None,
-                    );
-                    row_y += 1;
                 },
                 Line::Action(index, label) => {
                     let shown = pad_to(&format!("{}{}", indent, label), content_width);
@@ -1982,14 +1228,14 @@ impl Remote {
                 info.push((
                     "Certificate".to_owned(),
                     fingerprint.clone(),
-                    Some("Remembered when the server was added. If the server ever presents a different one, Zellij stops and asks you.".to_owned()),
+                    Some("Remembered when the server was added. If the server ever presents a different one, Tessera stops and asks you.".to_owned()),
                 ));
             }
             if let Some(error) = server.last_error.as_ref() {
                 info.push(("Problem".to_owned(), error.clone(), None));
             }
         } else {
-            intro = Some("On the other machine, open the session manager, press Ctrl e for Remote machines, go to Share this machine and make a login token. Paste its connection line into Address to fill in everything.");
+            intro = Some("Obtain the address and login token or connection line from the remote server administrator. Paste the connection line into Address to fill in everything.");
         }
         if let Some(expected) = form.expected_fingerprint.as_ref() {
             info.push((
@@ -2147,17 +1393,10 @@ impl Remote {
     }
 
     pub fn handle_timer(&mut self) -> bool {
-        let view = self
-            .token_view
-            .as_mut()
-            .map(|view| view.group.handle_timer())
-            .unwrap_or(false);
-        let dialog = match self.dialog.as_mut() {
+        match self.dialog.as_mut() {
             Some(Dialog::Form(form)) => form.group.handle_timer(),
-            Some(Dialog::NewToken(form)) => form.group.handle_timer(),
             _ => false,
-        };
-        view || dialog
+        }
     }
 
     pub fn tab_entry(&self) -> Vec<(String, bool)> {
@@ -2218,36 +1457,6 @@ fn print_wrapped(
         y += 1;
     }
     y
-}
-
-fn render_buttons<K: Clone + PartialEq>(
-    group: &mut FocusGroup<K>,
-    keys: &[K],
-    x: usize,
-    y: usize,
-    width: usize,
-) {
-    let total: usize = keys
-        .iter()
-        .filter_map(|key| group.button(key).map(|b| b.natural_width()))
-        .sum::<usize>()
-        + BUTTON_GAP * keys.len().saturating_sub(1);
-    let mut button_x = x + width.saturating_sub(total) / 2;
-    for key in keys {
-        if let Some(button) = group.button_mut(key) {
-            let button_width = button.natural_width();
-            button.render(button_x, y);
-            button_x += button_width + BUTTON_GAP;
-        }
-    }
-}
-
-fn chunk(text: &str, width: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    chars
-        .chunks(width.max(1))
-        .map(|part| part.iter().collect())
-        .collect()
 }
 
 fn gap() -> &'static str {
@@ -2330,6 +1539,30 @@ mod tests {
     }
 
     #[test]
+    fn remote_management_only_offers_outbound_servers() {
+        let mut remote = Remote::default();
+        remote.update(RemoteConnections {
+            servers: vec![server(
+                "https://box:8082",
+                "box",
+                RemoteServerStatus::Online,
+                &["work"],
+            )],
+            ..Default::default()
+        });
+        assert_eq!(
+            Page::ALL.len(),
+            1,
+            "local hosting pages must be unavailable"
+        );
+        assert_eq!(
+            remote.rows_of(Page::Servers),
+            vec![Row::Server("https://box:8082".to_owned()), Row::AddServer]
+        );
+        assert_eq!(remote.listed_sessions()[0].key, "box/work");
+    }
+
+    #[test]
     fn online_servers_list_their_sessions_with_keys_no_local_session_can_have() {
         let mut remote = Remote::default();
         remote.update(RemoteConnections {
@@ -2352,9 +1585,10 @@ mod tests {
 
     #[test]
     fn adding_waits_for_the_certificate_then_closes_once_logged_in() {
+        let _host = crate::test_host::bind();
         let mut remote = Remote::default();
         remote.open();
-        remote.dialog = Some(Dialog::Form(ServerForm::add()));
+        remote.dialog = Some(Dialog::Form(Box::new(ServerForm::add())));
         if let Some(Dialog::Form(form)) = remote.dialog.as_mut() {
             form.waiting = true;
         }
@@ -2382,8 +1616,11 @@ mod tests {
 
     #[test]
     fn a_failed_login_keeps_the_form_open_with_the_reason() {
-        let mut remote = Remote::default();
-        remote.dialog = Some(Dialog::Form(ServerForm::add()));
+        let mut remote = Remote {
+            dialog: Some(Dialog::Form(Box::new(ServerForm::add()))),
+            ..Remote::default()
+        };
+
         if let Some(Dialog::Form(form)) = remote.dialog.as_mut() {
             form.waiting = true;
         }
@@ -2407,8 +1644,11 @@ mod tests {
 
     #[test]
     fn pasting_fills_the_focused_field_without_line_breaks() {
-        let mut remote = Remote::default();
-        remote.dialog = Some(Dialog::Form(ServerForm::add()));
+        let mut remote = Remote {
+            dialog: Some(Dialog::Form(Box::new(ServerForm::add()))),
+            ..Remote::default()
+        };
+
         if let Some(Dialog::Form(form)) = remote.dialog.as_mut() {
             form.group.focus(&Field::Token);
         }
@@ -2426,8 +1666,11 @@ mod tests {
 
     #[test]
     fn pasting_a_connection_line_fills_the_whole_form() {
-        let mut remote = Remote::default();
-        remote.dialog = Some(Dialog::Form(ServerForm::add()));
+        let mut remote = Remote {
+            dialog: Some(Dialog::Form(Box::new(ServerForm::add()))),
+            ..Remote::default()
+        };
+
         let line = ConnectionLine {
             url: "https://box.lan:8082".to_owned(),
             token: "tok-1".to_owned(),
@@ -2447,37 +1690,11 @@ mod tests {
     }
 
     #[test]
-    fn the_connection_line_needs_the_running_web_server() {
-        let mut remote = Remote::default();
-        remote.update(RemoteConnections {
-            new_token: Some(zellij_tile::prelude::remote::NewToken {
-                name: "token_1".to_owned(),
-                token: "tok".to_owned(),
-                read_only: false,
-            }),
-            ..Default::default()
-        });
-        assert_eq!(remote.connection_line(), None);
-        assert_eq!(remote.token_buttons(), vec!["Copy token", "Done"]);
-        let mut running = remote.connections.clone().unwrap();
-        running.local_server = zellij_tile::prelude::remote::LocalWebServer {
-            running: true,
-            url: Some("https://box:8082".to_owned()),
-            fingerprint: Some("AB".to_owned()),
-            ..Default::default()
-        };
-        remote.update(running);
-        assert_eq!(
-            remote.connection_line().as_deref(),
-            Some("zellij-remote https://box:8082 token=tok fingerprint=AB")
-        );
-    }
-
-    #[test]
     fn escape_clears_a_filled_field_first_and_cancels_once_it_is_empty() {
+        let _host = crate::test_host::bind();
         let mut remote = Remote::default();
         remote.open();
-        remote.dialog = Some(Dialog::Form(ServerForm::add()));
+        remote.dialog = Some(Dialog::Form(Box::new(ServerForm::add())));
         let line = ConnectionLine {
             url: "https://box.lan:8082".to_owned(),
             token: "tok-1".to_owned(),
@@ -2528,90 +1745,8 @@ mod tests {
     #[test]
     fn the_confirmations_say_what_will_happen() {
         let mut remote = Remote::default();
-        let message = |remote: &Remote| {
-            remote
-                .confirm
-                .as_ref()
-                .map(|(_, dialog)| format!("{:?}", dialog))
-                .unwrap_or_default()
-        };
-        remote.ask(Confirm::Block("laptop".to_owned()));
-        let revoke = message(&remote);
-        assert!(revoke.contains("Revoke this token?"), "{}", revoke);
-        assert!(revoke.contains("will stop working for good"), "{}", revoke);
-        assert!(revoke.contains("will be disconnected"), "{}", revoke);
-        assert!(!revoke.contains("Block"), "{}", revoke);
         remote.ask(Confirm::Forget("https://box:8082".to_owned()));
-        assert!(message(&remote).contains("will be removed"));
-        remote.ask(Confirm::Disconnect("1".to_owned()));
-        assert!(message(&remote).contains("will be closed"));
-        assert!(message(&remote).contains("will keep working"));
-    }
-
-    #[test]
-    fn reopening_never_shows_a_token_made_earlier() {
-        let mut remote = Remote::default();
-        remote.update(RemoteConnections {
-            new_token: Some(NewToken {
-                name: "token_1".to_owned(),
-                token: "old".to_owned(),
-                read_only: false,
-            }),
-            ..Default::default()
-        });
-        assert!(remote.shows_new_token());
-        remote.open();
-        assert!(!remote.shows_new_token());
-        remote.update(RemoteConnections {
-            new_token: Some(NewToken {
-                name: "token_2".to_owned(),
-                token: "new".to_owned(),
-                read_only: false,
-            }),
-            ..Default::default()
-        });
-        assert!(remote.shows_new_token());
-    }
-
-    #[test]
-    fn the_list_has_servers_then_machines_connected_here() {
-        let mut remote = Remote::default();
-        remote.update(RemoteConnections {
-            servers: vec![server(
-                "https://a:1",
-                "box",
-                RemoteServerStatus::Online,
-                &[],
-            )],
-            incoming: vec![IncomingToken {
-                name: "laptop".to_owned(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        });
-        assert_eq!(
-            remote.rows_of(Page::Here),
-            vec![Row::WebServer, Row::NewToken(false), Row::NewToken(true)]
-        );
-        assert_eq!(
-            remote.rows_of(Page::Servers),
-            vec![Row::Server("https://a:1".to_owned()), Row::AddServer]
-        );
-        assert_eq!(
-            remote.rows_of(Page::Machines),
-            vec![Row::Token("laptop".to_owned())]
-        );
-        remote.open();
-        assert!(remote.menu_focused);
-        remote.handle_key(&KeyWithModifier::new(BareKey::Enter));
-        assert!(!remote.menu_focused);
-        assert!(matches!(remote.dialog, Some(Dialog::List)));
-        remote.open_page(Page::Servers);
-        remote.handle_key(&KeyWithModifier::new(BareKey::Tab));
-        assert_eq!(remote.page, Page::Here);
-        remote.handle_key(&KeyWithModifier::new(BareKey::Left));
-        assert!(remote.menu_focused);
-        remote.handle_key(&KeyWithModifier::new(BareKey::Down));
-        assert_eq!(remote.page, Page::Machines);
+        let message = format!("{:?}", remote.confirm.as_ref().unwrap().1);
+        assert!(message.contains("will be removed"));
     }
 }

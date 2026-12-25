@@ -170,7 +170,7 @@ fn component_text(component: &str) -> String {
     if name != "text" && name != "ribbon" {
         return OTHER_COMPONENT.to_string();
     }
-    let Some(payload) = params.last() else {
+    let Some(payload) = params.next_back() else {
         return String::new();
     };
     let flags: String = payload

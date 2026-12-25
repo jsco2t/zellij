@@ -35,7 +35,7 @@ pub fn end_on_console_event(end: impl Fn() + Send + Sync + 'static) {
     }
     if unsafe { SetConsoleCtrlHandler(Some(on_event), 1) } == 0 {
         report!(
-            "failed to watch the console, so Ctrl+C or closing it will end Zellij \
+            "failed to watch the console, so Ctrl+C or closing it will end Tessera \
              abruptly"
         );
     }

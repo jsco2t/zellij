@@ -35,7 +35,7 @@ fn the_fake_session_bus_serves_every_connection_and_records_their_calls() {
                 "/org/freedesktop/Notifications",
                 NOTIFICATIONS,
                 "Notify",
-                vec![Value::str("Zellij"), Value::U32(0)],
+                vec![Value::str("Tessera"), Value::U32(0)],
             ),
             Duration::from_secs(2),
         )

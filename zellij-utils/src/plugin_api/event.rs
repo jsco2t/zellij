@@ -1,5 +1,7 @@
 pub use super::generated_api::api::{
-    action::{Action as ProtobufAction, Position as ProtobufPosition},
+    action::{
+        Action as ProtobufAction, ActionName as ProtobufActionName, Position as ProtobufPosition,
+    },
     event::{
         context_menu_action::Action as ProtobufContextMenuActionKind,
         event::Payload as ProtobufEventPayload,
@@ -50,12 +52,9 @@ pub use super::generated_api::api::{
         PluginSettingsEntry as ProtobufPluginSettingsEntry,
         PromptResultPayload as ProtobufPromptResultPayload,
         ResurrectableSession as ProtobufResurrectableSession, SelectedText as ProtobufSelectedText,
-        SessionManifest as ProtobufSessionManifest,
-        SoftKeyboardVisibilityChangedPayload as ProtobufSoftKeyboardVisibilityChangedPayload,
-        SyntaxError as ProtobufSyntaxError, TabInfo as ProtobufTabInfo,
-        TabMetadata as ProtobufTabMetadata, UserActionPayload as ProtobufUserActionPayload,
-        WebServerStatusPayload as ProtobufWebServerStatusPayload, WebSharing as ProtobufWebSharing,
-        *,
+        SessionManifest as ProtobufSessionManifest, SyntaxError as ProtobufSyntaxError,
+        TabInfo as ProtobufTabInfo, TabMetadata as ProtobufTabMetadata,
+        UserActionPayload as ProtobufUserActionPayload, *,
     },
     input_mode::InputMode as ProtobufInputMode,
     key::Key as ProtobufKey,
@@ -74,7 +73,7 @@ use crate::data::{
     NestedSessionKeybindsError, NestedSessionKeybindsResponse, PaneContents, PaneId, PaneInfo,
     PaneManifest, PaneMetadata, PaneScrollbackResponse, PermissionStatus, PluginCapabilities,
     PluginInfo, PluginSettingsEntry, SelectedText, SessionInfo, SettingKey, Style, StyledText,
-    TabInfo, TabMetadata, WebServerStatus, WebSharing,
+    TabInfo, TabMetadata,
 };
 #[allow(hidden_glob_reexports)]
 use crate::data::{HostId, LiveViewRelease, MirrorClosedReason, MirrorState, PaneAddress};
@@ -84,7 +83,6 @@ use crate::input::actions::Action;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::TryFrom;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
@@ -267,7 +265,7 @@ impl TryFrom<ProtobufEvent> for Event {
         match ProtobufEventType::try_from(protobuf_event.name).ok() {
             Some(ProtobufEventType::ModeUpdate) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::ModeUpdatePayload(protobuf_mode_update_payload)) => {
-                    let mode_info: ModeInfo = protobuf_mode_update_payload.try_into()?;
+                    let mode_info: ModeInfo = (*protobuf_mode_update_payload).try_into()?;
                     Ok(Event::ModeUpdate(mode_info))
                 },
                 _ => Err("Malformed payload for the ModeUpdate Event"),
@@ -313,6 +311,12 @@ impl TryFrom<ProtobufEvent> for Event {
                     Ok(Event::Mouse(protobuf_mouse.try_into()?))
                 },
                 _ => Err("Malformed payload for the Mouse Event"),
+            },
+            Some(ProtobufEventType::ClientTimer) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::ClientTimerPayload(seconds)) => {
+                    Ok(Event::ClientTimer(seconds))
+                },
+                _ => Err("Malformed payload for the ClientTimer Event"),
             },
             Some(ProtobufEventType::Timer) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::TimerPayload(seconds)) => {
@@ -427,10 +431,7 @@ impl TryFrom<ProtobufEvent> for Event {
                     {
                         resurrectable_sessions.push(protobuf_resurrectable_session.into());
                     }
-                    Ok(Event::SessionUpdate(
-                        session_infos,
-                        resurrectable_sessions.into(),
-                    ))
+                    Ok(Event::SessionUpdate(session_infos, resurrectable_sessions))
                 },
                 _ => Err("Malformed payload for the SessionUpdate Event"),
             },
@@ -638,23 +639,9 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the PromptResult Event"),
             },
-            Some(ProtobufEventType::WebServerStatus) => match protobuf_event.payload {
-                Some(ProtobufEventPayload::WebServerStatusPayload(web_server_status)) => {
-                    Ok(Event::WebServerStatus(web_server_status.try_into()?))
-                },
-                _ => Err("Malformed payload for the WebServerStatus Event"),
-            },
             Some(ProtobufEventType::BeforeClose) => match protobuf_event.payload {
                 None => Ok(Event::BeforeClose),
                 _ => Err("Malformed payload for the BeforeClose Event"),
-            },
-            Some(ProtobufEventType::FailedToStartWebServer) => match protobuf_event.payload {
-                Some(ProtobufEventPayload::FailedToStartWebServerPayload(
-                    failed_to_start_web_server_payload,
-                )) => Ok(Event::FailedToStartWebServer(
-                    failed_to_start_web_server_payload.error,
-                )),
-                _ => Err("Malformed payload for the FailedToStartWebServer Event"),
             },
             Some(ProtobufEventType::InterceptedKeyPress) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::KeyPayload(protobuf_key)) => {
@@ -1043,6 +1030,15 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the NestedSessionEnded Event"),
             },
+            Some(ProtobufEventType::ResolvedKeybinds) => {
+                let keybinds = match protobuf_event.payload {
+                    Some(event::Payload::ResolvedKeybindsPayload(bytes)) => {
+                        super::keybinding_metadata::decode(&bytes)
+                    },
+                    _ => None,
+                };
+                Ok(Event::ResolvedKeybinds(keybinds))
+            },
             Some(ProtobufEventType::InitialKeybinds) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::InitialKeybindsPayload(p)) => {
                     Ok(Event::InitialKeybinds(keybinds_from_protobuf(p.keybinds)))
@@ -1057,14 +1053,6 @@ impl TryFrom<ProtobufEvent> for Event {
                     Ok(Event::HostTerminalThemeChanged(mode.into()))
                 },
                 _ => Err("Malformed payload for HostTerminalThemeChanged Event"),
-            },
-            Some(ProtobufEventType::SoftKeyboardVisibilityChanged) => {
-                match protobuf_event.payload {
-                    Some(ProtobufEventPayload::SoftKeyboardVisibilityChangedPayload(p)) => {
-                        Ok(Event::SoftKeyboardVisibilityChanged(p.visible))
-                    },
-                    _ => Err("Malformed payload for SoftKeyboardVisibilityChanged Event"),
-                }
             },
             Some(ProtobufEventType::HintText) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::HintTextPayload(p)) => {
@@ -1112,7 +1100,7 @@ impl TryFrom<ClientInfo> for ProtobufClientInfo {
     type Error = &'static str;
     fn try_from(client_info: ClientInfo) -> Result<Self, &'static str> {
         Ok(ProtobufClientInfo {
-            client_id: client_info.client_id as u32,
+            client_id: client_info.client_id,
             pane_id: Some(client_info.pane_id.try_into()?),
             running_command: client_info.running_command,
             is_current_client: client_info.is_current_client,
@@ -1128,9 +1116,9 @@ impl TryFrom<Event> for ProtobufEvent {
                 let protobuf_mode_update_payload = mode_info.try_into()?;
                 Ok(ProtobufEvent {
                     name: ProtobufEventType::ModeUpdate as i32,
-                    payload: Some(event::Payload::ModeUpdatePayload(
+                    payload: Some(event::Payload::ModeUpdatePayload(Box::new(
                         protobuf_mode_update_payload,
-                    )),
+                    ))),
                 })
             },
             Event::TabUpdate(tab_infos) => {
@@ -1186,6 +1174,10 @@ impl TryFrom<Event> for ProtobufEvent {
                     payload: Some(event::Payload::MouseEventPayload(protobuf_mouse_payload)),
                 })
             },
+            Event::ClientTimer(seconds) => Ok(ProtobufEvent {
+                name: ProtobufEventType::ClientTimer as i32,
+                payload: Some(event::Payload::ClientTimerPayload(seconds)),
+            }),
             Event::Timer(seconds) => Ok(ProtobufEvent {
                 name: ProtobufEventType::Timer as i32,
                 payload: Some(event::Payload::TimerPayload(seconds as f32)),
@@ -1513,21 +1505,9 @@ impl TryFrom<Event> for ProtobufEvent {
                     },
                 )),
             }),
-            Event::WebServerStatus(web_server_status) => Ok(ProtobufEvent {
-                name: ProtobufEventType::WebServerStatus as i32,
-                payload: Some(event::Payload::WebServerStatusPayload(
-                    ProtobufWebServerStatusPayload::try_from(web_server_status)?,
-                )),
-            }),
             Event::BeforeClose => Ok(ProtobufEvent {
                 name: ProtobufEventType::BeforeClose as i32,
                 payload: None,
-            }),
-            Event::FailedToStartWebServer(error) => Ok(ProtobufEvent {
-                name: ProtobufEventType::FailedToStartWebServer as i32,
-                payload: Some(event::Payload::FailedToStartWebServerPayload(
-                    FailedToStartWebServerPayload { error },
-                )),
             }),
             Event::InterceptedKeyPress(key) => Ok(ProtobufEvent {
                 name: ProtobufEventType::InterceptedKeyPress as i32,
@@ -1545,9 +1525,9 @@ impl TryFrom<Event> for ProtobufEvent {
                     .map_err(|_| "Failed to convert Action to protobuf")?;
                 let protobuf_payload = ProtobufUserActionPayload {
                     action: Some(protobuf_action),
-                    client_id: client_id as u32,
+                    client_id,
                     terminal_id,
-                    cli_client_id: cli_client_id.map(|id| id as u32),
+                    cli_client_id,
                 };
                 Ok(ProtobufEvent {
                     name: ProtobufEventType::UserAction as i32,
@@ -1555,7 +1535,16 @@ impl TryFrom<Event> for ProtobufEvent {
                 })
             },
             Event::ActionComplete(action, pane_id, context) => {
-                let protobuf_action = action.try_into()?;
+                // Completion uses a no-op marker, without changing the legacy
+                // action codec or legacy keybinding discovery.
+                let protobuf_action = if action == Action::NoOp {
+                    ProtobufAction {
+                        name: ProtobufActionName::NoOp as i32,
+                        optional_payload: None,
+                    }
+                } else {
+                    action.try_into()?
+                };
                 let protobuf_pane_id = pane_id.map(|id| id.try_into()).transpose()?;
                 let context_items: Vec<ProtobufContextItem> = context
                     .into_iter()
@@ -1696,8 +1685,7 @@ impl TryFrom<Event> for ProtobufEvent {
                     .to_str()
                     .ok_or("Failed to convert PathBuf to string")?
                     .to_string();
-                let focused_client_ids_u32: Vec<u32> =
-                    focused_client_ids.into_iter().map(|id| id as u32).collect();
+                let focused_client_ids_u32: Vec<u32> = focused_client_ids.into_iter().collect();
                 let cwd_changed_payload = ProtobufCwdChangedPayload {
                     pane_id: Some(protobuf_pane_id),
                     new_cwd: new_cwd_string,
@@ -1710,8 +1698,7 @@ impl TryFrom<Event> for ProtobufEvent {
             },
             Event::CommandChanged(pane_id, command, is_foreground, focused_client_ids) => {
                 let protobuf_pane_id: ProtobufPaneId = pane_id.try_into()?;
-                let focused_client_ids_u32: Vec<u32> =
-                    focused_client_ids.into_iter().map(|id| id as u32).collect();
+                let focused_client_ids_u32: Vec<u32> = focused_client_ids.into_iter().collect();
                 let payload = ProtobufCommandChangedPayload {
                     pane_id: Some(protobuf_pane_id),
                     command,
@@ -1789,15 +1776,6 @@ impl TryFrom<Event> for ProtobufEvent {
                 Ok(ProtobufEvent {
                     name: ProtobufEventType::HostTerminalThemeChanged as i32,
                     payload: Some(event::Payload::HostTerminalThemeChangedPayload(payload)),
-                })
-            },
-            Event::SoftKeyboardVisibilityChanged(visible) => {
-                let payload = ProtobufSoftKeyboardVisibilityChangedPayload { visible };
-                Ok(ProtobufEvent {
-                    name: ProtobufEventType::SoftKeyboardVisibilityChanged as i32,
-                    payload: Some(event::Payload::SoftKeyboardVisibilityChangedPayload(
-                        payload,
-                    )),
                 })
             },
             Event::HintText(hint_text) => {
@@ -1925,7 +1903,7 @@ impl TryFrom<Event> for ProtobufEvent {
                             tab_count: context.tab_count as u32,
                             line: context.line as u32,
                             column: context.column as u32,
-                            client_id: context.client_id as u32,
+                            client_id: context.client_id,
                             entries: protobuf_entries,
                             paste_shortcut: context.paste_shortcut,
                         },
@@ -1948,6 +1926,12 @@ impl TryFrom<Event> for ProtobufEvent {
                         keys: keys.iter().map(|key| key.id()).collect(),
                     },
                 )),
+            }),
+            Event::ResolvedKeybinds(keybinds) => Ok(ProtobufEvent {
+                name: ProtobufEventType::ResolvedKeybinds as i32,
+                payload: keybinds
+                    .and_then(super::keybinding_metadata::encode)
+                    .map(event::Payload::ResolvedKeybindsPayload),
             }),
             Event::InitialKeybinds(keybinds) => {
                 let protobuf_keybinds = keybinds_to_protobuf(keybinds);
@@ -1980,6 +1964,7 @@ impl TryFrom<SessionInfo> for ProtobufSessionManifest {
         }
         Ok(ProtobufSessionManifest {
             name: session_info.name,
+            session_id: session_info.session_id,
             panes: protobuf_pane_manifests,
             tabs: session_info
                 .tabs
@@ -1996,20 +1981,17 @@ impl TryFrom<SessionInfo> for ProtobufSessionManifest {
             plugins: session_info
                 .plugins
                 .into_iter()
-                .map(|p| ProtobufPluginInfo::from(p))
+                .map(ProtobufPluginInfo::from)
                 .collect(),
-            web_clients_allowed: session_info.web_clients_allowed,
-            web_sharing_disabled: session_info.web_sharing_disabled,
-            web_client_count: session_info.web_client_count as u32,
             tab_history: session_info
                 .tab_history
                 .into_iter()
-                .map(|t| ProtobufClientTabHistory::from(t))
+                .map(ProtobufClientTabHistory::from)
                 .collect(),
             pane_history: session_info
                 .pane_history
                 .into_iter()
-                .map(|p| ProtobufClientPaneHistory::from(p))
+                .map(ProtobufClientPaneHistory::from)
                 .collect(),
             creation_time: session_info.creation_time.as_secs(),
             attention_muted: session_info.attention_muted,
@@ -2020,7 +2002,7 @@ impl TryFrom<SessionInfo> for ProtobufSessionManifest {
 impl From<(ClientId, Vec<usize>)> for ProtobufClientTabHistory {
     fn from((client_id, tab_history): (ClientId, Vec<usize>)) -> ProtobufClientTabHistory {
         ProtobufClientTabHistory {
-            client_id: client_id as u32,
+            client_id,
             tab_history: tab_history.into_iter().map(|t| t as u32).collect(),
         }
     }
@@ -2029,7 +2011,7 @@ impl From<(ClientId, Vec<usize>)> for ProtobufClientTabHistory {
 impl From<(ClientId, Vec<PaneId>)> for ProtobufClientPaneHistory {
     fn from((client_id, pane_history): (ClientId, Vec<PaneId>)) -> ProtobufClientPaneHistory {
         ProtobufClientPaneHistory {
-            client_id: client_id as u32,
+            client_id,
             pane_history: pane_history
                 .into_iter()
                 .filter_map(|p| p.try_into().ok())
@@ -2105,6 +2087,7 @@ impl TryFrom<ProtobufSessionManifest> for SessionInfo {
         }
         Ok(SessionInfo {
             name: protobuf_session_manifest.name,
+            session_id: protobuf_session_manifest.session_id,
             tabs: protobuf_session_manifest
                 .tabs
                 .iter()
@@ -2119,13 +2102,10 @@ impl TryFrom<ProtobufSessionManifest> for SessionInfo {
                 .filter_map(|l| LayoutInfo::try_from(l).ok())
                 .collect(),
             plugins,
-            web_clients_allowed: protobuf_session_manifest.web_clients_allowed,
-            web_client_count: protobuf_session_manifest.web_client_count as usize,
             tab_history,
             pane_history,
             creation_time: Duration::from_secs(protobuf_session_manifest.creation_time),
             attention_muted: protobuf_session_manifest.attention_muted,
-            web_sharing_disabled: protobuf_session_manifest.web_sharing_disabled,
         })
     }
 }
@@ -2290,10 +2270,12 @@ impl TryFrom<ProtobufLayoutParsingError> for crate::data::LayoutParsingError {
         match protobuf.error_type.ok_or("Missing error_type")? {
             ProtobufLayoutParsingErrorType::KdlError(kdl_variant) => {
                 Ok(crate::data::LayoutParsingError::KdlError {
-                    kdl_error: kdl_variant
-                        .kdl_error
-                        .ok_or("Missing kdl_error")?
-                        .try_into()?,
+                    kdl_error: Box::new(
+                        kdl_variant
+                            .kdl_error
+                            .ok_or("Missing kdl_error")?
+                            .try_into()?,
+                    ),
                     file_name: kdl_variant.file_name,
                     source_code: kdl_variant.source_code,
                 })
@@ -2314,7 +2296,7 @@ impl TryFrom<crate::data::LayoutParsingError> for ProtobufLayoutParsingError {
                 file_name,
                 source_code,
             } => ProtobufLayoutParsingErrorType::KdlError(ProtobufKdlErrorVariant {
-                kdl_error: Some(kdl_error.try_into()?),
+                kdl_error: Some((*kdl_error).try_into()?),
                 file_name,
                 source_code,
             }),
@@ -2647,7 +2629,7 @@ impl TryFrom<PaneInfo> for ProtobufPaneInfo {
                 .index_in_pane_group
                 .iter()
                 .map(|(&client_id, &index)| IndexInPaneGroup {
-                    client_id: client_id as u32,
+                    client_id,
                     index: index as u32,
                 })
                 .collect(),
@@ -2669,6 +2651,10 @@ impl TryFrom<ProtobufTabInfo> for TabInfo {
     type Error = &'static str;
     fn try_from(protobuf_tab_info: ProtobufTabInfo) -> Result<Self, &'static str> {
         Ok(TabInfo {
+            focused_pane: protobuf_tab_info
+                .focused_pane
+                .map(TryInto::try_into)
+                .transpose()?,
             position: protobuf_tab_info.position as usize,
             name: protobuf_tab_info.name,
             active: protobuf_tab_info.active,
@@ -2710,6 +2696,7 @@ impl TryFrom<TabInfo> for ProtobufTabInfo {
     type Error = &'static str;
     fn try_from(tab_info: TabInfo) -> Result<Self, &'static str> {
         Ok(ProtobufTabInfo {
+            focused_pane: tab_info.focused_pane.map(TryInto::try_into).transpose()?,
             position: tab_info.position as u32,
             name: tab_info.name,
             active: tab_info.active,
@@ -2717,11 +2704,7 @@ impl TryFrom<TabInfo> for ProtobufTabInfo {
             is_fullscreen_active: tab_info.is_fullscreen_active,
             is_sync_panes_active: tab_info.is_sync_panes_active,
             are_floating_panes_visible: tab_info.are_floating_panes_visible,
-            other_focused_clients: tab_info
-                .other_focused_clients
-                .iter()
-                .map(|c| *c as u32)
-                .collect(),
+            other_focused_clients: tab_info.other_focused_clients.to_vec(),
             other_focused_client_slots: tab_info
                 .other_focused_client_slots
                 .iter()
@@ -2763,32 +2746,13 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             .and_then(|m| m.try_into().ok())
             .ok_or("malformed payload for mode_info")?;
         let session_name = protobuf_mode_update_payload.session_name;
-        let editor = protobuf_mode_update_payload
-            .editor
-            .map(|e| PathBuf::from(e));
-        let shell = protobuf_mode_update_payload.shell.map(|s| PathBuf::from(s));
-        let web_clients_allowed = protobuf_mode_update_payload.web_clients_allowed;
-        let web_sharing = protobuf_mode_update_payload
-            .web_sharing
-            .and_then(|w| ProtobufWebSharing::try_from(w).ok())
-            .map(|w| w.into());
+        let editor = protobuf_mode_update_payload.editor.map(PathBuf::from);
+        let shell = protobuf_mode_update_payload.shell.map(PathBuf::from);
         let capabilities = PluginCapabilities {
             arrow_fonts: protobuf_mode_update_payload.arrow_fonts_support,
         };
         let currently_marking_pane_group =
             protobuf_mode_update_payload.currently_marking_pane_group;
-        let is_web_client = protobuf_mode_update_payload.is_web_client;
-
-        let web_server_ip = protobuf_mode_update_payload
-            .web_server_ip
-            .as_ref()
-            .and_then(|web_server_ip| IpAddr::from_str(web_server_ip).ok());
-
-        let web_server_port = protobuf_mode_update_payload
-            .web_server_port
-            .map(|w| w as u16);
-
-        let web_server_capability = protobuf_mode_update_payload.web_server_capability;
 
         let pane_frame_style = protobuf_mode_update_payload
             .pane_frame_style
@@ -2824,13 +2788,7 @@ impl TryFrom<ProtobufModeUpdatePayload> for ModeInfo {
             base_mode,
             editor,
             shell,
-            web_clients_allowed,
-            web_sharing,
             currently_marking_pane_group,
-            is_web_client,
-            web_server_ip,
-            web_server_port,
-            web_server_capability,
             pane_frame_style,
             session_dimmed,
             session_ancestry,
@@ -2857,13 +2815,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
         let session_name = mode_info.session_name;
         let editor = mode_info.editor.map(|e| e.display().to_string());
         let shell = mode_info.shell.map(|s| s.display().to_string());
-        let web_clients_allowed = mode_info.web_clients_allowed;
-        let web_sharing = mode_info.web_sharing.map(|w| w as i32);
         let currently_marking_pane_group = mode_info.currently_marking_pane_group;
-        let is_web_client = mode_info.is_web_client;
-        let web_server_ip = mode_info.web_server_ip.map(|i| format!("{}", i));
-        let web_server_port = mode_info.web_server_port.map(|p| p as u32);
-        let web_server_capability = mode_info.web_server_capability;
         let pane_frame_style = mode_info.pane_frame_style.map(|p| {
             let protobuf_pane_frame_style: ProtobufPaneFrameStyle = p.into();
             protobuf_pane_frame_style as i32
@@ -2894,13 +2846,7 @@ impl TryFrom<ModeInfo> for ProtobufModeUpdatePayload {
             base_mode: base_mode.map(|b_m| b_m as i32),
             editor,
             shell,
-            web_clients_allowed,
-            web_sharing,
             currently_marking_pane_group,
-            is_web_client,
-            web_server_ip,
-            web_server_port,
-            web_server_capability,
             pane_frame_style,
             session_dimmed,
             ancestry: session_ancestry,
@@ -2954,6 +2900,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::Key => EventType::Key,
             ProtobufEventType::Mouse => EventType::Mouse,
             ProtobufEventType::Timer => EventType::Timer,
+            ProtobufEventType::ClientTimer => EventType::ClientTimer,
             ProtobufEventType::CopyToClipboard => EventType::CopyToClipboard,
             ProtobufEventType::SystemClipboardFailure => EventType::SystemClipboardFailure,
             ProtobufEventType::InputReceived => EventType::InputReceived,
@@ -2979,9 +2926,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::FailedToChangeHostFolder => EventType::FailedToChangeHostFolder,
             ProtobufEventType::PastedText => EventType::PastedText,
             ProtobufEventType::ConfigWasWrittenToDisk => EventType::ConfigWasWrittenToDisk,
-            ProtobufEventType::WebServerStatus => EventType::WebServerStatus,
             ProtobufEventType::BeforeClose => EventType::BeforeClose,
-            ProtobufEventType::FailedToStartWebServer => EventType::FailedToStartWebServer,
             ProtobufEventType::InterceptedKeyPress => EventType::InterceptedKeyPress,
             ProtobufEventType::PaneRenderReport => EventType::PaneRenderReport,
             ProtobufEventType::UserAction => EventType::UserAction,
@@ -3004,10 +2949,8 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::PluginConfigurationChanged => EventType::PluginConfigurationChanged,
             ProtobufEventType::HighlightClicked => EventType::HighlightClicked,
             ProtobufEventType::InitialKeybinds => EventType::InitialKeybinds,
+            ProtobufEventType::ResolvedKeybinds => EventType::ResolvedKeybinds,
             ProtobufEventType::HostTerminalThemeChanged => EventType::HostTerminalThemeChanged,
-            ProtobufEventType::SoftKeyboardVisibilityChanged => {
-                EventType::SoftKeyboardVisibilityChanged
-            },
             ProtobufEventType::HintText => EventType::HintText,
             ProtobufEventType::ActivePaneScroll => EventType::ActivePaneScroll,
             ProtobufEventType::NestedSessionModeUpdate => EventType::NestedSessionModeUpdate,
@@ -3037,6 +2980,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::Key => ProtobufEventType::Key,
             EventType::Mouse | EventType::MouseWithModifiers => ProtobufEventType::Mouse,
             EventType::Timer => ProtobufEventType::Timer,
+            EventType::ClientTimer => ProtobufEventType::ClientTimer,
             EventType::CopyToClipboard => ProtobufEventType::CopyToClipboard,
             EventType::SystemClipboardFailure => ProtobufEventType::SystemClipboardFailure,
             EventType::InputReceived => ProtobufEventType::InputReceived,
@@ -3062,9 +3006,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::FailedToChangeHostFolder => ProtobufEventType::FailedToChangeHostFolder,
             EventType::PastedText => ProtobufEventType::PastedText,
             EventType::ConfigWasWrittenToDisk => ProtobufEventType::ConfigWasWrittenToDisk,
-            EventType::WebServerStatus => ProtobufEventType::WebServerStatus,
             EventType::BeforeClose => ProtobufEventType::BeforeClose,
-            EventType::FailedToStartWebServer => ProtobufEventType::FailedToStartWebServer,
             EventType::InterceptedKeyPress => ProtobufEventType::InterceptedKeyPress,
             EventType::PaneRenderReport => ProtobufEventType::PaneRenderReport,
             EventType::UserAction => ProtobufEventType::UserAction,
@@ -3087,10 +3029,8 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::PluginConfigurationChanged => ProtobufEventType::PluginConfigurationChanged,
             EventType::HighlightClicked => ProtobufEventType::HighlightClicked,
             EventType::InitialKeybinds => ProtobufEventType::InitialKeybinds,
+            EventType::ResolvedKeybinds => ProtobufEventType::ResolvedKeybinds,
             EventType::HostTerminalThemeChanged => ProtobufEventType::HostTerminalThemeChanged,
-            EventType::SoftKeyboardVisibilityChanged => {
-                ProtobufEventType::SoftKeyboardVisibilityChanged
-            },
             EventType::HintText => ProtobufEventType::HintText,
             EventType::ActivePaneScroll => ProtobufEventType::ActivePaneScroll,
             EventType::NestedSessionModeUpdate => ProtobufEventType::NestedSessionModeUpdate,
@@ -3306,13 +3246,7 @@ fn serialize_mode_update_event_with_non_default_values() {
         base_mode: Some(InputMode::Locked),
         editor: Some(PathBuf::from("my_awesome_editor")),
         shell: Some(PathBuf::from("my_awesome_shell")),
-        web_clients_allowed: Some(true),
-        web_sharing: Some(WebSharing::default()),
         currently_marking_pane_group: Some(false),
-        is_web_client: Some(false),
-        web_server_ip: IpAddr::from_str("127.0.0.1").ok(),
-        web_server_port: Some(8082),
-        web_server_capability: Some(true),
         pane_frame_style: Some(crate::input::options::PaneFrameStyle::Titles),
         session_dimmed: Some(true),
         session_ancestry: vec!["work".to_owned(), "prod".to_owned()],
@@ -3360,6 +3294,7 @@ fn serialize_tab_update_event_with_non_default_values() {
     use prost::Message;
     let tab_update_event = Event::TabUpdate(vec![
         TabInfo {
+            focused_pane: None,
             position: 0,
             name: "First tab".to_owned(),
             active: true,
@@ -3383,6 +3318,7 @@ fn serialize_tab_update_event_with_non_default_values() {
             attention: Default::default(),
         },
         TabInfo {
+            focused_pane: None,
             position: 1,
             name: "Secondtab".to_owned(),
             active: false,
@@ -3710,6 +3646,7 @@ fn serialize_session_update_event_with_non_default_values() {
     use prost::Message;
     let tab_infos = vec![
         TabInfo {
+            focused_pane: None,
             position: 0,
             name: "First tab".to_owned(),
             active: true,
@@ -3733,6 +3670,7 @@ fn serialize_session_update_event_with_non_default_values() {
             attention: Default::default(),
         },
         TabInfo {
+            focused_pane: None,
             position: 1,
             name: "Secondtab".to_owned(),
             active: false,
@@ -3839,7 +3777,7 @@ fn serialize_session_update_event_with_non_default_values() {
     plugins.insert(
         1,
         PluginInfo {
-            location: "https://example.com/my-plugin.wasm".to_owned(),
+            location: "https://example.com/my-plugin.component".to_owned(),
             configuration: plugin_configuration,
         },
     );
@@ -3848,6 +3786,7 @@ fn serialize_session_update_event_with_non_default_values() {
     tab_history.insert(2, vec![1, 2, 3]);
     let session_info_1 = SessionInfo {
         name: "session 1".to_owned(),
+        session_id: None,
         tabs: tab_infos,
         panes: PaneManifest { panes },
         connected_clients: 2,
@@ -3872,16 +3811,14 @@ fn serialize_session_update_event_with_non_default_values() {
             ),
         ],
         plugins,
-        web_clients_allowed: false,
-        web_client_count: 1,
         tab_history,
         pane_history: Default::default(),
         creation_time: Duration::from_secs(100),
-        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_info_2 = SessionInfo {
         name: "session 2".to_owned(),
+        session_id: None,
         tabs: vec![],
         panes: PaneManifest {
             panes: HashMap::new(),
@@ -3908,12 +3845,9 @@ fn serialize_session_update_event_with_non_default_values() {
             ),
         ],
         plugins: Default::default(),
-        web_clients_allowed: false,
-        web_client_count: 0,
         tab_history: Default::default(),
         pane_history: Default::default(),
         creation_time: Duration::from_secs(200),
-        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_infos = vec![session_info_1, session_info_2];
@@ -3931,9 +3865,7 @@ fn serialize_session_update_event_with_non_default_values() {
     );
 }
 
-// note: ProtobufPaneId and ProtobufPaneType are not the same as the ones defined in plugin_command.rs
-// this is a duplicate type - we are forced to do this because protobuffs do not support recursive
-// imports
+// Pane identities in shared session metadata.
 impl TryFrom<ProtobufPaneId> for PaneId {
     type Error = &'static str;
     fn try_from(protobuf_pane_id: ProtobufPaneId) -> Result<Self, &'static str> {
@@ -3945,9 +3877,7 @@ impl TryFrom<ProtobufPaneId> for PaneId {
     }
 }
 
-// note: ProtobufPaneId and ProtobufPaneType are not the same as the ones defined in plugin_command.rs
-// this is a duplicate type - we are forced to do this because protobuffs do not support recursive
-// imports
+// Pane identities in shared session metadata.
 impl TryFrom<PaneId> for ProtobufPaneId {
     type Error = &'static str;
     fn try_from(pane_id: PaneId) -> Result<Self, &'static str> {
@@ -3964,29 +3894,9 @@ impl TryFrom<PaneId> for ProtobufPaneId {
     }
 }
 
-impl Into<ProtobufWebSharing> for WebSharing {
-    fn into(self) -> ProtobufWebSharing {
-        match self {
-            WebSharing::On => ProtobufWebSharing::On,
-            WebSharing::Off => ProtobufWebSharing::Off,
-            WebSharing::Disabled => ProtobufWebSharing::Disabled,
-        }
-    }
-}
-
-impl Into<WebSharing> for ProtobufWebSharing {
-    fn into(self) -> WebSharing {
-        match self {
-            ProtobufWebSharing::On => WebSharing::On,
-            ProtobufWebSharing::Off => WebSharing::Off,
-            ProtobufWebSharing::Disabled => WebSharing::Disabled,
-        }
-    }
-}
-
-impl Into<ProtobufPaneFrameStyle> for crate::input::options::PaneFrameStyle {
-    fn into(self) -> ProtobufPaneFrameStyle {
-        match self {
+impl From<crate::input::options::PaneFrameStyle> for ProtobufPaneFrameStyle {
+    fn from(val: crate::input::options::PaneFrameStyle) -> Self {
+        match val {
             crate::input::options::PaneFrameStyle::Full => ProtobufPaneFrameStyle::Full,
             crate::input::options::PaneFrameStyle::Titles => ProtobufPaneFrameStyle::Titles,
             crate::input::options::PaneFrameStyle::None => ProtobufPaneFrameStyle::None,
@@ -3994,60 +3904,12 @@ impl Into<ProtobufPaneFrameStyle> for crate::input::options::PaneFrameStyle {
     }
 }
 
-impl Into<crate::input::options::PaneFrameStyle> for ProtobufPaneFrameStyle {
-    fn into(self) -> crate::input::options::PaneFrameStyle {
-        match self {
+impl From<ProtobufPaneFrameStyle> for crate::input::options::PaneFrameStyle {
+    fn from(val: ProtobufPaneFrameStyle) -> Self {
+        match val {
             ProtobufPaneFrameStyle::Full => crate::input::options::PaneFrameStyle::Full,
             ProtobufPaneFrameStyle::Titles => crate::input::options::PaneFrameStyle::Titles,
             ProtobufPaneFrameStyle::None => crate::input::options::PaneFrameStyle::None,
-        }
-    }
-}
-
-impl TryFrom<WebServerStatus> for ProtobufWebServerStatusPayload {
-    type Error = &'static str;
-    fn try_from(web_server_status: WebServerStatus) -> Result<Self, &'static str> {
-        match web_server_status {
-            WebServerStatus::Online(url) => Ok(ProtobufWebServerStatusPayload {
-                web_server_status_indication: WebServerStatusIndication::Online as i32,
-                payload: Some(url),
-            }),
-            WebServerStatus::DifferentVersion(version) => Ok(ProtobufWebServerStatusPayload {
-                web_server_status_indication: WebServerStatusIndication::DifferentVersion as i32,
-                payload: Some(format!("{}", version)),
-            }),
-            WebServerStatus::Offline => Ok(ProtobufWebServerStatusPayload {
-                web_server_status_indication: WebServerStatusIndication::Offline as i32,
-                payload: None,
-            }),
-        }
-    }
-}
-
-impl TryFrom<ProtobufWebServerStatusPayload> for WebServerStatus {
-    type Error = &'static str;
-    fn try_from(
-        protobuf_web_server_status: ProtobufWebServerStatusPayload,
-    ) -> Result<Self, &'static str> {
-        match WebServerStatusIndication::try_from(
-            protobuf_web_server_status.web_server_status_indication,
-        )
-        .ok()
-        {
-            Some(WebServerStatusIndication::Online) => {
-                let payload = protobuf_web_server_status
-                    .payload
-                    .ok_or("payload_not_found")?;
-                Ok(WebServerStatus::Online(payload))
-            },
-            Some(WebServerStatusIndication::DifferentVersion) => {
-                let payload = protobuf_web_server_status
-                    .payload
-                    .ok_or("payload_not_found")?;
-                Ok(WebServerStatus::DifferentVersion(payload))
-            },
-            Some(WebServerStatusIndication::Offline) => Ok(WebServerStatus::Offline),
-            None => Err("Unknown status"),
         }
     }
 }
@@ -4622,9 +4484,9 @@ impl TryFrom<ProtobufContextMenuAction> for ContextMenuAction {
     type Error = &'static str;
     fn try_from(protobuf_action: ProtobufContextMenuAction) -> Result<Self, &'static str> {
         match protobuf_action.action {
-            Some(ProtobufContextMenuActionKind::Plain(action)) => {
-                Ok(ContextMenuAction::Action(Action::try_from(action)?))
-            },
+            Some(ProtobufContextMenuActionKind::Plain(action)) => Ok(ContextMenuAction::Action(
+                Box::new(Action::try_from(*action)?),
+            )),
             Some(ProtobufContextMenuActionKind::ClickedPane(action)) => {
                 let action = match ProtobufClickedPaneAction::try_from(action) {
                     Ok(ProtobufClickedPaneAction::CloseFocus) => ClickedPaneAction::CloseFocus,
@@ -4683,7 +4545,7 @@ impl TryFrom<ContextMenuAction> for ProtobufContextMenuAction {
     fn try_from(action: ContextMenuAction) -> Result<Self, &'static str> {
         let action = match action {
             ContextMenuAction::Action(action) => {
-                ProtobufContextMenuActionKind::Plain(ProtobufAction::try_from(action)?)
+                ProtobufContextMenuActionKind::Plain(Box::new(ProtobufAction::try_from(*action)?))
             },
             ContextMenuAction::ClickedPane(action) => {
                 let action = match action {
@@ -4782,15 +4644,15 @@ mod context_menu_tests {
             ContextMenuAction::ClickedTab(ClickedTabAction::MoveToPosition(
                 crate::data::TAB_POSITION_END,
             )),
-            ContextMenuAction::Action(Action::MoveTabToPosition { id: 4, position: 2 }),
-            ContextMenuAction::Action(Action::Detach),
-            ContextMenuAction::Action(Action::CloseFocusByPaneId {
+            ContextMenuAction::Action(Box::new(Action::MoveTabToPosition { id: 4, position: 2 })),
+            ContextMenuAction::Action(Box::new(Action::Detach)),
+            ContextMenuAction::Action(Box::new(Action::CloseFocusByPaneId {
                 pane_id: PaneId::Terminal(3),
-            }),
-            ContextMenuAction::Action(Action::MoveTabByTabId {
+            })),
+            ContextMenuAction::Action(Box::new(Action::MoveTabByTabId {
                 id: 2,
                 direction: Direction::Right,
-            }),
+            })),
         ]);
         actions
     }
@@ -5722,5 +5584,198 @@ mod unreadable_event_tests {
             modifiers,
             std::collections::BTreeSet::from([KeyModifier::Ctrl])
         );
+    }
+}
+
+#[test]
+fn contextual_resolved_keybinds_preserve_the_target_parsers_complete_actions_and_keys() {
+    use prost::Message;
+    let config = crate::input::config::Config::from_kdl(
+        r#"
+        keybinds clear-defaults=true {
+            tmux {
+                bind "y" { Copy; SwitchToMode "Normal"; }
+                bind "a" { MessagePlugin "compact-bar" { name "first"; }; }
+                bind "b" { MessagePlugin "compact-bar" { name "second"; }; }
+                bind "S" { NewPane "stacked"; SwitchToMode "Normal"; }
+                bind "x" { NoOp; }
+            }
+        }
+    "#,
+        None,
+    )
+    .unwrap();
+    let mut bindings = config.keybinds.to_keybinds_vec();
+    bindings[0].1.push((
+        KeyWithModifier::new(crate::data::BareKey::F(20)),
+        vec![Action::NoOp],
+    ));
+    let original = Event::ResolvedKeybinds(Some(bindings));
+    let protobuf: ProtobufEvent = original.clone().try_into().unwrap();
+    let restored = event_from_protobuf_bytes(&protobuf.encode_to_vec()).unwrap();
+    // Avoid printing action arguments even when a regression fails.
+    assert!(
+        restored == original,
+        "resolved metadata must survive the actual wire path"
+    );
+}
+
+#[test]
+fn contextual_resolved_keybinds_distinguish_empty_unavailable_and_malformed_metadata() {
+    use prost::Message;
+    for original in [
+        Event::ResolvedKeybinds(Some(vec![])),
+        Event::ResolvedKeybinds(None),
+    ] {
+        let protobuf: ProtobufEvent = original.clone().try_into().unwrap();
+        let restored = event_from_protobuf_bytes(&protobuf.encode_to_vec()).unwrap();
+        assert!(
+            restored == original,
+            "empty and unavailable metadata differ"
+        );
+    }
+    let malformed = ProtobufEvent {
+        name: ProtobufEventType::ResolvedKeybinds as i32,
+        payload: Some(event::Payload::ResolvedKeybindsPayload(
+            b"malformed-fake-secret".to_vec(),
+        )),
+    };
+    assert!(
+        event_from_protobuf_bytes(&malformed.encode_to_vec()).unwrap()
+            == Event::ResolvedKeybinds(None)
+    );
+}
+
+#[test]
+fn contextual_completion_does_not_change_legacy_keymap_serialization() {
+    let legacy = vec![(
+        InputMode::Normal,
+        vec![(
+            KeyWithModifier::new(crate::data::BareKey::Char('x')),
+            vec![Action::NoOp, Action::Quit],
+        )],
+    )];
+    let decoded = keybinds_from_protobuf(keybinds_to_protobuf(legacy));
+    assert!(
+        decoded[0].1[0].1 == vec![Action::Quit],
+        "enabling completion markers must preserve legacy metadata behavior"
+    );
+    let original = Event::ActionComplete(Action::NoOp, None, BTreeMap::new());
+    let wire: ProtobufEvent = original.clone().try_into().unwrap();
+    let decoded: Event = wire.try_into().unwrap();
+    assert!(decoded == original);
+}
+
+#[test]
+fn contextual_metadata_and_clicks_preserve_parameterized_layout_constraints() {
+    use crate::data::{BareKey, ContextualHelpBinding, PluginCommand};
+    use crate::input::layout::{
+        FloatingPaneLayout, LayoutConstraint, TabLayoutInfo, TiledPaneLayout,
+    };
+    let tiled = Some(vec![(
+        BTreeMap::from([(
+            LayoutConstraint::MaxPanes(3),
+            TiledPaneLayout {
+                borderless: None,
+                pane_initial_contents: Some("fake-secret-initial-contents".into()),
+                ..Default::default()
+            },
+        )]),
+        Some("fake-layout-name".into()),
+    )]);
+    let floating = Some(vec![(
+        BTreeMap::from([(
+            LayoutConstraint::ExactPanes(2),
+            vec![FloatingPaneLayout::default()],
+        )]),
+        None,
+    )]);
+    let new_tab = Action::NewTab {
+        tiled_layout: Some(TiledPaneLayout::default()),
+        floating_layouts: vec![],
+        swap_tiled_layouts: tiled.clone(),
+        swap_floating_layouts: floating.clone(),
+        tab_name: None,
+        should_change_focus_to_new_tab: true,
+        cwd: None,
+        initial_panes: None,
+        first_pane_unblock_condition: None,
+    };
+    let actions = vec![
+        new_tab.clone(),
+        Action::SkipConfirm {
+            action: Box::new(new_tab),
+        },
+        Action::OverrideLayout {
+            tabs: vec![TabLayoutInfo {
+                tab_index: 4,
+                tab_name: None,
+                tiled_layout: TiledPaneLayout::default(),
+                floating_layouts: vec![],
+                swap_tiled_layouts: tiled,
+                swap_floating_layouts: floating,
+            }],
+            retain_existing_terminal_panes: true,
+            retain_existing_plugin_panes: false,
+            apply_only_to_active_tab: true,
+        },
+    ];
+    let key = KeyWithModifier::new(BareKey::Char('n'));
+    let original = Event::ResolvedKeybinds(Some(vec![(
+        InputMode::Normal,
+        vec![(key.clone(), actions.clone())],
+    )]));
+    let wire: ProtobufEvent = original.clone().try_into().unwrap();
+    let restored: Event = wire.try_into().unwrap();
+    assert!(
+        restored == original,
+        "layout constraint maps and all layout fields must survive metadata"
+    );
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Normal,
+        key,
+        actions,
+    };
+    let command = PluginCommand::RunKeybinding(binding.clone(), BTreeMap::new());
+    assert!(matches!(command, PluginCommand::RunKeybinding(restored, _) if restored == binding));
+}
+
+#[test]
+fn contextual_client_timer_wire_preserves_precision_and_is_distinct_from_legacy_timer() {
+    use prost::Message;
+    let seconds = 0.200000000123_f64;
+    // EventType 77, new double payload 69. Legacy Timer remains type 5/float field 7.
+    let mut bytes = vec![0x08, 77, 0xa9, 0x04];
+    bytes.extend_from_slice(&seconds.to_le_bytes());
+    let protobuf = ProtobufEvent::decode(bytes.as_slice()).unwrap();
+    let native: Event = protobuf
+        .try_into()
+        .expect("client timer metadata must decode");
+    assert!(format!("{native:?}").starts_with("ClientTimer("));
+    let encoded: ProtobufEvent = native.try_into().unwrap();
+    assert_eq!(encoded.encode_to_vec(), bytes);
+    let legacy: ProtobufEvent = Event::Timer(0.2).try_into().unwrap();
+    assert_eq!(legacy.name, ProtobufEventType::Timer as i32);
+    assert!(matches!(
+        legacy.payload,
+        Some(event::Payload::TimerPayload(_))
+    ));
+}
+
+#[cfg(test)]
+mod focused_tab_tests {
+    use super::*;
+    #[test]
+    fn tab_focus_metadata_round_trips() {
+        let tab = TabInfo {
+            focused_pane: Some(crate::data::PaneId::Plugin(71)),
+            active: true,
+            ..Default::default()
+        };
+        let wire: ProtobufTabInfo = tab.clone().try_into().unwrap();
+        let decoded: TabInfo = wire.try_into().unwrap();
+        assert_eq!(decoded, tab);
+        let old: TabInfo = ProtobufTabInfo::default().try_into().unwrap();
+        assert_eq!(old.focused_pane, None);
     }
 }

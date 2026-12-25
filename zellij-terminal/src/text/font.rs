@@ -423,7 +423,7 @@ pub struct FontStack {
     loaded: HashMap<(PathBuf, u32, u16), FontId>,
     resolved: HashMap<(FaceStyle, char), Option<Glyph>>,
     cluster_fonts: HashMap<FaceStyle, HashMap<String, Option<FontId>>>,
-    shaped: HashMap<(FontId, Shaping), HashMap<String, Rc<[ShapedGlyph]>>>,
+    shaped: HashMap<(FontId, Shaping), ShapedRuns>,
     discovery_queries: usize,
     system_fallbacks: bool,
 }
@@ -721,3 +721,5 @@ pub(crate) mod test_helpers;
 
 #[cfg(test)]
 mod tests;
+
+pub type ShapedRuns = HashMap<String, Rc<[ShapedGlyph]>>;

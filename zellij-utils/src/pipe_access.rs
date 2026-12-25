@@ -1,10 +1,10 @@
-//! Who may use zellij's named pipes on Windows.
+//! Who may use tessera's named pipes on Windows.
 //!
 //! Windows gives a new pipe read access for every user and for anonymous logons. On Unix the
 //! sockets sit in a folder only their user can open, but pipe names are machine-wide on Windows,
 //! so each pipe carries its own access list instead. That folder also keeps other users from
-//! putting a socket where a zellij client looks for one; on Windows anyone can create a pipe at a
-//! name no zellij server holds yet, so clients check who owns the pipe they reached.
+//! putting a socket where a tessera client looks for one; on Windows anyone can create a pipe at a
+//! name no tessera server holds yet, so clients check who owns the pipe they reached.
 
 use std::io;
 use std::os::windows::io::{AsHandle, AsRawHandle};
@@ -72,7 +72,7 @@ fn owner_of(handle: HANDLE) -> io::Result<String> {
     sid
 }
 
-/// The security descriptor every zellij pipe listener is created with.
+/// The security descriptor every tessera pipe listener is created with.
 pub fn private_descriptor() -> io::Result<SecurityDescriptor> {
     let descriptor = Descriptor::private()?;
     unsafe { BorrowedSecurityDescriptor::from_ptr(descriptor.0) }.to_owned_sd()
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn an_async_pipe_is_private() {
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("web_server");
+        let path = dir.path().join("test_server");
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

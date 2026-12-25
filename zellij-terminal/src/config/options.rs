@@ -226,7 +226,7 @@ fn command(platform: Platform, keys: &[BareKey]) -> Vec<KeyWithModifier> {
         return Vec::new();
     }
     keys.iter()
-        .map(|key| KeyWithModifier::new(key.clone()).with_super_modifier())
+        .map(|key| KeyWithModifier::new(*key).with_super_modifier())
         .collect()
 }
 
@@ -630,8 +630,14 @@ mod tests {
         let ctrl_shift_c = KeyWithModifier::new(BareKey::Char('c'))
             .with_ctrl_modifier()
             .with_shift_modifier();
-        assert_eq!(copy_keys_for(Platform::Linux), [ctrl_shift_c.clone()]);
-        assert_eq!(copy_keys_for(Platform::Windows), [ctrl_shift_c.clone()]);
+        assert_eq!(
+            copy_keys_for(Platform::Linux).as_slice(),
+            std::slice::from_ref(&ctrl_shift_c)
+        );
+        assert_eq!(
+            copy_keys_for(Platform::Windows).as_slice(),
+            std::slice::from_ref(&ctrl_shift_c)
+        );
         assert_eq!(copy_keys_for(Platform::MacOs), [ctrl_shift_c, cmd('c')]);
     }
 
@@ -740,7 +746,7 @@ mod tests {
         );
         assert_eq!(
             options.paints.ansi, ANSI_16,
-            "a zellij theme carries no ansi table and must not disturb it"
+            "a tessera theme carries no ansi table and must not disturb it"
         );
     }
 
@@ -1240,8 +1246,11 @@ mod tests {
         let change = Change::between(&Options::default(), &options);
         assert!(change.scroll_momentum && change.is_anything() && !change.needs_redraw());
 
-        let mut next = Options::default();
-        next.scroll_momentum_friction = 3.0;
+        let next = Options {
+            scroll_momentum_friction: 3.0,
+            ..Options::default()
+        };
+
         assert!(Change::between(&Options::default(), &next).scroll_momentum);
     }
 }

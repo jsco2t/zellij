@@ -1,3 +1,11 @@
+type TiledLayoutFixture = Option<(TiledPaneLayout, Vec<(u32, Option<RunCommand>)>)>;
+type FullLayoutFixture = Option<(
+    TiledPaneLayout,
+    Vec<FloatingPaneLayout>,
+    Vec<(u32, Option<RunCommand>)>,
+    Vec<(u32, Option<RunCommand>)>,
+    HashMap<RunPluginOrAlias, Vec<u32>>,
+)>;
 use super::{Output, Tab};
 use crate::panes::kitty_graphics::KittyImageStore;
 use crate::panes::sixel::SixelImageStore;
@@ -9,14 +17,12 @@ use crate::{
     os_input_output::ServerOsApi, pane_groups::PaneGroups, panes::PaneId,
     plugins::PluginInstruction, thread_bus::ThreadSenders, ClientId,
 };
-use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use zellij_utils::channels::Receiver;
 use zellij_utils::data::Resize;
 use zellij_utils::data::ResizeStrategy;
-use zellij_utils::data::WebSharing;
 use zellij_utils::data::{BorderStyle, BorderStyleOverride, Direction, LineStyle};
 use zellij_utils::envs::set_session_name;
 use zellij_utils::errors::{prelude::*, ErrorContext};
@@ -76,7 +82,7 @@ impl ServerOsApi for FakeInputOutput {
             .lock()
             .unwrap()
             .entry(id)
-            .or_insert_with(|| vec![])
+            .or_default()
             .extend_from_slice(buf);
         Ok(buf.len())
     }
@@ -222,7 +228,7 @@ fn create_new_tab(size: Size, default_mode: ModeInfo) -> Tab {
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -239,9 +245,6 @@ fn create_new_tab(size: Size, default_mode: ModeInfo) -> Tab {
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -275,8 +278,6 @@ fn create_new_tab(size: Size, default_mode: ModeInfo) -> Tab {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -285,15 +286,15 @@ fn create_new_tab(size: Size, default_mode: ModeInfo) -> Tab {
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -305,7 +306,7 @@ fn create_new_tab_with_stacked_pane_list(
     size: Size,
     default_mode: ModeInfo,
     stacked_pane_list: bool,
-    base_layout_and_ids: Option<(TiledPaneLayout, Vec<(u32, Option<RunCommand>)>)>,
+    base_layout_and_ids: TiledLayoutFixture,
 ) -> Tab {
     set_session_name("test".into());
     let index = 0;
@@ -321,7 +322,7 @@ fn create_new_tab_with_stacked_pane_list(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -339,9 +340,6 @@ fn create_new_tab_with_stacked_pane_list(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -375,8 +373,6 @@ fn create_new_tab_with_stacked_pane_list(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -385,17 +381,17 @@ fn create_new_tab_with_stacked_pane_list(
         true,
         false,
         false,
-        web_server_ip,
-        web_server_port,
     );
     let (base_layout, new_terminal_ids) =
         base_layout_and_ids.unwrap_or_else(|| (TiledPaneLayout::default(), vec![(1, None)]));
     tab.apply_layout(
-        base_layout,
-        vec![],
-        new_terminal_ids,
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: base_layout,
+            floating_panes_layout: vec![],
+            new_terminal_ids,
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -418,7 +414,7 @@ fn create_new_tab_without_pane_frames(size: Size, default_mode: ModeInfo) -> Tab
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -435,9 +431,6 @@ fn create_new_tab_without_pane_frames(size: Size, default_mode: ModeInfo) -> Tab
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -471,8 +464,6 @@ fn create_new_tab_without_pane_frames(size: Size, default_mode: ModeInfo) -> Tab
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -481,15 +472,15 @@ fn create_new_tab_without_pane_frames(size: Size, default_mode: ModeInfo) -> Tab
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -501,13 +492,7 @@ fn create_new_tab_with_swap_layouts(
     size: Size,
     default_mode: ModeInfo,
     swap_layouts: (Vec<SwapTiledLayout>, Vec<SwapFloatingLayout>),
-    base_layout_and_ids: Option<(
-        TiledPaneLayout,
-        Vec<FloatingPaneLayout>,
-        Vec<(u32, Option<RunCommand>)>,
-        Vec<(u32, Option<RunCommand>)>,
-        HashMap<RunPluginOrAlias, Vec<u32>>,
-    )>,
+    base_layout_and_ids: FullLayoutFixture,
     draw_pane_frames: bool,
     stacked_resize: bool,
 ) -> Tab {
@@ -527,7 +512,7 @@ fn create_new_tab_with_swap_layouts(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(stacked_resize));
@@ -544,9 +529,6 @@ fn create_new_tab_with_swap_layouts(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -584,8 +566,6 @@ fn create_new_tab_with_swap_layouts(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -594,8 +574,6 @@ fn create_new_tab_with_swap_layouts(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     let (
         base_layout,
@@ -610,11 +588,13 @@ fn create_new_tab_with_swap_layouts(
         new_terminal_ids
     };
     tab.apply_layout(
-        base_layout,
-        base_floating_layout,
-        new_terminal_ids,
-        new_floating_terminal_ids,
-        new_plugin_ids,
+        crate::tab::LayoutApplication {
+            layout: base_layout,
+            floating_panes_layout: base_floating_layout,
+            new_terminal_ids,
+            new_floating_terminal_ids,
+            new_plugin_ids,
+        },
         client_id,
         None,
     )
@@ -622,16 +602,12 @@ fn create_new_tab_with_swap_layouts(
     tab
 }
 
-fn create_new_tab_with_os_api(
-    size: Size,
-    default_mode: ModeInfo,
-    os_api: &Box<FakeInputOutput>,
-) -> Tab {
+fn create_new_tab_with_os_api(size: Size, default_mode: ModeInfo, os_api: &FakeInputOutput) -> Tab {
     set_session_name("test".into());
     let index = 0;
     let position = 0;
     let name = String::new();
-    let os_api = os_api.clone();
+    let os_api = Box::new(os_api.clone());
     let senders = ThreadSenders::default().silently_fail_on_send();
     let max_panes = None;
     let mode_info = default_mode;
@@ -641,7 +617,7 @@ fn create_new_tab_with_os_api(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -658,9 +634,6 @@ fn create_new_tab_with_os_api(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -694,8 +667,6 @@ fn create_new_tab_with_os_api(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -704,15 +675,15 @@ fn create_new_tab_with_os_api(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -735,7 +706,7 @@ fn create_new_tab_with_layout(size: Size, default_mode: ModeInfo, layout: &str) 
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -754,9 +725,6 @@ fn create_new_tab_with_layout(size: Size, default_mode: ModeInfo, layout: &str) 
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -790,8 +758,6 @@ fn create_new_tab_with_layout(size: Size, default_mode: ModeInfo, layout: &str) 
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -800,8 +766,6 @@ fn create_new_tab_with_layout(size: Size, default_mode: ModeInfo, layout: &str) 
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     let pane_ids = tab_layout
         .extract_run_instructions()
@@ -815,11 +779,13 @@ fn create_new_tab_with_layout(size: Size, default_mode: ModeInfo, layout: &str) 
         .map(|(i, _)| (i as u32, None))
         .collect();
     tab.apply_layout(
-        tab_layout,
-        floating_panes_layout,
-        pane_ids,
-        floating_pane_ids,
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: tab_layout,
+            floating_panes_layout,
+            new_terminal_ids: pane_ids,
+            new_floating_terminal_ids: floating_pane_ids,
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -847,7 +813,7 @@ fn create_new_tab_with_mock_pty_writer(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -864,9 +830,6 @@ fn create_new_tab_with_mock_pty_writer(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -900,8 +863,6 @@ fn create_new_tab_with_mock_pty_writer(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -910,15 +871,15 @@ fn create_new_tab_with_mock_pty_writer(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -946,7 +907,7 @@ fn create_new_tab_with_sixel_support(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_size = Rc::new(RefCell::new(Some(SizeInPixels {
         width: 8,
@@ -965,9 +926,6 @@ fn create_new_tab_with_sixel_support(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -1001,8 +959,6 @@ fn create_new_tab_with_sixel_support(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -1011,15 +967,15 @@ fn create_new_tab_with_sixel_support(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -1057,18 +1013,24 @@ fn take_snapshot(ansi_instructions: &str, rows: usize, columns: usize, palette: 
     let mut grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(palette)),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(palette)),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut vte_parser = vt_parser::Parser::new();
     vte_parser.feed(&mut grid, ansi_instructions.as_bytes());
@@ -1095,18 +1057,24 @@ fn take_snapshot_with_sixel(
     let mut grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(palette)),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(palette)),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut vte_parser = vt_parser::Parser::new();
     vte_parser.feed(&mut grid, ansi_instructions.as_bytes());
@@ -1130,18 +1098,24 @@ fn take_snapshot_and_cursor_position(
     let mut grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(palette)),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(palette)),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut vte_parser = vt_parser::Parser::new();
     vte_parser.feed(&mut grid, ansi_instructions.as_bytes());
@@ -1164,14 +1138,16 @@ fn increase_tiled_pane_sizes_with_stacked_resizes() {
     for i in 2..5 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1218,14 +1194,16 @@ fn increase_tiled_pane_sizes_with_stacked_resizes_into_uneven_panes() {
     for i in 2..4 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1279,14 +1257,16 @@ fn split_stack_vertically() {
     for i in 2..4 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1320,14 +1300,16 @@ fn split_stack_horizontally() {
     for i in 2..4 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1363,14 +1345,16 @@ fn render_stacks_without_pane_frames() {
     for i in 2..4 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1384,14 +1368,16 @@ fn render_stacks_without_pane_frames() {
     for i in 5..7 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1399,14 +1385,16 @@ fn render_stacks_without_pane_frames() {
     for i in 7..9 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1414,14 +1402,16 @@ fn render_stacks_without_pane_frames() {
     for i in 9..11 {
         let new_pane_id_1 = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id_1,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id_1,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1458,14 +1448,16 @@ fn dump_screen() {
     });
     let new_pane_id = PaneId::Terminal(2);
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(2, Vec::from("scratch".as_bytes()))
@@ -1495,14 +1487,16 @@ fn clear_screen() {
     });
     let new_pane_id = PaneId::Terminal(2);
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(2, Vec::from("scratch".as_bytes()))
@@ -1531,14 +1525,16 @@ fn new_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1567,9 +1563,12 @@ fn new_stacked_pane() {
     let new_pane_id = PaneId::Terminal(2);
     let mut output = Output::default();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -1578,7 +1577,6 @@ fn new_stacked_pane() {
             border_style: None,
         },
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.render(&mut output, None).unwrap();
@@ -1607,9 +1605,12 @@ fn kitty_visible_panes_exclude_collapsed_stack_members() {
     let mut tab = create_new_tab(size, ModeInfo::default());
     for i in 2..4 {
         tab.new_pane(
-            PaneId::Terminal(i),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(i),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Stacked {
@@ -1618,7 +1619,6 @@ fn kitty_visible_panes_exclude_collapsed_stack_members() {
                 border_style: None,
             },
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -1650,14 +1650,16 @@ fn floating_panes_persist_across_toggles() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -1694,14 +1696,16 @@ fn toggle_floating_panes_off() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1734,14 +1738,16 @@ fn toggle_floating_panes_on() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1780,58 +1786,68 @@ fn five_new_floating_panes() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1870,14 +1886,16 @@ fn increase_floating_pane_size() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1910,14 +1928,16 @@ fn decrease_floating_pane_size() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1950,14 +1970,16 @@ fn resize_floating_pane_left() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -1993,14 +2015,16 @@ fn resize_floating_pane_right() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2036,14 +2060,16 @@ fn resize_floating_pane_up() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2079,14 +2105,16 @@ fn resize_floating_pane_down() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2126,58 +2154,68 @@ fn move_floating_pane_focus_left() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2227,58 +2265,68 @@ fn move_floating_pane_focus_right() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2329,58 +2377,68 @@ fn move_floating_pane_focus_up() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2430,58 +2488,68 @@ fn move_floating_pane_focus_down() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2532,58 +2600,68 @@ fn move_floating_pane_focus_with_mouse() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2642,58 +2720,68 @@ fn move_floating_pane_focus_to_last_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2744,58 +2832,68 @@ fn move_pane_focus_with_mouse_to_non_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2854,58 +2952,68 @@ fn drag_pane_with_mouse() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -2964,58 +3072,68 @@ fn mark_text_inside_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3082,58 +3200,68 @@ fn resize_tab_with_floating_panes() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3182,58 +3310,68 @@ fn shrink_whole_tab_with_floating_panes_horizontally_and_vertically() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3278,58 +3416,68 @@ fn shrink_whole_tab_with_floating_panes_horizontally_and_vertically_and_expand_b
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3375,14 +3523,16 @@ fn embed_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3412,14 +3562,16 @@ fn float_embedded_pane() {
     let new_pane_id = PaneId::Terminal(2);
     let mut output = Output::default();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3452,14 +3604,16 @@ fn embed_floating_pane_without_pane_frames() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3490,14 +3644,16 @@ fn float_embedded_pane_without_pane_frames() {
     let mut output = Output::default();
     tab.set_pane_frames(PaneFrameStyle::None);
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3526,14 +3682,16 @@ fn setup_tab_with_focused_floating_pane(
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3638,14 +3796,16 @@ fn exiting_floating_fullscreen_clears_background() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3699,25 +3859,29 @@ fn floating_fullscreen_hides_other_floating_and_pinned_panes() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.set_floating_pane_pinned(PaneId::Terminal(3), true);
@@ -3824,14 +3988,16 @@ fn rename_floating_pane() {
     let new_pane_id = PaneId::Terminal(2);
     let mut output = Output::default();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -3905,14 +4071,16 @@ fn panes_opened_after_grapheme_clusters_is_set_count_an_emoji_sequence_as_one_un
     let mut tab = create_new_tab(size, ModeInfo::default());
     tab.update_grapheme_clusters(true);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x";
@@ -3987,29 +4155,35 @@ fn move_floating_pane_with_sixel_image() {
     let sixel_host_capabilities = Rc::new(RefCell::new(HashMap::new()));
     sixel_host_capabilities.borrow_mut().insert(client_id, true);
     let mut output = Output::new(
-        sixel_image_store.clone(),
-        character_cell_size,
-        true,
-        true,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        sixel_host_capabilities,
-        Rc::new(RefCell::new(HashMap::new())),
+        crate::output::OutputResources {
+            sixel_image_store: sixel_image_store.clone(),
+            character_cell_size,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+            kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+            sixel_host_capabilities,
+            structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
     );
 
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let fixture = read_fixture("sixel-image-500px.six");
@@ -4059,29 +4233,35 @@ fn floating_pane_above_sixel_image() {
     let sixel_host_capabilities = Rc::new(RefCell::new(HashMap::new()));
     sixel_host_capabilities.borrow_mut().insert(client_id, true);
     let mut output = Output::new(
-        sixel_image_store.clone(),
-        character_cell_size,
-        true,
-        true,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        sixel_host_capabilities,
-        Rc::new(RefCell::new(HashMap::new())),
+        crate::output::OutputResources {
+            sixel_image_store: sixel_image_store.clone(),
+            character_cell_size,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+            kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+            sixel_host_capabilities,
+            structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
     );
 
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let fixture = read_fixture("sixel-image-500px.six");
@@ -4153,14 +4333,16 @@ fn suppress_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.replace_active_pane_with_editor_pane(editor_pane_id, client_id)
@@ -4219,14 +4401,16 @@ fn close_suppressing_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.replace_active_pane_with_editor_pane(editor_pane_id, client_id)
@@ -4289,14 +4473,16 @@ fn suppress_floating_pane_embed_it_and_close_it() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.replace_active_pane_with_editor_pane(editor_pane_id, client_id)
@@ -4361,14 +4547,16 @@ fn resize_whole_tab_while_floting_pane_is_suppressed() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.replace_active_pane_with_editor_pane(editor_pane_id, client_id)
@@ -4473,14 +4661,16 @@ fn enter_search_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -5574,14 +5764,16 @@ fn move_pane_focus_sends_tty_csi_event() {
     let mut tab = create_new_tab_with_os_api(size, ModeInfo::default(), &os_api);
     let new_pane_id_1 = PaneId::Terminal(2);
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -5619,25 +5811,29 @@ fn move_floating_pane_focus_sends_tty_csi_event() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -5681,25 +5877,29 @@ fn toggle_floating_panes_on_sends_tty_csi_event() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -5746,25 +5946,29 @@ fn toggle_floating_panes_off_sends_tty_csi_event() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_pty_bytes(
@@ -5829,14 +6033,16 @@ fn can_swap_tiled_layout_at_runtime() {
     let new_pane_id_1 = PaneId::Terminal(2);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.next_swap_layout().unwrap();
@@ -5892,27 +6098,31 @@ fn can_apply_named_tiled_layout_while_floating_pane_is_visible() {
     );
 
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let focused_floating_pane = tab.get_active_pane_id(client_id);
@@ -5981,25 +6191,29 @@ fn can_apply_named_floating_layout_while_floating_panes_are_hidden() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.toggle_floating_panes(Some(client_id), None, None)
@@ -6070,25 +6284,29 @@ fn can_swap_floating_layout_at_runtime() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.next_swap_layout().unwrap();
@@ -6143,14 +6361,16 @@ fn swapping_layouts_after_resize_snaps_to_current_layout() {
     let new_pane_id_1 = PaneId::Terminal(2);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.next_swap_layout().unwrap();
@@ -6204,36 +6424,42 @@ fn swap_tiled_layout_with_stacked_children() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.render(&mut output, None).unwrap();
@@ -6278,14 +6504,16 @@ fn swap_tiled_layout_with_only_stacked_children() {
     let new_pane_ids = [2, 3, 4, 5].map(PaneId::Terminal);
     let open_pane = |tab: &mut Tab, pane_id| {
         tab.new_pane(
-            pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     };
@@ -6365,36 +6593,42 @@ fn swap_tiled_layout_with_stacked_children_and_no_pane_frames() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.render(&mut output, None).unwrap();
@@ -6444,36 +6678,42 @@ fn move_focus_up_with_stacked_panes() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -6525,36 +6765,42 @@ fn move_focus_down_with_stacked_panes() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -6608,14 +6854,16 @@ fn move_focus_right_into_stacked_panes() {
     for i in 0..12 {
         let new_pane_id = i + 2;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -6680,14 +6928,16 @@ fn move_focus_left_into_stacked_panes() {
     for i in 0..13 {
         let new_pane_id = i + 2;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -6754,14 +7004,16 @@ fn move_focus_up_into_stacked_panes() {
     for i in 0..4 {
         let new_pane_id = i + 3;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -6829,14 +7081,16 @@ fn move_focus_down_into_stacked_panes() {
     for i in 0..4 {
         let new_pane_id = i + 3;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -6900,36 +7154,42 @@ fn focus_last_stacked_pane() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.move_focus_right(client_id).unwrap();
@@ -6983,36 +7243,42 @@ fn close_main_stacked_pane() {
     let new_pane_id_3 = PaneId::Terminal(4);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.close_pane(new_pane_id_2, false, None);
@@ -7065,58 +7331,68 @@ fn close_main_stacked_pane_in_mid_stack() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7172,58 +7448,68 @@ fn close_one_liner_stacked_pane_below_main_pane() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_left(client_id);
@@ -7280,58 +7566,68 @@ fn close_one_liner_stacked_pane_above_main_pane() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7387,58 +7683,68 @@ fn can_increase_size_of_main_pane_in_stack_horizontally() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7498,58 +7804,68 @@ fn can_increase_size_of_main_pane_in_stack_vertically() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7609,58 +7925,68 @@ fn can_increase_size_of_main_pane_in_stack_non_directionally() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7715,58 +8041,68 @@ fn can_increase_size_into_pane_stack_horizontally() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.resize(
@@ -7825,58 +8161,68 @@ fn can_increase_size_into_pane_stack_vertically() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_right(client_id);
@@ -7938,58 +8284,68 @@ fn can_increase_size_into_pane_stack_non_directionally() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.resize(client_id, ResizeStrategy::new(Resize::Increase, None))
@@ -8043,58 +8399,68 @@ fn decreasing_size_of_whole_tab_treats_stacked_panes_properly() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.resize_whole_tab(Size {
@@ -8150,58 +8516,68 @@ fn increasing_size_of_whole_tab_treats_stacked_panes_properly() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.resize_whole_tab(Size {
@@ -8262,58 +8638,68 @@ fn cannot_decrease_stack_size_beyond_minimum_height() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_down(client_id);
@@ -8374,58 +8760,68 @@ fn focus_stacked_pane_over_flexible_pane_with_the_mouse() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_mouse_event(
@@ -8488,58 +8884,68 @@ fn focus_stacked_pane_under_flexible_pane_with_the_mouse() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_mouse_event(
@@ -8602,58 +9008,68 @@ fn close_stacked_pane_with_previously_focused_other_pane() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.handle_mouse_event(
@@ -8732,58 +9148,68 @@ fn close_pane_near_stacked_panes() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.close_pane(PaneId::Terminal(6), false, None);
@@ -8843,58 +9269,68 @@ fn focus_next_pane_expands_stacked_panes() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_left(client_id);
@@ -8950,58 +9386,68 @@ fn stacked_panes_can_become_fullscreen() {
     let new_pane_id_5 = PaneId::Terminal(6);
 
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_4,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_4,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_5,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_5,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let _ = tab.move_focus_up(client_id);
@@ -9066,12 +9512,18 @@ fn layout_with_plugins_and_commands_swaped_properly() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    command_1.hold_on_close = true;
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
-    command_2.hold_on_close = true;
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        hold_on_close: true,
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        hold_on_close: true,
+        ..RunCommand::default()
+    };
+
     let new_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_floating_terminal_ids = vec![];
     let mut new_plugin_ids = HashMap::new();
@@ -9166,10 +9618,16 @@ fn base_layout_is_included_in_swap_layouts() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_floating_terminal_ids = vec![];
     let mut new_plugin_ids = HashMap::new();
@@ -9359,10 +9817,16 @@ fn swap_layouts_not_including_command_panes_present_in_existing_layout() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_floating_terminal_ids = vec![];
     let mut new_plugin_ids = HashMap::new();
@@ -9537,10 +10001,16 @@ fn swap_layouts_not_including_plugin_panes_present_in_existing_layout() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_floating_terminal_ids = vec![];
     let mut new_plugin_ids = HashMap::new();
@@ -9657,14 +10127,16 @@ fn new_pane_in_auto_layout() {
     for i in 0..7 {
         let new_pane_id = i + 2;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
         tab.render(&mut output, None).unwrap();
@@ -9728,14 +10200,16 @@ fn new_pane_in_stacked_resizes() {
     for i in 0..4 {
         let new_pane_id = i + 2;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
         tab.render(&mut output, None).unwrap();
@@ -10114,10 +10588,16 @@ fn floating_layout_with_plugins_and_commands_swaped_properly() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_floating_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_terminal_ids = vec![(4, None)];
     let mut new_plugin_ids = HashMap::new();
@@ -10210,10 +10690,16 @@ fn base_floating_layout_is_included_in_swap_layouts() {
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_floating_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_terminal_ids = vec![(4, None)];
     let mut new_plugin_ids = HashMap::new();
@@ -10403,10 +10889,16 @@ fn swap_floating_layouts_not_including_command_panes_present_in_existing_layout(
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_floating_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_terminal_ids = vec![(4, None)];
     let mut new_plugin_ids = HashMap::new();
@@ -10566,10 +11058,16 @@ fn swap_floating_layouts_not_including_plugin_panes_present_in_existing_layout()
             .template
             .unwrap();
 
-    let mut command_1 = RunCommand::default();
-    command_1.command = PathBuf::from("command1");
-    let mut command_2 = RunCommand::default();
-    command_2.command = PathBuf::from("command2");
+    let command_1 = RunCommand {
+        command: PathBuf::from("command1"),
+        ..RunCommand::default()
+    };
+
+    let command_2 = RunCommand {
+        command: PathBuf::from("command2"),
+        ..RunCommand::default()
+    };
+
     let new_floating_terminal_ids = vec![(1, Some(command_1)), (2, None), (3, Some(command_2))];
     let new_terminal_ids = vec![(4, None)];
     let mut new_plugin_ids = HashMap::new();
@@ -10678,14 +11176,16 @@ fn new_floating_pane_in_auto_layout() {
     for i in 0..3 {
         let new_pane_id = i + 2;
         tab.new_pane(
-            PaneId::Terminal(new_pane_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(new_pane_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(None),
             Some(client_id),
-            None,
         )
         .unwrap();
         tab.render(&mut output, None).unwrap();
@@ -11172,13 +11672,15 @@ fn borderless_floating_pane() {
     };
 
     tab.new_floating_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(coordinates),
-        None,
     )
     .unwrap();
 
@@ -11220,13 +11722,15 @@ fn borderless_pane_content_fills_edges() {
     };
 
     tab.new_floating_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(coordinates),
-        None,
     )
     .unwrap();
 
@@ -11269,13 +11773,15 @@ fn borderless_pinned_floating_pane() {
     };
 
     tab.new_floating_pane(
-        borderless_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: borderless_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(coordinates),
-        None,
     )
     .unwrap();
 
@@ -11322,13 +11828,15 @@ fn cursor_hidden_when_floating_pane_is_under_pinned_pane() {
     };
 
     tab.new_floating_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(bottom_pane_coordinates),
-        None,
     )
     .unwrap();
 
@@ -11344,13 +11852,15 @@ fn cursor_hidden_when_floating_pane_is_under_pinned_pane() {
     };
 
     tab.new_floating_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(top_pane_coordinates),
-        None,
     )
     .unwrap();
 
@@ -11404,13 +11914,15 @@ fn cursor_visible_when_pinned_pane_is_focused() {
     };
 
     tab.new_floating_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(bottom_pane_coordinates),
-        None,
     )
     .unwrap();
 
@@ -11426,13 +11938,15 @@ fn cursor_visible_when_pinned_pane_is_focused() {
     };
 
     tab.new_floating_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         Some(top_pane_coordinates),
-        None,
     )
     .unwrap();
 
@@ -11887,14 +12401,16 @@ fn test_ctrl_drag_resizes_floating_pane_from_edge() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -11969,14 +12485,16 @@ fn test_ctrl_drag_resizes_floating_pane_from_corner() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12049,14 +12567,16 @@ fn test_ctrl_drag_resizes_pinned_floating_pane_when_floating_panes_not_shown() {
     };
 
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12124,14 +12644,16 @@ fn test_ctrl_click_on_floating_pin_button_toggles_pin() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12185,14 +12707,16 @@ fn test_ctrl_click_on_floating_frame_not_on_pin_starts_resize() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12276,14 +12800,16 @@ fn test_left_drag_moves_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12372,25 +12898,29 @@ fn test_left_click_on_floating_pane_changes_focus() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_1)),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        floating_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_2)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12447,27 +12977,31 @@ fn test_left_click_on_pinned_floating_pane() {
 
     // will be pinned
     tab.new_pane(
-        floating_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_1)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
     // will not be pinned
     tab.new_pane(
-        floating_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_2)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -12729,7 +13263,7 @@ fn ctrl_drag_is_forwarded_to_a_pane_the_client_is_descended_into() {
         "a ctrl drag inside a descended pane must reach the guest session"
     );
     assert!(
-        tab.pane_drawings.get(&client_id).is_none(),
+        !tab.pane_drawings.contains_key(&client_id),
         "a ctrl drag inside a descended pane must not draw a host floating pane"
     );
     assert_eq!(
@@ -13314,14 +13848,16 @@ fn tab_with_floating_pane(size: Size, client_id: ClientId) -> Tab {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let mut output = Output::default();
@@ -13383,10 +13919,11 @@ fn open_test_popup(tab: &mut Tab, client_id: ClientId, plugin_id: u32) {
     tab.open_popup(
         client_id,
         plugin_id,
-        crate::tab::PopupPlacement::At(Position::new(3, 3)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            size: zellij_utils::pane_size::Size { cols: 20, rows: 6 },
+        },
         crate::tab::PopupBehavior::menu(),
-        20,
-        6,
         None,
         String::from("popup"),
     )
@@ -13397,10 +13934,11 @@ fn open_test_prompt_popup(tab: &mut Tab, client_id: ClientId, plugin_id: u32, li
     tab.open_popup(
         client_id,
         plugin_id,
-        crate::tab::PopupPlacement::At(Position::new(line, 3)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(line, 3)),
+            size: zellij_utils::pane_size::Size { cols: 20, rows: 4 },
+        },
         crate::tab::PopupBehavior::prompt(),
-        20,
-        4,
         None,
         String::from("prompt"),
     )
@@ -13503,10 +14041,11 @@ fn popup_is_placed_inside_the_screen_and_resized_on_request() {
     tab.open_popup(
         client_id,
         42,
-        crate::tab::PopupPlacement::At(Position::new(18, 115)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(18, 115)),
+            size: zellij_utils::pane_size::Size { cols: 20, rows: 6 },
+        },
         crate::tab::PopupBehavior::menu(),
-        20,
-        6,
         None,
         String::from("popup"),
     )
@@ -13578,10 +14117,11 @@ fn a_click_outside_closes_a_popup_set_to_close_but_not_one_set_to_block() {
         tab.open_popup(
             client_id,
             plugin_id,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 6 },
+            },
             behavior,
-            20,
-            6,
             None,
             String::from("popup"),
         )
@@ -13688,10 +14228,11 @@ fn a_menu_popup_replaces_only_menus_and_never_a_prompt() {
         .open_popup(
             client_id,
             44,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 6 },
+            },
             crate::tab::PopupBehavior::menu(),
-            20,
-            6,
             None,
             String::from("popup"),
         )
@@ -13745,10 +14286,11 @@ fn prompt_popup_centered_in_a_pane_stays_centered_when_resized() {
     tab.open_popup(
         client_id,
         42,
-        crate::tab::PopupPlacement::CenteredIn(area),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::CenteredIn(area),
+            size: zellij_utils::pane_size::Size { cols: 20, rows: 6 },
+        },
         crate::tab::PopupBehavior::prompt(),
-        20,
-        6,
         None,
         String::from("prompt"),
     )
@@ -13941,14 +14483,16 @@ fn test_resize_tiled_then_move_floating_sequence() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14003,14 +14547,16 @@ fn test_alt_click_works_on_floating_panes() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14074,14 +14620,16 @@ fn test_left_click_on_floating_frame_not_on_pin_moves_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14343,14 +14891,16 @@ fn test_ctrl_scroll_up_increases_floating_pane_size() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14404,14 +14954,16 @@ fn test_ctrl_scroll_down_decreases_floating_pane_size() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14473,14 +15025,16 @@ fn test_ctrl_scroll_up_increases_pinned_floating_pane_size_when_floating_panes_h
     };
 
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14542,14 +15096,16 @@ fn test_ctrl_scroll_down_decreases_pinned_floating_pane_size_when_floating_panes
     };
 
     tab.new_pane(
-        new_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14757,9 +15313,12 @@ fn adding_pane_to_one_member_layout_stack_keeps_horizontal_orientation() {
     tab.render(&mut output, None).unwrap();
 
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -14768,7 +15327,6 @@ fn adding_pane_to_one_member_layout_stack_keeps_horizontal_orientation() {
             border_style: None,
         },
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -14881,9 +15439,12 @@ fn two_singleton_stacks_keep_independent_orientations_when_extended() {
         tab.focus_pane_with_id(PaneId::Terminal(root), false, false, 1)
             .unwrap();
         tab.new_pane(
-            PaneId::Terminal(added),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(added),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Stacked {
@@ -14892,7 +15453,6 @@ fn two_singleton_stacks_keep_independent_orientations_when_extended() {
                 border_style: None,
             },
             Some(1),
-            None,
         )
         .unwrap();
         let list = tab
@@ -15502,14 +16062,16 @@ fn adding_stacked_pane_in_stack_list_mode_moves_existing_pane_to_suppressed_imme
     // Add a second tiled pane so we have a real stack candidate.
     let existing_pane_id = PaneId::Terminal(2);
     tab.new_pane(
-        existing_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: existing_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -15521,9 +16083,12 @@ fn adding_stacked_pane_in_stack_list_mode_moves_existing_pane_to_suppressed_imme
     // Now add a stacked pane on top of the active pane (pane 2).
     let stacked_pane_id = PaneId::Terminal(3);
     tab.new_pane(
-        stacked_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: stacked_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -15532,7 +16097,6 @@ fn adding_stacked_pane_in_stack_list_mode_moves_existing_pane_to_suppressed_imme
             border_style: None,
         },
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -15708,9 +16272,12 @@ fn in_place_pane_with_close_replaced_pane_false_restores_original() {
 
     // Create a second tiled pane so closing the in-place pane doesn't leave an empty tab
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         false,
         NewPanePlacement::Tiled {
@@ -15719,7 +16286,6 @@ fn in_place_pane_with_close_replaced_pane_false_restores_original() {
             border_style: None,
         },
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -15731,13 +16297,15 @@ fn in_place_pane_with_close_replaced_pane_false_restores_original() {
 
     // Open pane 3 in-place of pane 2 without closing the replaced pane (suppress it)
     tab.new_in_place_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         Some(PaneId::Terminal(2)),
-        false, // close_replaced_pane
+        false,
         Some(client_id),
-        None,
         None,
     )
     .unwrap();
@@ -15772,9 +16340,12 @@ fn in_place_pane_with_close_replaced_pane_true_closes_original() {
 
     // Create a second tiled pane
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         false,
         NewPanePlacement::Tiled {
@@ -15783,7 +16354,6 @@ fn in_place_pane_with_close_replaced_pane_true_closes_original() {
             border_style: None,
         },
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -15794,13 +16364,15 @@ fn in_place_pane_with_close_replaced_pane_true_closes_original() {
 
     // Open pane 3 in-place of pane 2, closing the replaced pane permanently
     tab.new_in_place_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         Some(PaneId::Terminal(2)),
-        true, // close_replaced_pane
+        true,
         Some(client_id),
-        None,
         None,
     )
     .unwrap();
@@ -15848,7 +16420,7 @@ fn create_new_tab_with_plugin_receiver(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -15865,9 +16437,6 @@ fn create_new_tab_with_plugin_receiver(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -15901,8 +16470,6 @@ fn create_new_tab_with_plugin_receiver(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -15911,15 +16478,15 @@ fn create_new_tab_with_plugin_receiver(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -16241,14 +16808,16 @@ fn set_and_clear_highlights_across_tiled_and_floating() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        pane3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: pane3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -16863,25 +17432,29 @@ fn focus_follows_mouse_focuses_floating_pane_on_hover() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_1)),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        floating_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(coordinates_2)),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -17061,9 +17634,12 @@ fn focus_follows_mouse_ignores_tiled_pane_when_floating_visible() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -17076,7 +17652,6 @@ fn focus_follows_mouse_ignores_tiled_pane_when_floating_visible() {
             border_style: None,
         })),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -17112,9 +17687,12 @@ fn focus_follows_mouse_focuses_floating_pane_when_floating_visible() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -17127,13 +17705,15 @@ fn focus_follows_mouse_focuses_floating_pane_when_floating_visible() {
             border_style: None,
         })),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        floating_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -17146,7 +17726,6 @@ fn focus_follows_mouse_focuses_floating_pane_when_floating_visible() {
             border_style: None,
         })),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -17206,36 +17785,42 @@ fn focus_follows_mouse_skips_stacked_one_liner_pane() {
     let new_pane_id_2 = PaneId::Terminal(3);
     let new_pane_id_3 = PaneId::Terminal(4);
     tab.new_pane(
-        new_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        new_pane_id_3,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: new_pane_id_3,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -17404,25 +17989,29 @@ fn mouse_click_through_sends_click_to_newly_focused_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        floating_pane_id_1,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_1,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.new_pane(
-        floating_pane_id_2,
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: floating_pane_id_2,
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
 
@@ -17650,7 +18239,7 @@ fn create_new_tab_with_server_receiver(
     let max_panes = None;
     let client_id = 1;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
@@ -17693,8 +18282,6 @@ fn create_new_tab_with_server_receiver(
         true,  // osc8_hyperlinks
         false, // explicitly_disable_kitty_keyboard_protocol
         None,
-        false,
-        WebSharing::Off,
         current_group,
         currently_marking_pane_group,
         true, // advanced_mouse_actions
@@ -17702,16 +18289,16 @@ fn create_new_tab_with_server_receiver(
         true, // mouse_hover_effects
         true,
         false, // focus_follows_mouse
-        false, // mouse_click_through
-        IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-        8080,
+        false,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -17966,18 +18553,24 @@ fn osc99_grid_parses_and_stores_notification() {
     let mut grid = Grid::new(
         24,
         80,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false, // debug
-        true,  // arrow_fonts
-        true,  // styled_underlines
-        true,  // osc8_hyperlinks
-        false, // explicitly_disable_kitty_keyboard_protocol
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        }, // explicitly_disable_kitty_keyboard_protocol
     );
 
     // Feed OSC 99 through vte parser
@@ -18024,7 +18617,7 @@ fn osc99_namespace_denormalize_roundtrip() {
     );
 
     // Simulate a response with the namespaced ID
-    let response_payload = format!("i=p42r.mynotif;activated");
+    let response_payload = "i=p42r.mynotif;activated".to_string();
     let result = denormalize_notification_response(response_payload.as_bytes());
     assert!(result.is_some(), "Should successfully denormalize");
 
@@ -18169,7 +18762,7 @@ fn osc99_report_flag_roundtrip() {
         "a=report should produce 'r' flag in namespace, got: {:?}",
         namespaced
     );
-    let response = format!("i=p5r.myid;activated");
+    let response = "i=p5r.myid;activated".to_string();
     let response = denormalize_notification_response(response.as_bytes()).unwrap();
     assert_eq!(response.terminal_id, 5);
     assert!(
@@ -18188,7 +18781,7 @@ fn osc99_report_flag_roundtrip() {
         "a=focus should be augmented with report for the host terminal, got: {:?}",
         namespaced
     );
-    let response = format!("i=p5.myid;activated");
+    let response = "i=p5.myid;activated".to_string();
     let response = denormalize_notification_response(response.as_bytes()).unwrap();
     assert_eq!(response.terminal_id, 5);
     assert!(
@@ -18211,7 +18804,7 @@ fn osc99_query_response_is_handed_to_the_pane_without_focusing_it() {
         namespaced, "i=p3.qid:p=?",
         "a query is namespaced and otherwise left alone"
     );
-    let response = format!("i=p3.qid:p=?;a=focus,report:p=title,body");
+    let response = "i=p3.qid:p=?;a=focus,report:p=title,body".to_string();
     let response = denormalize_notification_response(response.as_bytes()).unwrap();
     assert_eq!(response.terminal_id, 3);
     assert!(
@@ -18391,14 +18984,16 @@ fn a_per_pane_border_style_reaches_a_floating_pane() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.set_pane_border_style(PaneId::Terminal(2), border_style_override(LineStyle::Heavy));
@@ -18572,10 +19167,11 @@ fn open_test_info_popup(
     tab.open_popup(
         client_id,
         plugin_id,
-        crate::tab::PopupPlacement::Corner(corner),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::Corner(corner),
+            size: zellij_utils::pane_size::Size { cols: 30, rows },
+        },
         crate::tab::PopupBehavior::info(),
-        30,
-        rows,
         None,
         String::from("info"),
     )
@@ -18759,10 +19355,11 @@ fn a_held_back_popup_asking_for_permissions_is_shown() {
     tab.open_popup(
         client_id,
         42,
-        crate::tab::PopupPlacement::At(Position::new(3, 3)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            size: zellij_utils::pane_size::Size { cols: 60, rows: 8 },
+        },
         crate::tab::PopupBehavior::prompt(),
-        60,
-        8,
         None,
         String::from("prompt"),
     )
@@ -18891,10 +19488,11 @@ fn a_popup_plugin_shows_its_permission_request_and_takes_the_answer() {
     tab.open_popup(
         client_id,
         42,
-        crate::tab::PopupPlacement::At(Position::new(3, 3)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            size: zellij_utils::pane_size::Size { cols: 60, rows: 8 },
+        },
         crate::tab::PopupBehavior::prompt(),
-        60,
-        8,
         None,
         String::from("prompt"),
     )
@@ -19010,11 +19608,12 @@ fn a_popup_set_to_close_blocks_outside_clicks_while_it_asks_for_permissions() {
     tab.open_popup(
         client_id,
         42,
-        crate::tab::PopupPlacement::At(Position::new(3, 3)),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            size: zellij_utils::pane_size::Size { cols: 60, rows: 8 },
+        },
         crate::tab::PopupBehavior::prompt()
             .on_outside_click(zellij_utils::data::OutsideClick::Close),
-        60,
-        8,
         None,
         String::from("prompt"),
     )
@@ -19055,14 +19654,16 @@ fn mouse_selection_is_released_when_the_selecting_plugin_pane_closes() {
     let (mut tab, _plugin_receiver) =
         create_new_tab_with_plugin_receiver(size, ModeInfo::default());
     tab.new_pane(
-        PaneId::Plugin(7),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(7),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Plugin(7)));
@@ -19697,14 +20298,16 @@ fn tab_with_unselectable_plugin_pane(
 ) -> (Tab, Receiver<(PluginInstruction, ErrorContext)>) {
     let (mut tab, plugin_receiver) = create_new_tab_with_plugin_receiver(size, ModeInfo::default());
     tab.new_pane(
-        PaneId::Plugin(7),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(7),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.set_pane_selectable(PaneId::Plugin(7), false);
@@ -19885,13 +20488,15 @@ fn clicking_a_pinned_unselectable_plugin_pane_sends_it_the_click_without_moving_
         border_style: None,
     };
     tab.new_floating_pane(
-        PaneId::Plugin(8),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(8),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         false,
         Some(coordinates),
-        None,
     )
     .unwrap();
     tab.set_pane_selectable(PaneId::Plugin(8), false);
@@ -19974,10 +20579,13 @@ fn open_test_session_card(
     tab.open_popup(
         client_id,
         plugin_id,
-        crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::Corner(
+                zellij_utils::data::PopupCorner::TopRight,
+            ),
+            size: zellij_utils::pane_size::Size { cols: 30, rows: 8 },
+        },
         kind,
-        30,
-        8,
         Some(zellij_utils::input::layout::Run::Plugin(run)),
         String::from("session-manager"),
     )
@@ -20007,8 +20615,8 @@ fn moving_onto_a_popup_clears_the_hover_state_underneath() {
     tab.plugin_hover_pane_id
         .insert(client_id, PaneId::Plugin(99));
     assert!(tab.clear_hover_under_popups(client_id));
-    assert!(tab.mouse_hover_pane_id.get(&client_id).is_none());
-    assert!(tab.plugin_hover_pane_id.get(&client_id).is_none());
+    assert!(!tab.mouse_hover_pane_id.contains_key(&client_id));
+    assert!(!tab.plugin_hover_pane_id.contains_key(&client_id));
     assert!(!tab.clear_hover_under_popups(client_id));
 }
 
@@ -20199,14 +20807,16 @@ fn floating_panes_and_the_panes_under_them_are_told_apart() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     let mut output = Output::default();
@@ -20562,9 +21172,12 @@ fn a_ctrl_drag_over_a_tiled_pane_keeps_visible_floating_panes_on_screen() {
     tab.toggle_floating_panes(Some(client_id), None, None)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(Some(
@@ -20575,7 +21188,6 @@ fn a_ctrl_drag_over_a_tiled_pane_keeps_visible_floating_panes_on_screen() {
                 .with_height_fixed(6),
         )),
         Some(client_id),
-        None,
     )
     .unwrap();
     assert!(tab.are_floating_panes_visible());
@@ -20898,4 +21510,385 @@ fn leaving_a_tab_forgets_the_last_click_so_returning_cannot_double_click() {
     assert!(!tab.mouse_click_tracker.contains_key(&client_id));
     tab.add_multiple_clients(drained).unwrap();
     assert!(!tab.mouse_click_tracker.contains_key(&client_id));
+}
+
+fn contextual_mouse_events_without_prior_hover(
+    release_outside: bool,
+) -> Vec<zellij_utils::data::Mouse> {
+    let client = 1;
+    let mut tab = create_new_tab(Size { cols: 80, rows: 24 }, ModeInfo::default());
+    let (sender, receiver) = channels::unbounded();
+    tab.senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    let run = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "contextual-help".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    tab.open_popup(
+        client,
+        50,
+        crate::tab::PopupGeometry {
+            placement: crate::tab::PopupPlacement::Corner(
+                zellij_utils::data::PopupCorner::TopRight,
+            ),
+            size: zellij_utils::pane_size::Size { cols: 30, rows: 8 },
+        },
+        crate::tab::PopupBehavior::info(),
+        Some(zellij_utils::input::layout::Run::Plugin(run)),
+        "contextual help".into(),
+    )
+    .unwrap();
+    let geom = tab.info_popup_geoms(client)[0].1;
+    let inside = Position::new(geom.y as i32 + 1, geom.x as u16 + 1);
+    let outside = Position::new(23, 0);
+    let press = MouseEvent::new_left_press_event(inside);
+    tab.handle_popup_mouse_event(&press, client);
+    if release_outside {
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_release_event(outside), client);
+    } else {
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_motion_event(outside), client);
+        tab.handle_popup_mouse_event(&MouseEvent::new_left_motion_event(inside), client);
+    }
+    tab.handle_popup_mouse_event(&MouseEvent::new_left_release_event(inside), client);
+    receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Update(updates) => Some(updates),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|(id, target, event)| match event {
+            zellij_utils::data::Event::Mouse(mouse) if id == Some(50) && target == Some(client) => {
+                Some(mouse)
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn contextual_first_drag_motion_outside_cancels_before_reentry_without_prior_hover() {
+    use zellij_utils::data::Mouse;
+    let events = contextual_mouse_events_without_prior_hover(false);
+    assert_eq!(
+        events,
+        vec![
+            Mouse::LeftClick(1, 1),
+            Mouse::Hover(-1, 0),
+            Mouse::Hold(1, 1),
+            Mouse::Release(1, 1)
+        ],
+        "the UI must receive cancellation before reentry, even without a prior hover"
+    );
+}
+
+#[test]
+fn contextual_release_outside_cancels_before_a_later_inside_release_without_motion() {
+    use zellij_utils::data::Mouse;
+    let events = contextual_mouse_events_without_prior_hover(true);
+    assert_eq!(
+        events,
+        vec![
+            Mouse::LeftClick(1, 1),
+            Mouse::Hover(-1, 0),
+            Mouse::Release(1, 1)
+        ],
+        "an outside release must cancel the UI press before any later inside release"
+    );
+}
+
+fn sidebar_test_tab() -> Tab {
+    let source = r#"
+layout {
+    pane split_direction="vertical" {
+        pane size=22 borderless=true {
+            plugin location="zellij:bars" {
+                role "sidebar"
+            }
+        }
+        pane split_direction="horizontal" {
+            pane
+            pane
+        }
+    }
+}
+"#;
+    let (layout, floating) = Layout::from_kdl(source, None, None, None)
+        .unwrap()
+        .template
+        .unwrap();
+    let run = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "sidebar".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    create_new_tab_with_swap_layouts(
+        Size {
+            cols: 100,
+            rows: 24,
+        },
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            layout,
+            floating,
+            vec![(1, None), (2, None)],
+            vec![],
+            HashMap::from([(run, vec![42])]),
+        )),
+        true,
+        true,
+    )
+}
+
+#[test]
+fn sidebar_width_changes_restore_exact_columns_and_reject_infeasible_requests() {
+    let mut tab = sidebar_test_tab();
+    let sidebar = PaneId::Plugin(42);
+    let terminal = PaneId::Terminal(1);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    tab.set_pane_width(sidebar, 3);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal)
+            .unwrap()
+            .position_and_size()
+            .x,
+        3
+    );
+    tab.set_pane_width(sidebar, 22);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    let before = tab.get_pane_with_id(terminal).unwrap().position_and_size();
+    tab.set_pane_width(sidebar, 1000);
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal).unwrap().position_and_size(),
+        before
+    );
+    // Both panes would be fixed and require 101 columns. Exercise solver rollback.
+    tab.set_pane_width(terminal, 79);
+    assert_eq!(
+        tab.get_pane_with_id(terminal).unwrap().position_and_size(),
+        before
+    );
+    assert!(tab
+        .get_pane_with_id(terminal)
+        .unwrap()
+        .position_and_size()
+        .cols
+        .is_percent());
+    tab.resize_whole_tab(Size {
+        cols: 120,
+        rows: 30,
+    })
+    .unwrap();
+    assert_eq!(
+        tab.get_pane_with_id(sidebar)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        22
+    );
+    assert_eq!(
+        tab.get_pane_with_id(terminal)
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        98
+    );
+}
+
+#[test]
+fn sidebar_is_selectable_vertical_chrome_and_receives_resolved_navigation() {
+    let mut tab = sidebar_test_tab();
+    assert!(tab.bar_pane_ids().contains(&PaneId::Plugin(42)));
+    tab.focus_pane_with_id(PaneId::Plugin(42), false, false, 1)
+        .unwrap();
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Plugin(42)));
+    let (sender, receiver) = channels::unbounded();
+    tab.senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    tab.move_focus_down(1).unwrap();
+    let updates: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Update(updates) => Some(updates),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(updates.iter().any(|(id, client, event)| *id == Some(42) && *client == Some(1) && matches!(event, zellij_utils::data::Event::Key(key) if key.bare_key == zellij_utils::data::BareKey::Down)));
+    tab.move_focus_right(1).unwrap();
+    assert!(matches!(
+        tab.get_active_pane_id(1),
+        Some(PaneId::Terminal(_))
+    ));
+}
+
+#[test]
+fn sidebar_width_changes_preserve_fullscreen_and_underlying_layout() {
+    let mut tab = sidebar_test_tab();
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, false, 1)
+        .unwrap();
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(tab.is_fullscreen_active());
+    tab.set_pane_width(PaneId::Plugin(42), 3);
+    assert_eq!(tab.viewport.borrow().x, 3);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .current_geom()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .current_geom()
+            .x,
+        3
+    );
+    tab.toggle_active_pane_fullscreen(1);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .position_and_size()
+            .cols
+            .as_usize(),
+        3
+    );
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .position_and_size()
+            .x,
+        3
+    );
+    tab.set_pane_width(PaneId::Plugin(42), 22);
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .position_and_size()
+            .x,
+        22
+    );
+}
+
+#[test]
+fn sidebar_keeps_its_width_when_navigation_enters_it_from_fullscreen() {
+    let mut tab = sidebar_test_tab();
+    tab.focus_pane_with_id(PaneId::Terminal(1), false, false, 1)
+        .unwrap();
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(tab.is_fullscreen_active());
+    tab.move_focus_left(1).unwrap();
+    assert_eq!(tab.get_active_pane_id(1), Some(PaneId::Plugin(42)));
+    assert_eq!(
+        tab.get_pane_with_id(PaneId::Plugin(42))
+            .unwrap()
+            .current_geom()
+            .cols
+            .as_usize(),
+        22
+    );
+}
+
+#[test]
+fn sidebar_session_preview_excludes_chrome_but_keeps_application_plugins() {
+    let source = r#"
+layout {
+    pane size=1 borderless=true {
+        plugin location="zellij:status-bar"
+    }
+    pane split_direction="vertical" {
+        pane size=22 borderless=true {
+            plugin location="zellij:bars" { role "sidebar"; }
+        }
+        pane size=20 {
+            plugin location="zellij:strider"
+        }
+        pane
+    }
+}
+"#;
+    let (layout, floating) = Layout::from_kdl(source, None, None, None)
+        .unwrap()
+        .template
+        .unwrap();
+    let sidebar = RunPluginOrAlias::from_url(
+        "zellij:bars",
+        &Some(BTreeMap::from([("role".into(), "sidebar".into())])),
+        None,
+        None,
+    )
+    .unwrap();
+    let status = RunPluginOrAlias::from_url("zellij:status-bar", &None, None, None).unwrap();
+    let strider = RunPluginOrAlias::from_url("zellij:strider", &None, None, None).unwrap();
+    let tab = create_new_tab_with_swap_layouts(
+        Size {
+            cols: 100,
+            rows: 24,
+        },
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            layout,
+            floating,
+            vec![(1, None)],
+            vec![],
+            HashMap::from([(sidebar, vec![42]), (strider, vec![43]), (status, vec![44])]),
+        )),
+        true,
+        true,
+    );
+    let previews: Vec<_> = tab.preview_panes().into_iter().map(|(id, _)| id).collect();
+    assert!(
+        !previews.contains(&PaneId::Plugin(42)),
+        "sidebar is chrome, even though it accepts pane focus"
+    );
+    assert!(
+        !previews.contains(&PaneId::Plugin(44)),
+        "a recognized UI bar is not application content"
+    );
+    assert!(
+        previews.contains(&PaneId::Plugin(43)),
+        "selectable application plugins must remain in the tree"
+    );
+    assert!(previews.contains(&PaneId::Terminal(1)));
 }

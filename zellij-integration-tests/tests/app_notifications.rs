@@ -115,9 +115,11 @@ impl WindowClient {
             &zellij_utils::input::options::Options::default(),
             TERMINAL_SIZE,
             std::collections::BTreeMap::new(),
-            None,
-            Some((pane_id, false)),
-            None,
+            zellij_client::SessionFocus {
+                tab_position_to_focus: None,
+                pane_id_to_focus: Some((pane_id, false)),
+                switch_context: None,
+            },
         );
         sender
             .send_client_msg(handshake.message)

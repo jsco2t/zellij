@@ -166,7 +166,7 @@ impl<K: Ord + Clone + Hash + Eq, V: Clone> BindChanges<K, V> {
         }
         for (mode, mode_changes) in &self.modes {
             if mode_changes.clear_defaults || !mode_changes.bind.is_empty() {
-                let keys_in_mode = bindings.entry(*mode).or_insert_with(HashMap::new);
+                let keys_in_mode = bindings.entry(*mode).or_default();
                 if mode_changes.clear_defaults {
                     keys_in_mode.clear();
                 }
@@ -679,7 +679,7 @@ pub fn resolve_keybind_preset(
     keybinds_dir: Option<&Path>,
     config_dir: Option<&Path>,
     options: &Options,
-) -> Result<ResolvedKeybindPreset, (ActiveKeybindPreset, String)> {
+) -> Result<ResolvedKeybindPreset, (Box<ActiveKeybindPreset>, String)> {
     let fallback_info = |source: KeybindPresetSource| KeybindPresetInfo {
         name: value.to_owned(),
         display_name: value.to_owned(),
@@ -694,11 +694,11 @@ pub fn resolve_keybind_preset(
     let (text, source, path) =
         find_keybind_preset(value, keybinds_dir, config_dir).map_err(|e| {
             (
-                ActiveKeybindPreset {
+                Box::new(ActiveKeybindPreset {
                     info: fallback_info(source_for_value),
                     error: Some(e.clone()),
                     ..Default::default()
-                },
+                }),
                 e,
             )
         })?;
@@ -706,22 +706,22 @@ pub fn resolve_keybind_preset(
         let mut info = fallback_info(source);
         info.path = path.as_ref().map(|path| path.display().to_string());
         (
-            ActiveKeybindPreset {
+            Box::new(ActiveKeybindPreset {
                 info,
                 error: Some(e.clone()),
                 ..Default::default()
-            },
+            }),
             e,
         )
     })?;
     let info = preset.info(value, source, path.as_deref());
     let failed = |e: String| {
         (
-            ActiveKeybindPreset {
+            Box::new(ActiveKeybindPreset {
                 info: info.clone(),
                 values: BTreeMap::new(),
                 error: Some(e.clone()),
-            },
+            }),
             e,
         )
     };
@@ -752,7 +752,7 @@ fn builtin_default_preset(options: &Options) -> ResolvedKeybindPreset {
         keybinds: Keybinds::default(),
         mousebinds: Mousebinds::default(),
         default_mode: None,
-        active,
+        active: *active,
     })
 }
 
@@ -810,9 +810,7 @@ pub fn list_keybind_presets(
         if take_folder_preset(name, &mut folder_presets, &mut presets, &mut errors) {
             continue;
         }
-        if let Some(Ok(preset)) =
-            builtin_keybind_preset_text(name).map(|text| KeybindPreset::from_kdl(text))
-        {
+        if let Some(Ok(preset)) = builtin_keybind_preset_text(name).map(KeybindPreset::from_kdl) {
             presets.push(preset.info(name, KeybindPresetSource::BuiltIn, None));
         }
     }
@@ -1039,7 +1037,7 @@ impl Config {
                     error
                 );
                 let mut fallback = builtin_default_preset(&self.options);
-                fallback.active = active;
+                fallback.active = *active;
                 fallback
             },
         };

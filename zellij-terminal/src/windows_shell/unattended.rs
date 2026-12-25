@@ -135,7 +135,7 @@ mod tests {
         );
         assert!(
             messages_vanish(true, 1),
-            "a console created for zellij alone closes when zellij exits"
+            "a console created for tessera alone closes when tessera exits"
         );
         assert!(
             messages_vanish(false, 0),
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn the_log_is_appended_to_and_set_aside_once_it_is_too_long() {
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("nested").join("zellij-terminal.log");
+        let path = dir.path().join("nested").join("tessera-terminal.log");
 
         writeln!(open_log(&path, 16).unwrap(), "first").unwrap();
         writeln!(open_log(&path, 16).unwrap(), "second").unwrap();
@@ -159,7 +159,7 @@ mod tests {
         writeln!(open_log(&path, 8).unwrap(), "third").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "third\n");
         assert_eq!(
-            fs::read_to_string(dir.path().join("nested").join("zellij-terminal.log.old")).unwrap(),
+            fs::read_to_string(dir.path().join("nested").join("tessera-terminal.log.old")).unwrap(),
             "first\nsecond\n",
             "a log over the limit is kept as .old before a new one starts"
         );
@@ -170,7 +170,7 @@ mod tests {
         let error = Err::<(), _>(anyhow!("config.kdl:3: unexpected token"))
             .context("failed to read the configuration")
             .unwrap_err();
-        let log = Path::new("logs").join("zellij-terminal.log");
+        let log = Path::new("logs").join("tessera-terminal.log");
         let message = failure_message(&error, Some(&log));
         assert!(
             message.starts_with("failed to read the configuration: config.kdl:3: unexpected token")

@@ -4,14 +4,14 @@
 #     # Configure auto-attach/exit to your likings (default is off).
 #     # set ZELLIJ_AUTO_ATTACH true
 #     # set ZELLIJ_AUTO_EXIT true
-#     eval (zellij setup --generate-auto-start fish | string collect)
+#     eval (tessera setup --generate-auto-start fish | string collect)
 # end
 # Only in interactive shells with a terminal.
 if not set -q ZELLIJ; and status is-interactive; and isatty stdin
     if test "$ZELLIJ_AUTO_ATTACH" = "true"
-        zellij attach -c
+        tessera attach -c
     else
-        zellij
+        tessera
     end
 
     if test "$ZELLIJ_AUTO_EXIT" = "true"

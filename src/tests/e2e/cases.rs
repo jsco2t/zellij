@@ -315,7 +315,7 @@ pub fn quit_and_resurrect_session() {
                 name: "Resurrect session by attaching",
                 instruction: |mut remote_terminal: RemoteTerminal| -> bool {
                     let mut step_is_complete = false;
-                    if remote_terminal.snapshot_contains("Bye from Zellij!") {
+                    if remote_terminal.snapshot_contains("Bye from Tessera!") {
                         remote_terminal.attach_to_original_session();
                         step_is_complete = true;
                     }
@@ -380,7 +380,7 @@ pub fn send_blocking_command_through_the_cli() {
                 instruction: |mut remote_terminal: RemoteTerminal| -> bool {
                     let mut step_is_complete = false;
                     if remote_terminal.snapshot_contains(
-                        "$ /usr/src/zellij/zellij run --blocking --floating --close-on-exit -- bash -c 'sleep 2 && exit 42'",
+                        "$ /usr/src/tessera/tessera run --blocking --floating --close-on-exit -- bash -c 'sleep 2 && exit 42'",
                     ) {
                         remote_terminal.send_key(&ENTER);
                         std::thread::sleep(std::time::Duration::from_millis(100));

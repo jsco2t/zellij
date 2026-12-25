@@ -470,7 +470,7 @@ fn double_dispatch_matrix_with_forward_active() {
     // covered by `forwarding_window_accumulates_and_barrier_closes`;
     // this test sweeps OSC 10, OSC 4, CSI 14t / 16t replies, and
     // DECRPM 2026.
-    let cases: Vec<(&[u8], fn(&HostReply) -> bool, &str)> = vec![
+    let cases: Vec<HostReplyCase<'_>> = vec![
         (
             b"\x1b]10;rgb:1111/2222/3333\x1b\\",
             |r| matches!(r, HostReply::ForegroundColor(_)),
@@ -600,7 +600,7 @@ fn timer_fires_after_deadline_and_closes_slot() {
     let parser = Arc::new(Mutex::new(StdinAnsiParser::new()));
     parser.lock().unwrap().open_forward(7);
 
-    let captured: Arc<Mutex<Option<(u32, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+    let captured: CapturedForward = Arc::new(Mutex::new(None));
     let captured_clone = captured.clone();
     schedule_forward_timeout(
         rt.handle(),
@@ -747,7 +747,7 @@ fn timer_preserves_accumulated_reply_bytes_on_timeout() {
         let _ = p.feed(b"\x1b]11;rgb:1234/5678/9abc\x1b\\");
     }
 
-    let captured: Arc<Mutex<Option<(u32, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+    let captured: CapturedForward = Arc::new(Mutex::new(None));
     let captured_clone = captured.clone();
     schedule_forward_timeout(
         rt.handle(),
@@ -862,8 +862,8 @@ fn host_theme_dsr_997_unknown_param_dropped() {
 // Konsole — all triggered by the same `\x1b[<digits>;<digits>u` shape.
 //
 // Captured triggers from real logs:
-//   `\x1b[57414;129u`  (Kitty user, repro-logs/third-commit/zellij(4).log)
-//   `\x1b[27;129u`     (Ghostty user, ...zellij(5).log)
+//   `\x1b[57414;129u`  (Kitty user, repro-logs/third-commit/tessera(4).log)
+//   `\x1b[27;129u`     (Ghostty user, ...tessera(5).log)
 //   `\x1b[102;133u`    (Konsole user, ...zellij_0.45_new-2.log)
 // =====================================================================
 
@@ -1248,11 +1248,11 @@ fn startup_replies_arriving_while_a_pane_query_is_forwarded_stay_with_zellij() {
     assert!(startup.residue.is_empty());
     assert!(
         startup.completed_forward.is_none(),
-        "zellij's own barrier must not close the pane's slot"
+        "tessera's own barrier must not close the pane's slot"
     );
     assert!(
         startup.replies.len() >= 5,
-        "zellij still consumes its own replies"
+        "tessera still consumes its own replies"
     );
     assert_eq!(p.active_forward_token(), Some(7));
 
@@ -1491,7 +1491,8 @@ fn paste_embedded_osc_is_not_eaten_when_fragmented() {
 
 #[test]
 fn paste_markers_fragmented_still_toggle_paste_mode() {
-    for (head, tail) in [(b"\x1b[20".as_ref(), b"0~".as_ref())] {
+    {
+        let (head, tail) = (b"\x1b[20".as_ref(), b"0~".as_ref());
         let mut p = StdinAnsiParser::new();
         let r1 = p.feed(head);
         assert!(r1.residue.is_empty(), "fragmented start marker is held");
@@ -1507,7 +1508,8 @@ fn paste_markers_fragmented_still_toggle_paste_mode() {
         assert_eq!(body.residue, b"\x1b]0;x\x1b\\");
         assert!(body.replies.is_empty());
     }
-    for (head, tail) in [(b"\x1b[20".as_ref(), b"1~".as_ref())] {
+    {
+        let (head, tail) = (b"\x1b[20".as_ref(), b"1~".as_ref());
         let mut p = StdinAnsiParser::new();
         let _ = p.feed(b"\x1b[200~body");
         let r1 = p.feed(head);
@@ -2155,7 +2157,7 @@ fn grapheme_cluster_mode_reply_in_a_forwarded_pane_batch_is_forwarded() {
     assert!(out.residue.is_empty());
     assert!(
         grapheme_cluster_replies(&out.replies).is_empty(),
-        "the pane's reply must not be consumed by zellij"
+        "the pane's reply must not be consumed by tessera"
     );
     assert_eq!(out.completed_forward, Some((9, b"\x1b[?2027;1$y".to_vec())));
 }
@@ -2186,4 +2188,54 @@ fn grapheme_cluster_mode_is_not_settled_by_a_pane_barrier() {
     assert_eq!(pane.completed_forward, Some((3, Vec::new())));
     let own = parser.feed(b"\x1b[?62;22c");
     assert_eq!(grapheme_cluster_replies(&own.replies), vec![0]);
+}
+
+type HostReplyCase<'a> = (&'a [u8], fn(&HostReply) -> bool, &'a str);
+
+pub type CapturedForward = Arc<Mutex<Option<(u32, Vec<u8>)>>>;
+
+#[test]
+fn sync_output_preserves_serialized_names_and_escape_sequences() {
+    use super::SyncOutput;
+    for (mode, name, start, end) in [
+        (
+            SyncOutput::Dcs,
+            "DCS",
+            b"\x1bP=1s\x1b".as_slice(),
+            b"\x1bP=2s\x1b".as_slice(),
+        ),
+        (
+            SyncOutput::Csi,
+            "CSI",
+            b"\x1b[?2026h".as_slice(),
+            b"\x1b[?2026l".as_slice(),
+        ),
+    ] {
+        let json = serde_json::json!(name);
+        assert_eq!(serde_json::to_value(mode).unwrap(), json);
+        let restored: SyncOutput = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.start_seq(), start);
+        assert_eq!(restored.end_seq(), end);
+        let nested_json = serde_json::json!({"SynchronizedOutput": name});
+        assert_eq!(
+            serde_json::to_value(HostReply::SynchronizedOutput(Some(mode))).unwrap(),
+            nested_json
+        );
+        let HostReply::SynchronizedOutput(Some(restored)) =
+            serde_json::from_value(nested_json).unwrap()
+        else {
+            panic!("synchronized output changed its serialized shape")
+        };
+        assert_eq!(restored.start_seq(), start);
+        assert_eq!(restored.end_seq(), end);
+    }
+    let json = serde_json::json!({"SynchronizedOutput": null});
+    assert_eq!(
+        serde_json::to_value(HostReply::SynchronizedOutput(None)).unwrap(),
+        json
+    );
+    assert!(matches!(
+        serde_json::from_value::<HostReply>(json).unwrap(),
+        HostReply::SynchronizedOutput(None)
+    ));
 }

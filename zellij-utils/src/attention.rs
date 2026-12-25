@@ -60,7 +60,7 @@ impl AttentionStatus {
             AttentionStatus::Idle => "idle",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "needs_you" => AttentionStatus::NeedsYou,
             "failed" => AttentionStatus::Failed,
@@ -119,7 +119,7 @@ impl AttentionSource {
             AttentionSource::UnseenOutput => "unseen_output",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "program_status" => AttentionSource::ProgramStatus,
             "notification" => AttentionSource::Notification,
@@ -150,7 +150,7 @@ impl BlockedKind {
             BlockedKind::Auth => "auth",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "permission" => Some(BlockedKind::Permission),
             "question" => Some(BlockedKind::Question),
@@ -186,7 +186,7 @@ impl ProgramState {
             ProgramState::Error => "error",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "idle" => Some(ProgramState::Idle),
             "working" => Some(ProgramState::Working),
@@ -249,7 +249,7 @@ impl CommandTextSource {
             CommandTextSource::Process => "process",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "shell" => Some(CommandTextSource::Shell),
             "screen" => Some(CommandTextSource::Screen),
@@ -280,7 +280,7 @@ impl CommandResult {
             CommandResult::Unknown => "unknown",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "succeeded" => Some(CommandResult::Succeeded),
             "failed" => Some(CommandResult::Failed),
@@ -337,7 +337,7 @@ impl CommandPhase {
             CommandPhase::Finished => "finished",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "unknown" => CommandPhase::Unknown,
             "at_prompt" => CommandPhase::AtPrompt,
@@ -373,7 +373,7 @@ impl CwdSource {
             CwdSource::Poll => "poll",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "osc7" => CwdSource::Osc7,
             "kitty_shell_cwd" => CwdSource::KittyShellCwd,
@@ -442,7 +442,7 @@ impl MuteScope {
             MuteScope::Session => "session",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "pane" => Some(MuteScope::Pane),
             "tab" => Some(MuteScope::Tab),
@@ -932,7 +932,6 @@ pub struct HostProgramStatus {
 pub const HOST_STATUS_APP: &str = "zellij";
 pub const HOST_STATUS_MAX_MSG_BYTES: usize = 2048;
 
-#[cfg(not(target_family = "wasm"))]
 fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
     if text.len() <= max_bytes {
         return text;
@@ -944,7 +943,6 @@ fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
     &text[..end]
 }
 
-#[cfg(not(target_family = "wasm"))]
 impl HostProgramStatus {
     pub fn to_osc(&self) -> String {
         use base64::engine::general_purpose::STANDARD;

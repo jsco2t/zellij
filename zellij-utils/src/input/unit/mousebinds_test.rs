@@ -681,7 +681,7 @@ fn ctrl_left_on_pane_content_draws_a_floating_terminal_by_default() {
 #[test]
 fn draw_floating_pane_can_name_a_plugin_with_a_configuration() {
     let config = user_config(
-        "mousebinds {\n    normal {\n        bind \"Ctrl Alt Left\" { DrawFloatingPane \"file:/path/to/plugin.wasm\" { key \"value\"; other 2; }; }\n        bind \"Alt Shift Left\" { DrawFloatingPane \"filepicker\"; }\n    }\n}\n",
+        "mousebinds {\n    normal {\n        bind \"Ctrl Alt Left\" { DrawFloatingPane \"zellij:strider\" { key \"value\"; other 2; }; }\n        bind \"Alt Shift Left\" { DrawFloatingPane \"filepicker\"; }\n    }\n}\n",
     );
     let drawn = behaviour(
         &config,
@@ -695,7 +695,7 @@ fn draw_floating_pane_can_name_a_plugin_with_a_configuration() {
     let MouseBehaviour::DrawFloatingPane(Some(plugin)) = &drawn else {
         panic!("expected a plugin, got {:?}", drawn);
     };
-    assert_eq!(plugin.location_string(), "file:/path/to/plugin.wasm");
+    assert_eq!(plugin.location_string(), "zellij:strider");
     assert_eq!(
         drawn.plugin_configuration().into_iter().collect::<Vec<_>>(),
         vec![
@@ -705,7 +705,7 @@ fn draw_floating_pane_can_name_a_plugin_with_a_configuration() {
     );
     assert_eq!(
         drawn.kdl_text(),
-        "DrawFloatingPane \"file:/path/to/plugin.wasm\" { key \"value\"; other \"2\"; }"
+        "DrawFloatingPane \"zellij:strider\" { key \"value\"; other \"2\"; }"
     );
     let alias = behaviour(
         &config,

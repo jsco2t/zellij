@@ -17,7 +17,7 @@ use zellij_utils::shared::set_permissions;
 pub const ADVERTISED_TERM: &str = "xterm-256color";
 pub const ADVERTISED_COLORTERM: &str = "truecolor";
 pub const ADVERTISED_KITTY_WINDOW_ID: &str = "1";
-pub const ADVERTISED_TERM_PROGRAM: &str = "zellij";
+pub const ADVERTISED_TERM_PROGRAM: &str = "tessera";
 
 const SOCK_DIR_PERMISSIONS: u32 = 0o700;
 
@@ -231,8 +231,8 @@ mod tests {
 
     fn command() -> ServerLaunch {
         server_command(
-            OsString::from("/usr/bin/zellij"),
-            Path::new("/run/zellij/sock/window-test"),
+            OsString::from("/usr/bin/tessera"),
+            Path::new("/run/tessera/sock/window-test"),
             "window-test",
             Path::new("/tmp/project"),
         )
@@ -241,12 +241,12 @@ mod tests {
     #[test]
     fn the_server_is_started_the_way_the_client_starts_it() {
         let command = command();
-        assert_eq!(command.program, OsString::from("/usr/bin/zellij"));
+        assert_eq!(command.program, OsString::from("/usr/bin/tessera"));
         assert_eq!(
             command.args(),
             vec![
                 OsString::from("--server"),
-                OsString::from("/run/zellij/sock/window-test")
+                OsString::from("/run/tessera/sock/window-test")
             ]
         );
         assert_eq!(command.cwd, Some(PathBuf::from("/tmp/project")));
@@ -258,7 +258,7 @@ mod tests {
         let env = command().env;
         assert_eq!(env.get("TERM").map(String::as_str), Some("xterm-256color"));
         assert_eq!(env.get("COLORTERM").map(String::as_str), Some("truecolor"));
-        assert_eq!(env.get("TERM_PROGRAM").map(String::as_str), Some("zellij"));
+        assert_eq!(env.get("TERM_PROGRAM").map(String::as_str), Some("tessera"));
         assert_eq!(
             env.get("TERM_PROGRAM_VERSION").map(String::as_str),
             Some(zellij_utils::consts::VERSION)
@@ -293,7 +293,7 @@ mod tests {
         );
         assert_eq!(
             launch.env.get("TERM_PROGRAM").map(String::as_str),
-            Some("zellij")
+            Some("tessera")
         );
     }
 
@@ -464,14 +464,14 @@ mod tests {
     #[test]
     fn a_program_that_cannot_be_run_is_named_in_the_error() {
         let err = spawn(&server_command(
-            OsString::from("/nonexistent/zellij"),
+            OsString::from("/nonexistent/tessera"),
             Path::new("/sock"),
             "name",
             Path::new("/"),
         ))
         .unwrap_err()
         .to_string();
-        assert!(err.contains("/nonexistent/zellij"), "{}", err);
+        assert!(err.contains("/nonexistent/tessera"), "{}", err);
     }
 
     #[cfg(unix)]

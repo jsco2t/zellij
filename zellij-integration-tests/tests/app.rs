@@ -28,8 +28,8 @@ fn exit_zellij() {
 
     zellij.send_stdin(&keys::ctrl('q'));
 
-    zellij.wait_until("zellij said goodbye", |grid_snapshot| {
-        !grid_snapshot.status_bar_appears() && grid_snapshot.contains("Bye from Zellij!")
+    zellij.wait_until("tessera said goodbye", |grid_snapshot| {
+        !grid_snapshot.status_bar_appears() && grid_snapshot.contains("Bye from Tessera!")
     });
 }
 
@@ -120,7 +120,7 @@ fn use_custom_layout_with_relative_path() {
     let grid_snapshot = zellij.wait_until("upside-down layout loaded from disk", |grid_snapshot| {
         grid_snapshot.tab_bar_appears()
             && grid_snapshot.status_bar_appears()
-            && grid_snapshot.contains("Zellij (test")
+            && grid_snapshot.contains("Tessera (test")
             && !grid_snapshot.contains(" BASE ")
             && grid_snapshot.cursor.is_some()
     });

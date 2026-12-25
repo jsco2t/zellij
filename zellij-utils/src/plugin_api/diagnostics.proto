@@ -23,7 +23,7 @@ enum PluginErrorKind {
 enum ClientKind {
   Terminal = 0;
   DesktopWindow = 1;
-  WebBrowser = 2;
+  reserved 2;
   Watcher = 3;
   Cli = 4;
 }
@@ -128,7 +128,7 @@ message MemoryDiagnostics {
   uint64 kitty_image_bytes = 6;
   uint64 kitty_image_count = 7;
   uint64 kitty_image_quota_bytes = 8;
-  uint64 plugin_linear_memory_bytes = 9;
+  reserved 9;
 }
 
 message PluginDiagnostics {
@@ -137,9 +137,7 @@ message PluginDiagnostics {
   bool is_shared = 3;
   uint32 instances = 4;
   uint32 workers = 5;
-  uint64 linear_memory_bytes = 6;
-  uint64 largest_linear_memory_bytes = 7;
-  uint64 linear_memory_limit_bytes = 8;
+  reserved 6, 7, 8;
   optional uint32 executor_thread = 9;
   repeated uint32 slot_ids = 10;
 }

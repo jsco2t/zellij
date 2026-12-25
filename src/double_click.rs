@@ -233,14 +233,18 @@ mod tests {
 
     #[test]
     fn the_session_starts_at_home_when_started_in_the_programs_folder_or_root() {
-        let program_dir = Path::new("/opt/zellij/bin");
+        let program_dir = Path::new("/opt/tessera/bin");
         let home = Path::new("/home/me");
         assert_eq!(
             starting_folder(program_dir, Some(program_dir), Some(home)),
             Some(home.to_path_buf())
         );
         assert_eq!(
-            starting_folder(Path::new("/opt/zellij/bin/"), Some(program_dir), Some(home)),
+            starting_folder(
+                Path::new("/opt/tessera/bin/"),
+                Some(program_dir),
+                Some(home)
+            ),
             Some(home.to_path_buf())
         );
         assert_eq!(
@@ -256,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_double_click_keeps_its_starting_folder_and_is_marked_as_one() {
-        let program_dir = Path::new("/opt/zellij/bin");
+        let program_dir = Path::new("/opt/tessera/bin");
         let home = Path::new("/home/me");
         let mut from_root = TerminalArgs::default();
         mark_double_click(

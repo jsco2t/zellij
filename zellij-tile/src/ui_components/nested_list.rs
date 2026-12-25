@@ -38,7 +38,7 @@ pub fn print_nested_list(items: Vec<NestedListItem>) {
         .map(|i| i.serialize())
         .collect::<Vec<_>>()
         .join(";");
-    print!("\u{1b}Pznested_list;{}\u{1b}\\", items)
+    crate::component_print!("\u{1b}Pznested_list;{}\u{1b}\\", items)
 }
 
 pub fn print_nested_list_with_coordinates(
@@ -55,9 +55,13 @@ pub fn print_nested_list_with_coordinates(
         .map(|i| i.serialize())
         .collect::<Vec<_>>()
         .join(";");
-    print!(
+    crate::component_print!(
         "\u{1b}Pznested_list;{}/{}/{}/{};{}\u{1b}\\",
-        x, y, width, height, items
+        x,
+        y,
+        width,
+        height,
+        items
     )
 }
 

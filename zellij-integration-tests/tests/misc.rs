@@ -14,9 +14,10 @@ fn quit_with_keybinding() {
 
     zellij.send_stdin(&keys::ctrl('q'));
 
-    zellij.wait_until("zellij exited after the quit keybinding", |grid_snapshot| {
-        grid_snapshot.contains("Bye from Zellij!")
-    });
+    zellij.wait_until(
+        "tessera exited after the quit keybinding",
+        |grid_snapshot| grid_snapshot.contains("Bye from Tessera!"),
+    );
 }
 
 #[test]

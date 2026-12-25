@@ -145,7 +145,7 @@ fn create_layout_applier_fixtures(
     Rc<RefCell<Palette>>,
     Rc<RefCell<HashMap<usize, String>>>,
     Rc<RefCell<Option<SizeInPixels>>>,
-    Rc<RefCell<HashMap<ClientId, bool>>>,
+    Rc<RefCell<HashMap<ClientId, ()>>>,
     Style,
     Rc<RefCell<Size>>,
     TiledPanes,
@@ -177,7 +177,7 @@ fn create_layout_applier_fixtures(
 
     let client_id = 1;
     let mut connected_clients_map = HashMap::new();
-    connected_clients_map.insert(client_id, false);
+    connected_clients_map.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients_map));
 
     let style = Style::default();
@@ -196,20 +196,24 @@ fn create_layout_applier_fixtures(
     let default_mode_info = ModeInfo::default();
 
     let tiled_panes = TiledPanes::new(
-        display_area.clone(),
-        viewport.clone(),
-        connected_clients_set.clone(),
-        connected_clients.clone(),
-        Rc::new(RefCell::new(HashMap::new())),
-        mode_info.clone(),
-        character_cell_size.clone(),
-        stacked_resize,
-        reserved_top_rows,
-        fullscreen_covers_ui.clone(),
-        session_is_mirrored,
-        draw_pane_frames,
-        default_mode_info.mode,
-        style.clone(),
+        crate::panes::TiledPaneSharedState {
+            display_area: display_area.clone(),
+            viewport: viewport.clone(),
+            connected_clients: connected_clients_set.clone(),
+            connected_clients_in_app: connected_clients.clone(),
+            client_display_slots: Rc::new(RefCell::new(HashMap::new())),
+            mode_info: mode_info.clone(),
+            character_cell_size: character_cell_size.clone(),
+            stacked_resize,
+            reserved_top_rows,
+            fullscreen_covers_ui: fullscreen_covers_ui.clone(),
+        },
+        crate::panes::TiledPaneSettings {
+            session_is_mirrored,
+            pane_frame_style: draw_pane_frames,
+            default_mode: default_mode_info.mode,
+            style,
+        },
         os_api.box_clone(),
         senders.clone(),
     );
@@ -227,7 +231,7 @@ fn create_layout_applier_fixtures(
         draw_pane_frames,
         session_is_mirrored,
         default_mode_info.mode,
-        style.clone(),
+        style,
         os_api.box_clone(),
         senders.clone(),
     );
@@ -275,7 +279,7 @@ fn create_layout_applier_fixtures_with_receivers(
     Rc<RefCell<Palette>>,
     Rc<RefCell<HashMap<usize, String>>>,
     Rc<RefCell<Option<SizeInPixels>>>,
-    Rc<RefCell<HashMap<ClientId, bool>>>,
+    Rc<RefCell<HashMap<ClientId, ()>>>,
     Style,
     Rc<RefCell<Size>>,
     TiledPanes,
@@ -315,7 +319,7 @@ fn create_layout_applier_fixtures_with_receivers(
 
     let client_id = 1;
     let mut connected_clients_map = HashMap::new();
-    connected_clients_map.insert(client_id, false);
+    connected_clients_map.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients_map));
 
     let style = Style::default();
@@ -334,20 +338,24 @@ fn create_layout_applier_fixtures_with_receivers(
     let default_mode_info = ModeInfo::default();
 
     let tiled_panes = TiledPanes::new(
-        display_area.clone(),
-        viewport.clone(),
-        connected_clients_set.clone(),
-        connected_clients.clone(),
-        Rc::new(RefCell::new(HashMap::new())),
-        mode_info.clone(),
-        character_cell_size.clone(),
-        stacked_resize,
-        reserved_top_rows,
-        fullscreen_covers_ui.clone(),
-        session_is_mirrored,
-        draw_pane_frames,
-        default_mode_info.mode,
-        style.clone(),
+        crate::panes::TiledPaneSharedState {
+            display_area: display_area.clone(),
+            viewport: viewport.clone(),
+            connected_clients: connected_clients_set.clone(),
+            connected_clients_in_app: connected_clients.clone(),
+            client_display_slots: Rc::new(RefCell::new(HashMap::new())),
+            mode_info: mode_info.clone(),
+            character_cell_size: character_cell_size.clone(),
+            stacked_resize,
+            reserved_top_rows,
+            fullscreen_covers_ui: fullscreen_covers_ui.clone(),
+        },
+        crate::panes::TiledPaneSettings {
+            session_is_mirrored,
+            pane_frame_style: draw_pane_frames,
+            default_mode: default_mode_info.mode,
+            style,
+        },
         os_api.box_clone(),
         senders.clone(),
     );
@@ -365,7 +373,7 @@ fn create_layout_applier_fixtures_with_receivers(
         draw_pane_frames,
         session_is_mirrored,
         default_mode_info.mode,
-        style.clone(),
+        style,
         os_api.box_clone(),
         senders.clone(),
     );
@@ -605,37 +613,51 @@ fn test_apply_empty_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None, // blocking_terminal
     );
 
     let result = applier.apply_layout(
-        tiled_layout,
-        floating_layout,
-        terminal_ids,
-        vec![],         // new_floating_terminal_ids
-        HashMap::new(), // new_plugin_ids
-        1,              // client_id
+        crate::tab::LayoutApplication {
+            layout: tiled_layout,
+            floating_panes_layout: floating_layout,
+            new_terminal_ids: terminal_ids,
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
+        1, // client_id
     );
 
     assert!(result.is_ok());
@@ -691,37 +713,51 @@ fn test_apply_simple_two_pane_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -778,37 +814,51 @@ fn test_apply_three_pane_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -864,37 +914,51 @@ fn test_apply_horizontal_split_with_sizes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -950,37 +1014,51 @@ fn test_apply_vertical_split_with_sizes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1039,37 +1117,51 @@ fn test_apply_nested_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1124,37 +1216,51 @@ fn test_apply_layout_with_focus() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1212,37 +1318,51 @@ fn test_apply_layout_with_commands() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1297,37 +1417,51 @@ fn test_apply_layout_with_named_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1382,37 +1516,51 @@ fn test_apply_layout_with_borderless_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1476,42 +1624,56 @@ fn test_apply_layout_with_floating_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     let (should_show_floating, _stack_orientations) = applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
 
-    assert_eq!(should_show_floating, true);
+    assert!(should_show_floating);
 
     assert_snapshot!(take_pane_state_snapshot(
         &tiled_panes,
@@ -1571,37 +1733,51 @@ fn test_apply_layout_with_floating_pane_with_command() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1680,42 +1856,56 @@ fn test_apply_layout_with_mixed_tiled_and_floating_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     let (should_show_floating, _stack_orientations) = applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
 
-    assert_eq!(should_show_floating, true);
+    assert!(should_show_floating);
 
     // Snapshot should show:
     // - 3 tiled panes with correct geometries, commands, and names
@@ -1774,37 +1964,51 @@ fn test_reapply_layout_exact_match() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout.clone(),
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout.clone(),
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1890,37 +2094,51 @@ fn test_reapply_layout_command_pane_moved_from_last_to_first_preserves_order() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -1990,37 +2208,51 @@ fn test_reapply_layout_logical_position_match() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2095,37 +2327,51 @@ fn test_reapply_layout_with_more_positions() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2205,37 +2451,51 @@ fn test_reapply_floating_pane_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2319,37 +2579,51 @@ fn test_apply_complex_nested_layout() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2409,37 +2683,51 @@ fn test_apply_layout_with_stacked_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2505,37 +2793,51 @@ fn test_apply_layout_with_multiple_stacks() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -2608,37 +2910,51 @@ fn test_apply_layout_with_plugin_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            new_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -2661,7 +2977,7 @@ fn test_apply_layout_with_mixed_plugin_and_terminal_panes() {
         layout {
             pane split_direction="Vertical" {
                 pane size="20%" {
-                    plugin location="file:///path/to/filebrowser.wasm"
+                    plugin location="zellij:strider"
                 }
                 pane size="60%" split_direction="Horizontal" {
                     pane command="vim"
@@ -2682,7 +2998,7 @@ fn test_apply_layout_with_mixed_plugin_and_terminal_panes() {
     let mut new_plugin_ids = HashMap::new();
 
     let filebrowser_plugin =
-        RunPluginOrAlias::from_url("file:///path/to/filebrowser.wasm", &None, None, None).unwrap();
+        RunPluginOrAlias::from_url("zellij:strider", &None, None, None).unwrap();
     let compact_bar_plugin =
         RunPluginOrAlias::from_url("zellij:compact-bar", &None, None, None).unwrap();
 
@@ -2717,37 +3033,51 @@ fn test_apply_layout_with_mixed_plugin_and_terminal_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            new_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -2809,36 +3139,50 @@ fn test_apply_layout_with_missing_plugin_ids() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     let result = applier.apply_layout(
-        tiled_layout,
-        floating_layout,
-        terminal_ids,
-        vec![],
-        new_plugin_ids,
+        crate::tab::LayoutApplication {
+            layout: tiled_layout,
+            floating_panes_layout: floating_layout,
+            new_terminal_ids: terminal_ids,
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids,
+        },
         1,
     );
 
@@ -2888,36 +3232,50 @@ fn test_apply_layout_with_excess_terminal_ids() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     let result = applier.apply_layout(
-        tiled_layout,
-        floating_layout,
-        terminal_ids,
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: tiled_layout,
+            floating_panes_layout: floating_layout,
+            new_terminal_ids: terminal_ids,
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         1,
     );
 
@@ -2988,37 +3346,51 @@ fn test_override_layout_basic_with_both_tiled_and_floating() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3049,19 +3421,23 @@ fn test_override_layout_basic_with_both_tiled_and_floating() {
     let retain_existing_plugin_panes = false;
     let (should_show_floating, _stack_orientations) = applier
         .override_layout(
-            override_tiled,
-            override_floating,
-            new_terminal_ids,
-            new_floating_terminal_ids,
-            HashMap::new(),
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout: override_tiled,
+                floating_panes_layout: override_floating,
+                new_terminal_ids,
+                new_floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             1,
         )
         .unwrap();
 
     // Should show floating panes
-    assert_eq!(should_show_floating, true);
+    assert!(should_show_floating);
 
     // Verify close messages were sent for vim (Terminal(2)) and tail (Terminal(3))
     let closed_panes = collect_close_pane_messages(&pty_receiver);
@@ -3133,37 +3509,51 @@ fn test_override_layout_hide_floating_panes_true() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3193,19 +3583,23 @@ fn test_override_layout_hide_floating_panes_true() {
     let retain_existing_plugin_panes = false;
     let (should_show_floating, _stack_orientations) = applier
         .override_layout(
-            override_tiled,
-            override_floating,
-            new_terminal_ids,
-            new_floating_terminal_ids,
-            HashMap::new(),
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout: override_tiled,
+                floating_panes_layout: override_floating,
+                new_terminal_ids,
+                new_floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             1,
         )
         .unwrap();
 
     // Should NOT show floating panes because of hide_floating_panes
-    assert_eq!(should_show_floating, false);
+    assert!(!should_show_floating);
 
     let closed_panes = collect_close_pane_messages(&pty_receiver);
     assert_eq!(closed_panes, vec![PaneId::Terminal(4)]);
@@ -3266,37 +3660,51 @@ fn test_override_layout_show_floating_panes() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3323,19 +3731,23 @@ fn test_override_layout_show_floating_panes() {
     let retain_existing_plugin_panes = false;
     let (should_show_floating, _stack_orientations) = applier
         .override_layout(
-            override_tiled,
-            override_floating,
-            vec![],
-            new_floating_terminal_ids,
-            HashMap::new(),
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout: override_tiled,
+                floating_panes_layout: override_floating,
+                new_terminal_ids: vec![],
+                new_floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             1,
         )
         .unwrap();
 
     // Should show floating panes
-    assert_eq!(should_show_floating, true);
+    assert!(should_show_floating);
 
     // Verify close message was sent for one tiled pane (Terminal(2))
     let closed_panes = collect_close_pane_messages(&pty_receiver);
@@ -3405,37 +3817,51 @@ fn test_override_tiled_exact_match_preservation_commands() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3533,37 +3959,51 @@ fn test_override_tiled_exact_match_preservation_plugins() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -3659,37 +4099,51 @@ fn test_override_tiled_all_panes_closed_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3790,37 +4244,51 @@ fn test_override_tiled_mixed_some_matches_some_new() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -3909,37 +4377,51 @@ fn test_override_tiled_new_panes_for_unmatched_positions() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4021,37 +4503,51 @@ fn test_override_tiled_focus_on_new_pane() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4135,37 +4631,51 @@ fn test_override_tiled_focus_when_focused_pane_closed() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4262,37 +4772,51 @@ fn test_override_tiled_empty_layout_closes_all() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4402,37 +4926,51 @@ fn test_override_floating_exact_match_preservation() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4546,37 +5084,51 @@ fn test_override_floating_all_closed_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4690,37 +5242,51 @@ fn test_override_floating_new_panes_created() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4837,37 +5403,51 @@ fn test_override_floating_focus_handling() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -4969,37 +5549,51 @@ fn test_override_floating_position_and_size_update() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5083,37 +5677,51 @@ fn test_override_floating_return_value_has_panes() {
     ) = create_layout_applier_fixtures(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5147,7 +5755,7 @@ fn test_override_floating_return_value_has_panes() {
         .unwrap();
 
     // Function should return true because layout has floating panes
-    assert_eq!(has_floating_panes, true);
+    assert!(has_floating_panes);
 
     assert_snapshot!(take_pane_state_snapshot(
         &tiled_panes,
@@ -5209,37 +5817,51 @@ fn test_override_floating_return_value_no_panes() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5264,7 +5886,7 @@ fn test_override_floating_return_value_no_panes() {
         .unwrap();
 
     // Function should return false because layout has no floating panes
-    assert_eq!(has_floating_panes, false);
+    assert!(!has_floating_panes);
 
     // Verify close message was sent for floating pane (Terminal(2))
     let closed_panes = collect_close_pane_messages(&pty_receiver);
@@ -5351,37 +5973,51 @@ fn test_override_full_tiled_and_floating_together() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5498,37 +6134,51 @@ fn test_override_viewport_adjustment_with_borderless() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5559,7 +6209,7 @@ fn test_override_viewport_adjustment_with_borderless() {
     // Verify close message was sent for at least the extra pane (Terminal(3))
     // Generic panes without commands don't match exactly, so all 3 may be closed
     let closed_panes = collect_close_pane_messages(&pty_receiver);
-    assert!(closed_panes.len() >= 1);
+    assert!(!closed_panes.is_empty());
     assert!(closed_panes.contains(&PaneId::Terminal(3)));
 
     // No plugins should be unloaded
@@ -5623,37 +6273,51 @@ fn test_override_tiled_retain_terminal_panes_partial_match() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5757,37 +6421,51 @@ fn test_override_tiled_retain_terminal_panes_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -5906,37 +6584,51 @@ fn test_override_floating_retain_terminal_panes_partial_match() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -6065,37 +6757,51 @@ fn test_override_floating_retain_terminal_panes_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -6230,37 +6936,51 @@ fn test_override_mixed_retain_terminal_panes_both_tiled_and_floating() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            floating_terminal_ids,
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -6291,13 +7011,17 @@ fn test_override_mixed_retain_terminal_panes_both_tiled_and_floating() {
     let retain_existing_plugin_panes = false;
     applier
         .override_layout(
-            override_tiled,
-            override_floating,
-            new_terminal_ids,
-            new_floating_terminal_ids,
-            HashMap::new(),
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout: override_tiled,
+                floating_panes_layout: override_floating,
+                new_terminal_ids,
+                new_floating_terminal_ids,
+                new_plugin_ids: HashMap::new(),
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             1,
         )
         .unwrap();
@@ -6392,37 +7116,51 @@ fn test_override_retain_terminal_but_close_plugin_panes() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -6503,7 +7241,7 @@ fn test_override_tiled_retain_plugin_panes_partial_match() {
                 plugin location="zellij:status-bar"
             }
             pane {
-                plugin location="file:///path/to/custom.wasm"
+                plugin location="zellij:custom"
             }
         }
     "#;
@@ -6515,8 +7253,7 @@ fn test_override_tiled_retain_plugin_panes_partial_match() {
     let mut initial_plugin_ids = HashMap::new();
     let tab_bar = RunPluginOrAlias::from_url("zellij:tab-bar", &None, None, None).unwrap();
     let status_bar = RunPluginOrAlias::from_url("zellij:status-bar", &None, None, None).unwrap();
-    let custom =
-        RunPluginOrAlias::from_url("file:///path/to/custom.wasm", &None, None, None).unwrap();
+    let custom = RunPluginOrAlias::from_url("zellij:custom", &None, None, None).unwrap();
     initial_plugin_ids.insert(tab_bar, vec![100]);
     initial_plugin_ids.insert(status_bar, vec![101]);
     initial_plugin_ids.insert(custom, vec![102]);
@@ -6551,37 +7288,51 @@ fn test_override_tiled_retain_plugin_panes_partial_match() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -6691,37 +7442,51 @@ fn test_override_tiled_retain_plugin_panes_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -6730,13 +7495,13 @@ fn test_override_tiled_retain_plugin_panes_no_matches() {
         layout {
             pane
             pane {
-                plugin location="file:///path/to/plugin1.wasm"
+                plugin location="zellij:plugin1"
             }
             pane {
-                plugin location="file:///path/to/plugin2.wasm"
+                plugin location="zellij:plugin2"
             }
             pane {
-                plugin location="file:///path/to/plugin3.wasm"
+                plugin location="zellij:plugin3"
             }
         }
     "#;
@@ -6744,12 +7509,9 @@ fn test_override_tiled_retain_plugin_panes_no_matches() {
     let (override_tiled, _) = parse_kdl_layout(override_kdl);
 
     let mut override_plugin_ids = HashMap::new();
-    let plugin1 =
-        RunPluginOrAlias::from_url("file:///path/to/plugin1.wasm", &None, None, None).unwrap();
-    let plugin2 =
-        RunPluginOrAlias::from_url("file:///path/to/plugin2.wasm", &None, None, None).unwrap();
-    let plugin3 =
-        RunPluginOrAlias::from_url("file:///path/to/plugin3.wasm", &None, None, None).unwrap();
+    let plugin1 = RunPluginOrAlias::from_url("zellij:plugin1", &None, None, None).unwrap();
+    let plugin2 = RunPluginOrAlias::from_url("zellij:plugin2", &None, None, None).unwrap();
+    let plugin3 = RunPluginOrAlias::from_url("zellij:plugin3", &None, None, None).unwrap();
     override_plugin_ids.insert(plugin1, vec![103]);
     override_plugin_ids.insert(plugin2, vec![104]);
     override_plugin_ids.insert(plugin3, vec![105]);
@@ -6846,37 +7608,51 @@ fn test_override_floating_retain_plugin_panes_partial_match() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -6996,37 +7772,51 @@ fn test_override_floating_retain_plugin_panes_no_matches() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -7040,14 +7830,14 @@ fn test_override_floating_retain_plugin_panes_no_matches() {
                     y 15
                     width 45
                     height 22
-                    plugin location="file:///path/to/plugin1.wasm"
+                    plugin location="zellij:plugin1"
                 }
                 pane {
                     x 25
                     y 25
                     width 55
                     height 27
-                    plugin location="file:///path/to/plugin2.wasm"
+                    plugin location="zellij:plugin2"
                 }
             }
         }
@@ -7056,10 +7846,8 @@ fn test_override_floating_retain_plugin_panes_no_matches() {
     let (_, override_floating) = parse_kdl_layout(override_kdl);
 
     let mut override_plugin_ids = HashMap::new();
-    let plugin1 =
-        RunPluginOrAlias::from_url("file:///path/to/plugin1.wasm", &None, None, None).unwrap();
-    let plugin2 =
-        RunPluginOrAlias::from_url("file:///path/to/plugin2.wasm", &None, None, None).unwrap();
+    let plugin1 = RunPluginOrAlias::from_url("zellij:plugin1", &None, None, None).unwrap();
+    let plugin2 = RunPluginOrAlias::from_url("zellij:plugin2", &None, None, None).unwrap();
     override_plugin_ids.insert(plugin1, vec![102]);
     override_plugin_ids.insert(plugin2, vec![103]);
 
@@ -7154,37 +7942,51 @@ fn test_override_mixed_retain_plugin_panes_both_tiled_and_floating() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -7204,7 +8006,7 @@ fn test_override_mixed_retain_plugin_panes_both_tiled_and_floating() {
                     y 20
                     width 50
                     height 25
-                    plugin location="file:///path/to/custom.wasm"
+                    plugin location="zellij:custom"
                 }
             }
         }
@@ -7214,8 +8016,7 @@ fn test_override_mixed_retain_plugin_panes_both_tiled_and_floating() {
 
     let mut override_plugin_ids = HashMap::new();
     let compact_bar = RunPluginOrAlias::from_url("zellij:compact-bar", &None, None, None).unwrap();
-    let custom =
-        RunPluginOrAlias::from_url("file:///path/to/custom.wasm", &None, None, None).unwrap();
+    let custom = RunPluginOrAlias::from_url("zellij:custom", &None, None, None).unwrap();
     override_plugin_ids.insert(compact_bar, vec![102]);
     override_plugin_ids.insert(custom, vec![103]);
 
@@ -7223,13 +8024,17 @@ fn test_override_mixed_retain_plugin_panes_both_tiled_and_floating() {
     let retain_existing_plugin_panes = true;
     applier
         .override_layout(
-            override_tiled,
-            override_floating,
-            vec![],
-            vec![],
-            override_plugin_ids,
-            retain_existing_terminal_panes,
-            retain_existing_plugin_panes,
+            crate::tab::LayoutApplication {
+                layout: override_tiled,
+                floating_panes_layout: override_floating,
+                new_terminal_ids: vec![],
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: override_plugin_ids,
+            },
+            crate::tab::RetainPanes {
+                terminal: retain_existing_terminal_panes,
+                plugin: retain_existing_plugin_panes,
+            },
             1,
         )
         .unwrap();
@@ -7312,37 +8117,51 @@ fn test_override_retain_plugin_but_close_terminal_panes() {
     ) = create_layout_applier_fixtures_with_receivers(size);
 
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
 
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            initial_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: initial_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -7440,36 +8259,50 @@ fn viewport_after_applying_layout_with_plugins(
         explicitly_disable_kitty_keyboard_protocol,
     ) = create_layout_applier_fixtures(size);
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
     applier
         .apply_layout(
-            tiled_layout,
-            floating_layout,
-            terminal_ids,
-            vec![],
-            new_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: tiled_layout,
+                floating_panes_layout: floating_layout,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids,
+            },
             1,
         )
         .unwrap();
@@ -7739,36 +8572,50 @@ fn test_override_tiled_retained_pane_without_room_is_floated() {
         _plugin_receiver,
     ) = create_layout_applier_fixtures_with_receivers(size);
     let mut applier = LayoutApplier::new(
-        &viewport,
-        &senders,
-        &sixel_image_store,
-        &Rc::new(RefCell::new(KittyImageStore::default())),
-        &link_handler,
-        &terminal_emulator_colors,
-        &terminal_emulator_color_codes,
-        &character_cell_size,
-        &connected_clients,
-        &style,
-        &display_area,
-        &mut tiled_panes,
-        &mut floating_panes,
+        crate::tab::layout_applier::LayoutApplierShared {
+            viewport: viewport.clone(),
+            senders: senders.clone(),
+            grid: crate::panes::GridResources {
+                sixel_image_store: std::rc::Rc::clone(&sixel_image_store),
+                kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                    KittyImageStore::default(),
+                ))),
+                link_handler: std::rc::Rc::clone(&link_handler),
+                terminal_emulator_colors: std::rc::Rc::clone(&terminal_emulator_colors),
+                terminal_emulator_color_codes: std::rc::Rc::clone(&terminal_emulator_color_codes),
+                character_cell_size: std::rc::Rc::clone(&character_cell_size),
+            },
+            connected_clients: connected_clients.clone(),
+            display_area: display_area.clone(),
+            os_api: os_api.clone(),
+        },
+        crate::tab::layout_applier::LayoutTargets {
+            tiled_panes: &mut tiled_panes,
+            floating_panes: &mut floating_panes,
+            focus_pane_id: &mut focus_pane_id,
+        },
+        crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
         draw_pane_frames,
-        &mut focus_pane_id,
-        &os_api,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
         None,
     );
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            terminal_ids,
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -7824,27 +8671,39 @@ fn run_with_layout_applier_and_viewport(
     let mut focus_pane_id = fixtures.13;
     {
         let mut applier = LayoutApplier::new(
-            &fixtures.0,
-            &fixtures.1,
-            &fixtures.2,
-            &Rc::new(RefCell::new(KittyImageStore::default())),
-            &fixtures.3,
-            &fixtures.4,
-            &fixtures.5,
-            &fixtures.6,
-            &fixtures.7,
-            &fixtures.8,
-            &fixtures.9,
-            &mut tiled_panes,
-            &mut floating_panes,
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport: fixtures.0.clone(),
+                senders: fixtures.1.clone(),
+                grid: crate::panes::GridResources {
+                    sixel_image_store: std::rc::Rc::clone(&fixtures.2),
+                    kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                        KittyImageStore::default(),
+                    ))),
+                    link_handler: std::rc::Rc::clone(&fixtures.3),
+                    terminal_emulator_colors: std::rc::Rc::clone(&fixtures.4),
+                    terminal_emulator_color_codes: std::rc::Rc::clone(&fixtures.5),
+                    character_cell_size: std::rc::Rc::clone(&fixtures.6),
+                },
+                connected_clients: fixtures.7.clone(),
+                display_area: fixtures.9.clone(),
+                os_api: fixtures.14.clone(),
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut tiled_panes,
+                floating_panes: &mut floating_panes,
+                focus_pane_id: &mut focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style: fixtures.8,
+                debug: fixtures.15,
+                arrow_fonts: fixtures.16,
+                styled_underlines: fixtures.17,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks: fixtures.18,
+                explicitly_disable_kitty_keyboard_protocol: fixtures.19,
+            },
             fixtures.12,
-            &mut focus_pane_id,
-            &fixtures.14,
-            fixtures.15,
-            fixtures.16,
-            fixtures.17,
-            fixtures.18,
-            fixtures.19,
             None,
         );
         f(&mut applier);
@@ -7874,11 +8733,13 @@ fn apply_two_floating_panes_layout(applier: &mut LayoutApplier) {
     let (initial_tiled, initial_floating) = two_floating_panes_layout();
     applier
         .apply_layout(
-            initial_tiled,
-            initial_floating,
-            vec![(1, None)],
-            vec![(2, None), (3, None)],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: initial_tiled,
+                floating_panes_layout: initial_floating,
+                new_terminal_ids: vec![(1, None)],
+                new_floating_terminal_ids: vec![(2, None), (3, None)],
+                new_plugin_ids: HashMap::new(),
+            },
             1,
         )
         .unwrap();
@@ -7909,10 +8770,10 @@ fn test_reapplying_a_floating_layout_in_a_small_viewport_keeps_all_panes() {
         run_with_layout_applier(small_viewport(), |applier| {
             apply_two_floating_panes_layout(applier);
             applier
-                .apply_floating_panes_layout_to_existing_panes(&vec![FloatingPaneLayout::default()])
+                .apply_floating_panes_layout_to_existing_panes(&[FloatingPaneLayout::default()])
                 .unwrap();
             applier
-                .apply_floating_panes_layout_to_existing_panes(&vec![])
+                .apply_floating_panes_layout_to_existing_panes(&[])
                 .unwrap();
         });
     assert!(collect_close_pane_messages(&pty_receiver).is_empty());
@@ -7939,13 +8800,17 @@ fn test_overriding_a_floating_layout_in_a_small_viewport_keeps_and_creates_panes
             apply_two_floating_panes_layout(applier);
             applier
                 .override_layout(
-                    override_tiled,
-                    override_floating,
-                    vec![],
-                    vec![(4, None)],
-                    HashMap::new(),
-                    true,
-                    true,
+                    crate::tab::LayoutApplication {
+                        layout: override_tiled,
+                        floating_panes_layout: override_floating,
+                        new_terminal_ids: vec![],
+                        new_floating_terminal_ids: vec![(4, None)],
+                        new_plugin_ids: HashMap::new(),
+                    },
+                    crate::tab::RetainPanes {
+                        terminal: true,
+                        plugin: true,
+                    },
                     1,
                 )
                 .unwrap();
@@ -7968,11 +8833,13 @@ fn test_unused_new_floating_terminals_are_closed() {
             let (initial_tiled, initial_floating) = two_floating_panes_layout();
             applier
                 .apply_layout(
-                    initial_tiled,
-                    initial_floating,
-                    vec![(1, None)],
-                    vec![(2, None), (3, None), (4, None)],
-                    HashMap::new(),
+                    crate::tab::LayoutApplication {
+                        layout: initial_tiled,
+                        floating_panes_layout: initial_floating,
+                        new_terminal_ids: vec![(1, None)],
+                        new_floating_terminal_ids: vec![(2, None), (3, None), (4, None)],
+                        new_plugin_ids: HashMap::new(),
+                    },
                     1,
                 )
                 .unwrap();
@@ -8020,27 +8887,39 @@ fn test_overriding_away_a_fullscreen_floating_pane_leaves_no_fullscreen_or_stale
     let mut focus_pane_id = fixtures.13;
     {
         let mut applier = LayoutApplier::new(
-            &fixtures.0,
-            &fixtures.1,
-            &fixtures.2,
-            &Rc::new(RefCell::new(KittyImageStore::default())),
-            &fixtures.3,
-            &fixtures.4,
-            &fixtures.5,
-            &fixtures.6,
-            &fixtures.7,
-            &fixtures.8,
-            &fixtures.9,
-            &mut tiled_panes,
-            &mut floating_panes,
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport: fixtures.0.clone(),
+                senders: fixtures.1.clone(),
+                grid: crate::panes::GridResources {
+                    sixel_image_store: std::rc::Rc::clone(&fixtures.2),
+                    kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                        KittyImageStore::default(),
+                    ))),
+                    link_handler: std::rc::Rc::clone(&fixtures.3),
+                    terminal_emulator_colors: std::rc::Rc::clone(&fixtures.4),
+                    terminal_emulator_color_codes: std::rc::Rc::clone(&fixtures.5),
+                    character_cell_size: std::rc::Rc::clone(&fixtures.6),
+                },
+                connected_clients: fixtures.7.clone(),
+                display_area: fixtures.9.clone(),
+                os_api: fixtures.14.clone(),
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut tiled_panes,
+                floating_panes: &mut floating_panes,
+                focus_pane_id: &mut focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style: fixtures.8,
+                debug: fixtures.15,
+                arrow_fonts: fixtures.16,
+                styled_underlines: fixtures.17,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks: fixtures.18,
+                explicitly_disable_kitty_keyboard_protocol: fixtures.19,
+            },
             fixtures.12,
-            &mut focus_pane_id,
-            &fixtures.14,
-            fixtures.15,
-            fixtures.16,
-            fixtures.17,
-            fixtures.18,
-            fixtures.19,
             None,
         );
         applier
@@ -8085,11 +8964,13 @@ fn test_tiled_panes_that_do_not_fit_a_layout_are_floated_with_a_frame() {
         run_with_layout_applier(Size { cols: 9, rows: 9 }, |applier| {
             applier
                 .apply_layout(
-                    two_panes_tiled,
-                    vec![],
-                    vec![(1, None), (2, None)],
-                    vec![],
-                    HashMap::new(),
+                    crate::tab::LayoutApplication {
+                        layout: two_panes_tiled,
+                        floating_panes_layout: vec![],
+                        new_terminal_ids: vec![(1, None), (2, None)],
+                        new_floating_terminal_ids: vec![],
+                        new_plugin_ids: HashMap::new(),
+                    },
                     1,
                 )
                 .unwrap();
@@ -8192,32 +9073,44 @@ fn test_unused_layout_plugin_ids_are_unloaded() {
     let mut focus_pane_id = fixtures.13;
     {
         let mut applier = LayoutApplier::new(
-            &fixtures.0,
-            &fixtures.1,
-            &fixtures.2,
-            &Rc::new(RefCell::new(KittyImageStore::default())),
-            &fixtures.3,
-            &fixtures.4,
-            &fixtures.5,
-            &fixtures.6,
-            &fixtures.7,
-            &fixtures.8,
-            &fixtures.9,
-            &mut tiled_panes,
-            &mut floating_panes,
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport: fixtures.0.clone(),
+                senders: fixtures.1.clone(),
+                grid: crate::panes::GridResources {
+                    sixel_image_store: std::rc::Rc::clone(&fixtures.2),
+                    kitty_image_store: std::rc::Rc::clone(&Rc::new(RefCell::new(
+                        KittyImageStore::default(),
+                    ))),
+                    link_handler: std::rc::Rc::clone(&fixtures.3),
+                    terminal_emulator_colors: std::rc::Rc::clone(&fixtures.4),
+                    terminal_emulator_color_codes: std::rc::Rc::clone(&fixtures.5),
+                    character_cell_size: std::rc::Rc::clone(&fixtures.6),
+                },
+                connected_clients: fixtures.7.clone(),
+                display_area: fixtures.9.clone(),
+                os_api: fixtures.14.clone(),
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut tiled_panes,
+                floating_panes: &mut floating_panes,
+                focus_pane_id: &mut focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style: fixtures.8,
+                debug: fixtures.15,
+                arrow_fonts: fixtures.16,
+                styled_underlines: fixtures.17,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks: fixtures.18,
+                explicitly_disable_kitty_keyboard_protocol: fixtures.19,
+            },
             fixtures.12,
-            &mut focus_pane_id,
-            &fixtures.14,
-            fixtures.15,
-            fixtures.16,
-            fixtures.17,
-            fixtures.18,
-            fixtures.19,
             None,
         );
         let mut new_plugin_ids = HashMap::new();
         new_plugin_ids.insert(
-            RunPluginOrAlias::from_url("file:/path/to/unused/plugin", &None, None, None).unwrap(),
+            RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap(),
             vec![7, 8],
         );
         let (tiled, floating) = parse_kdl_layout(
@@ -8228,7 +9121,16 @@ fn test_unused_layout_plugin_ids_are_unloaded() {
         "#,
         );
         applier
-            .apply_layout(tiled, floating, vec![(1, None)], vec![], new_plugin_ids, 1)
+            .apply_layout(
+                crate::tab::LayoutApplication {
+                    layout: tiled,
+                    floating_panes_layout: floating,
+                    new_terminal_ids: vec![(1, None)],
+                    new_floating_terminal_ids: vec![],
+                    new_plugin_ids,
+                },
+                1,
+            )
             .unwrap();
     }
     let mut unloaded = collect_unload_plugin_messages(&plugin_receiver);
@@ -8250,11 +9152,13 @@ fn test_terminals_of_a_tiled_layout_that_fails_are_closed() {
     let (tiled_panes, _floating_panes, pty_receiver) =
         run_with_layout_applier(Size { cols: 20, rows: 20 }, |applier| {
             result = applier.apply_layout(
-                layout,
-                floating,
-                vec![(1, None), (2, None)],
-                vec![(3, None)],
-                HashMap::new(),
+                crate::tab::LayoutApplication {
+                    layout,
+                    floating_panes_layout: floating,
+                    new_terminal_ids: vec![(1, None), (2, None)],
+                    new_floating_terminal_ids: vec![(3, None)],
+                    new_plugin_ids: HashMap::new(),
+                },
                 1,
             );
         });
@@ -8269,4 +9173,206 @@ fn test_terminals_of_a_tiled_layout_that_fails_are_closed() {
     expected.sort();
     assert!(!expected.is_empty());
     assert_eq!(closed, expected);
+}
+
+fn assert_missing_plugin_sender_recovers_with_borrowed_clients(floating: bool) {
+    let (
+        viewport,
+        mut senders,
+        sixel_image_store,
+        link_handler,
+        terminal_emulator_colors,
+        terminal_emulator_color_codes,
+        character_cell_size,
+        connected_clients,
+        style,
+        display_area,
+        mut tiled_panes,
+        mut floating_panes,
+        pane_frame_style,
+        mut focus_pane_id,
+        os_api,
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    ) = create_layout_applier_fixtures(Size { cols: 80, rows: 24 });
+    senders.to_plugin = None;
+    let run = RunPluginOrAlias::from_url("zellij:about", &None, None, None).unwrap();
+    let mut ids = HashMap::from([(run.clone(), vec![100])]);
+    {
+        let mut applier = LayoutApplier::new(
+            crate::tab::layout_applier::LayoutApplierShared {
+                viewport,
+                senders,
+                grid: crate::panes::GridResources {
+                    terminal_emulator_colors,
+                    terminal_emulator_color_codes,
+                    link_handler,
+                    character_cell_size,
+                    sixel_image_store,
+                    kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+                },
+                connected_clients: connected_clients.clone(),
+                display_area,
+                os_api,
+            },
+            crate::tab::layout_applier::LayoutTargets {
+                tiled_panes: &mut tiled_panes,
+                floating_panes: &mut floating_panes,
+                focus_pane_id: &mut focus_pane_id,
+            },
+            crate::panes::GridAppearance {
+                style,
+                debug,
+                arrow_fonts,
+                styled_underlines,
+            },
+            crate::panes::GridProtocols {
+                osc8_hyperlinks,
+                explicitly_disable_kitty_keyboard_protocol,
+            },
+            pane_frame_style,
+            None,
+        );
+        // A recoverable missing sender must be checked before the constructor
+        // inspects this shared client map. Keep the guard alive through the call.
+        let clients_guard = connected_clients.borrow_mut();
+        if floating {
+            let layout = FloatingPaneLayout {
+                run: Some(Run::Plugin(run.clone())),
+                ..FloatingPaneLayout::new()
+            };
+            assert!(applier
+                .override_floating_panes_layout_for_existing_panes(
+                    &[layout],
+                    vec![],
+                    &mut ids,
+                    false,
+                    false,
+                )
+                .unwrap());
+        } else {
+            let layout = TiledPaneLayout {
+                run: Some(Run::Plugin(run.clone())),
+                ..TiledPaneLayout::default()
+            };
+            assert!(applier
+                .override_tiled_panes_layout_for_existing_panes(
+                    &layout,
+                    vec![],
+                    &mut ids,
+                    false,
+                    false,
+                    1,
+                )
+                .unwrap()
+                .is_empty());
+        }
+        assert_eq!(clients_guard.len(), 1);
+        assert!(
+            ids[&run].is_empty(),
+            "the provided plugin id must reach the creation branch"
+        );
+    }
+    assert!(!tiled_panes.panes_contain(&PaneId::Plugin(100)));
+    assert!(!floating_panes.panes_contain(&PaneId::Plugin(100)));
+    assert_eq!(floating_panes.visible_panes_count(), 0);
+}
+
+#[test]
+fn missing_plugin_sender_recovers_from_floating_override_with_borrowed_clients() {
+    assert_missing_plugin_sender_recovers_with_borrowed_clients(true);
+}
+
+#[test]
+fn missing_plugin_sender_recovers_from_tiled_override_with_borrowed_clients() {
+    assert_missing_plugin_sender_recovers_with_borrowed_clients(false);
+}
+
+#[test]
+fn floating_positions_continue_after_requested_slots_when_panes_are_retained() {
+    for override_layout in [false, true] {
+        let (_tiled, floating, pty_receiver) = run_with_layout_applier(
+            Size {
+                cols: 120,
+                rows: 40,
+            },
+            |applier| {
+                let (layout, floating_panes_layout) = parse_kdl_layout(
+                    r#"
+                    layout {
+                        pane
+                        floating_panes {
+                            pane command="first"
+                            pane command="second"
+                            pane command="third"
+                            pane command="fourth"
+                        }
+                    }
+                    "#,
+                );
+                applier
+                    .apply_layout(
+                        crate::tab::LayoutApplication {
+                            layout,
+                            floating_panes_layout,
+                            new_terminal_ids: vec![(1, None)],
+                            new_floating_terminal_ids: vec![
+                                (2, None),
+                                (3, None),
+                                (4, None),
+                                (5, None),
+                            ],
+                            new_plugin_ids: HashMap::new(),
+                        },
+                        1,
+                    )
+                    .unwrap();
+                let (_, requested) = parse_kdl_layout(
+                    r#"
+                    layout {
+                        pane
+                        floating_panes {
+                            pane command="first"
+                            pane command="second"
+                        }
+                    }
+                    "#,
+                );
+                if override_layout {
+                    applier
+                        .override_floating_panes_layout_for_existing_panes(
+                            &requested,
+                            vec![],
+                            &mut HashMap::new(),
+                            true,
+                            true,
+                        )
+                        .unwrap();
+                } else {
+                    applier
+                        .apply_floating_panes_layout_to_existing_panes(&requested)
+                        .unwrap();
+                }
+            },
+        );
+        let positions: HashMap<_, _> = floating
+            .get_panes()
+            .map(|(id, pane)| (*id, pane.position_and_size().logical_position))
+            .collect();
+        // Retained leftovers share the next position, preserving the existing layout contract.
+        assert_eq!(
+            positions,
+            HashMap::from([
+                (PaneId::Terminal(2), Some(0)),
+                (PaneId::Terminal(3), Some(1)),
+                (PaneId::Terminal(4), Some(2)),
+                (PaneId::Terminal(5), Some(2)),
+            ]),
+            "override={override_layout}"
+        );
+        assert!(collect_close_pane_messages(&pty_receiver).is_empty());
+    }
 }

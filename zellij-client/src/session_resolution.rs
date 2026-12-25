@@ -164,7 +164,7 @@ fn attach_with_session_index(
                 create_new_client()
             } else {
                 Err(ResolutionFailure::to_stderr(
-                    "No active zellij sessions found.",
+                    "No active tessera sessions found.",
                     1,
                 ))
             }
@@ -215,7 +215,7 @@ pub fn attach_by_name(
         None => match get_active_session() {
             ActiveSession::None if create => create_new_client(),
             ActiveSession::None => Err(ResolutionFailure::to_stderr(
-                "No active zellij sessions found.",
+                "No active tessera sessions found.",
                 1,
             )),
             ActiveSession::One(session_name) => {
@@ -268,19 +268,21 @@ pub fn resolve_attach(
     } else {
         let session_exists = session_name
             .as_ref()
-            .and_then(|s| session_exists(&s).ok())
+            .and_then(|s| session_exists(s).ok())
             .unwrap_or(false);
         let resurrection_layout = match session_name
             .as_ref()
             .filter(|_| !session_exists)
-            .map(|s| resurrection_layout(&s))
+            .map(|s| resurrection_layout(s))
             .transpose()
         {
             Ok(layout) => layout.flatten(),
-            Err(e) => return Err(ResolutionFailure::to_stderr(format!("{}", e), 2)),
+            Err(e) => return Err(ResolutionFailure::to_stderr(e.to_string(), 2)),
         };
         if create && !session_exists && resurrection_layout.is_none() {
-            session_name.clone().map(|name| assert_session_ne(&name));
+            if let Some(name) = session_name.clone() {
+                assert_session_ne(&name)
+            }
         }
         match (session_name.as_ref(), resurrection_layout) {
             (Some(session_name), Some(mut resurrection_layout)) if !session_exists => {
@@ -336,7 +338,7 @@ pub fn resolve_watch(
         },
         None => match get_active_session() {
             ActiveSession::None => Err(ResolutionFailure::to_stderr(
-                "No active zellij sessions found.",
+                "No active tessera sessions found.",
                 1,
             )),
             ActiveSession::One(name) => Ok(ClientInfo::Watch(name, config_options)),
@@ -378,14 +380,14 @@ mod tests {
     #[test]
     fn a_name_that_is_neither_live_nor_resurrectable_is_refused_without_creation() {
         let target = AttachTarget {
-            session_name: Some("zellij-terminal-no-such-session".to_owned()),
+            session_name: Some("tessera-terminal-no-such-session".to_owned()),
             ..AttachTarget::default()
         };
         let failure = resolve_attach(target, Options::default(), None)
             .err()
             .expect("a session that does not exist must not resolve");
         assert!(
-            failure.message.contains("zellij-terminal-no-such-session"),
+            failure.message.contains("tessera-terminal-no-such-session"),
             "{}",
             failure.message
         );
@@ -394,21 +396,21 @@ mod tests {
     #[test]
     fn a_name_that_does_not_exist_yet_is_created_when_creation_is_asked_for() {
         let target = AttachTarget {
-            session_name: Some("zellij-terminal-no-such-session".to_owned()),
+            session_name: Some("tessera-terminal-no-such-session".to_owned()),
             create: true,
             ..AttachTarget::default()
         };
         let resolved = resolve_attach(target, Options::default(), None).unwrap();
         assert!(matches!(
             resolved.client,
-            ClientInfo::New(ref name, ..) if name == "zellij-terminal-no-such-session"
+            ClientInfo::New(ref name, ..) if name == "tessera-terminal-no-such-session"
         ));
     }
 
     #[test]
     fn a_watcher_refuses_a_name_that_is_not_live() {
         assert!(resolve_watch(
-            Some("zellij-terminal-no-such-session".to_owned()),
+            Some("tessera-terminal-no-such-session".to_owned()),
             Options::default()
         )
         .is_err());

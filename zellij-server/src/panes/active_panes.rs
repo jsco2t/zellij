@@ -17,8 +17,8 @@ impl std::fmt::Debug for ActivePanes {
 }
 
 impl ActivePanes {
-    pub fn new(os_api: &Box<dyn ServerOsApi>) -> Self {
-        let os_api = os_api.clone();
+    pub fn new(os_api: &dyn ServerOsApi) -> Self {
+        let os_api = os_api.box_clone();
         ActivePanes {
             active_panes: HashMap::new(),
             last_panes: HashMap::new(),
@@ -64,7 +64,7 @@ impl ActivePanes {
         client_id: &ClientId,
         panes: &mut BTreeMap<PaneId, Box<dyn Pane>>,
     ) -> Option<PaneId> {
-        if let Some(pane_id_to_unfocus) = self.active_panes.get(&client_id) {
+        if let Some(pane_id_to_unfocus) = self.active_panes.get(client_id) {
             self.unfocus_pane(*pane_id_to_unfocus, panes);
         }
         self.active_panes.remove(client_id)

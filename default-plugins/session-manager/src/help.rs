@@ -206,9 +206,9 @@ pub fn render_all_keys(title: &str, hints: &[Hint], rows: usize, cols: usize, sc
     let room = rows.saturating_sub(4).max(1);
     let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0);
     let two_columns =
-        lines.len() > room && widest * 2 + 4 <= inner && (lines.len() + 1) / 2 <= room;
+        lines.len() > room && widest * 2 + 4 <= inner && lines.len().div_ceil(2) <= room;
     let (columns, closing): (Vec<Vec<String>>, &str) = if two_columns {
-        let half = (lines.len() + 1) / 2;
+        let half = lines.len().div_ceil(2);
         let right = lines.split_off(half);
         *scroll = 0;
         (vec![lines, right], ALL_KEYS_CLOSE)

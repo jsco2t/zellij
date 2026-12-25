@@ -179,7 +179,7 @@ impl ClientScreen {
                     (received_bytes.bytes.len(), received_bytes.generation);
                 drop(received_bytes);
                 panic!(
-                    "timed out waiting for: {}\n{}\nlast rendered grid:\n{}\n=== (received {} stdout bytes, generation {}) ===\n=== zellij log tail ({}) ===\n{}",
+                    "timed out waiting for: {}\n{}\nlast rendered grid:\n{}\n=== (received {} stdout bytes, generation {}) ===\n=== tessera log tail ({}) ===\n{}",
                     what,
                     deadline.explain(tier, now),
                     grid_snapshot.text,
@@ -250,7 +250,7 @@ impl ClientScreen {
                     (received_bytes.bytes.len(), received_bytes.generation);
                 drop(received_bytes);
                 panic!(
-                    "timed out waiting for: {}{}\n{}\ncursor: {:?}\nlast rendered grid:\n{}\n=== (received {} stdout bytes, generation {}) ===\n=== zellij log tail ({}) ===\n{}",
+                    "timed out waiting for: {}{}\n{}\ncursor: {:?}\nlast rendered grid:\n{}\n=== (received {} stdout bytes, generation {}) ===\n=== tessera log tail ({}) ===\n{}",
                     what,
                     if grid_snapshot.bars_partially_drawn() {
                         " (the status bar drew but the tab bar row stayed blank)"
@@ -390,12 +390,12 @@ impl GridSnapshot {
     pub fn row_has_italic(&self, y: usize) -> bool {
         self.styles
             .get(y)
-            .map_or(false, |row| row.iter().any(|cell| cell.italic))
+            .is_some_and(|row| row.iter().any(|cell| cell.italic))
     }
     pub fn row_has_bold(&self, y: usize) -> bool {
         self.styles
             .get(y)
-            .map_or(false, |row| row.iter().any(|cell| cell.bold))
+            .is_some_and(|row| row.iter().any(|cell| cell.bold))
     }
     pub fn row_count(&self) -> usize {
         self.styles.len()
@@ -428,7 +428,7 @@ impl GridSnapshot {
             Some(y) => self
                 .styles
                 .get(y)
-                .map_or(false, |row| row.iter().any(|cell| cell.dim)),
+                .is_some_and(|row| row.iter().any(|cell| cell.dim)),
             None => false,
         }
     }
@@ -454,7 +454,7 @@ impl GridSnapshot {
     }
     pub fn bars_partially_drawn(&self) -> bool {
         let lines: Vec<&str> = self.text.lines().collect();
-        let first_line_blank = lines.first().map_or(false, |line| line.trim().is_empty());
+        let first_line_blank = lines.first().is_some_and(|line| line.trim().is_empty());
         let status_bar_at_bottom = lines.iter().rev().take(2).any(|line| line.contains("LOCK"));
         first_line_blank && status_bar_at_bottom
     }
@@ -533,7 +533,8 @@ pub fn render_bytes(bytes: &[u8], win_size: Size) -> GridSnapshot {
     }
 }
 
-fn build_terminal_pane(win_size: Size) -> TerminalPane {
+/// An incremental terminal for tests that measure incoming frames without replaying output history.
+pub fn build_terminal_pane(win_size: Size) -> TerminalPane {
     let mut rows = Dimension::fixed(win_size.rows);
     let mut cols = Dimension::fixed(win_size.cols);
     rows.set_inner(win_size.rows);

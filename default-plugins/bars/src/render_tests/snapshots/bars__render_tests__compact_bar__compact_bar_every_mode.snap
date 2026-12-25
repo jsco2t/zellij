@@ -3,8 +3,8 @@ source: default-plugins/bars/src/render_tests/compact_bar.rs
 expression: report.finish()
 ---
 == Rgb, simplified_ui false, Normal
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -17,8 +17,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Locked
- 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) LOCKED  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -31,8 +31,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Resize
- 0 │ Zellij (my-session) RESIZE  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) RESIZE  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -45,8 +45,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Pane
- 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                 │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -59,8 +59,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Tab
- 0 │ Zellij (my-session) TAB  Tab #1  Tab #2  Tab #3                                                                  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) TAB  Tab #1  Tab #2  Tab #3                                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -73,8 +73,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Scroll
- 0 │ Zellij (my-session) SCROLL  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) SCROLL  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -87,8 +87,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, EnterSearch
- 0 │ Zellij (my-session) ENTERSEARCH  Tab #1  Tab #2  Tab #3                                                          │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) ENTERSEARCH  Tab #1  Tab #2  Tab #3                                                         │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -101,8 +101,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Search
- 0 │ Zellij (my-session) SEARCH  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) SEARCH  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -115,8 +115,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, RenameTab
- 0 │ Zellij (my-session) RENAMETAB  Tab #1  Tab #2  Tab #3                                                            │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) RENAMETAB  Tab #1  Tab #2  Tab #3                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -129,8 +129,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, RenamePane
- 0 │ Zellij (my-session) RENAMEPANE  Tab #1  Tab #2  Tab #3                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) RENAMEPANE  Tab #1  Tab #2  Tab #3                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -143,8 +143,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Session
- 0 │ Zellij (my-session) SESSION  Tab #1  Tab #2  Tab #3                                                              │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) SESSION  Tab #1  Tab #2  Tab #3                                                             │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -157,8 +157,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Move
- 0 │ Zellij (my-session) MOVE  Tab #1  Tab #2  Tab #3                                                                 │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) MOVE  Tab #1  Tab #2  Tab #3                                                                │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -171,8 +171,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Prompt
- 0 │ Zellij (my-session) PROMPT  Tab #1  Tab #2  Tab #3                                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) PROMPT  Tab #1  Tab #2  Tab #3                                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -185,8 +185,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Tmux
- 0 │ Zellij (my-session) TMUX  Tab #1  Tab #2  Tab #3                                                                 │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) TMUX  Tab #1  Tab #2  Tab #3                                                                │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -199,8 +199,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, RenameSession
- 0 │ Zellij (my-session) RENAMESESSION  Tab #1  Tab #2  Tab #3                                                        │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) RENAMESESSION  Tab #1  Tab #2  Tab #3                                                       │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -213,8 +213,8 @@ h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Normal
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -224,8 +224,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Locked
- 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) LOCKED  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e3 bg=text_unselected.bg bold
@@ -235,8 +235,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Resize
- 0 │ Zellij (my-session) RESIZE  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) RESIZE  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -246,8 +246,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Pane
- 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) PANE  Tab #1  Tab #2  Tab #3                                                                      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -257,8 +257,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Tab
- 0 │ Zellij (my-session) TAB  Tab #1  Tab #2  Tab #3                                                                        │
-   │aaaaaaaaaaaaaaaaaaaabbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) TAB  Tab #1  Tab #2  Tab #3                                                                       │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -268,8 +268,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Scroll
- 0 │ Zellij (my-session) SCROLL  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) SCROLL  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -279,8 +279,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, EnterSearch
- 0 │ Zellij (my-session) ENTERSEARCH  Tab #1  Tab #2  Tab #3                                                                │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) ENTERSEARCH  Tab #1  Tab #2  Tab #3                                                               │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -290,8 +290,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Search
- 0 │ Zellij (my-session) SEARCH  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) SEARCH  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -301,8 +301,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, RenameTab
- 0 │ Zellij (my-session) RENAMETAB  Tab #1  Tab #2  Tab #3                                                                  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) RENAMETAB  Tab #1  Tab #2  Tab #3                                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -312,8 +312,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, RenamePane
- 0 │ Zellij (my-session) RENAMEPANE  Tab #1  Tab #2  Tab #3                                                                 │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) RENAMEPANE  Tab #1  Tab #2  Tab #3                                                                │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -323,8 +323,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Session
- 0 │ Zellij (my-session) SESSION  Tab #1  Tab #2  Tab #3                                                                    │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) SESSION  Tab #1  Tab #2  Tab #3                                                                   │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -334,8 +334,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Move
- 0 │ Zellij (my-session) MOVE  Tab #1  Tab #2  Tab #3                                                                       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) MOVE  Tab #1  Tab #2  Tab #3                                                                      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -345,8 +345,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Prompt
- 0 │ Zellij (my-session) PROMPT  Tab #1  Tab #2  Tab #3                                                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) PROMPT  Tab #1  Tab #2  Tab #3                                                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -356,8 +356,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Tmux
- 0 │ Zellij (my-session) TMUX  Tab #1  Tab #2  Tab #3                                                                       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) TMUX  Tab #1  Tab #2  Tab #3                                                                      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold
@@ -367,8 +367,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, RenameSession
- 0 │ Zellij (my-session) RENAMESESSION  Tab #1  Tab #2  Tab #3                                                              │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbccccccccddddddddeeeeeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) RENAMESESSION  Tab #1  Tab #2  Tab #3                                                             │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbccccccccddddddddeeeeeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e0 bg=text_unselected.bg bold

@@ -22,7 +22,7 @@ impl IdleRuleScope {
             IdleRuleScope::Watched => "watched",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "all" => Some(IdleRuleScope::All),
             "watched" => Some(IdleRuleScope::Watched),
@@ -47,7 +47,7 @@ impl StartupCard {
             StartupCard::Never => "never",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "attention" => Some(StartupCard::Attention),
             "always" => Some(StartupCard::Always),
@@ -201,7 +201,7 @@ fn status_children<T: Copy>(
     };
     for child in children.nodes() {
         let name = child.name().value();
-        let status = AttentionStatus::from_str(name)
+        let status = AttentionStatus::parse(name)
             .filter(|status| allowed.contains(status))
             .ok_or_else(|| {
                 let names: Vec<&str> = allowed.iter().map(|s| s.as_str()).collect();
@@ -386,7 +386,7 @@ impl AttentionConfig {
                 "idle_rule" => {
                     let value = first_value(node).and_then(|v| v.as_string());
                     config.idle_rule =
-                        Some(value.and_then(IdleRuleScope::from_str).ok_or_else(|| {
+                        Some(value.and_then(IdleRuleScope::parse).ok_or_else(|| {
                             kdl_error("idle_rule must be \"all\" or \"watched\"".to_owned(), node)
                         })?);
                 },
@@ -397,7 +397,7 @@ impl AttentionConfig {
                 "startup_card" => {
                     let value = first_value(node).and_then(|v| v.as_string());
                     config.startup_card =
-                        Some(value.and_then(StartupCard::from_str).ok_or_else(|| {
+                        Some(value.and_then(StartupCard::parse).ok_or_else(|| {
                             kdl_error(
                                 "startup_card must be \"attention\", \"always\" or \"never\""
                                     .to_owned(),

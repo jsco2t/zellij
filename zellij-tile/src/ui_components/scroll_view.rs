@@ -221,7 +221,7 @@ impl ScrollView {
         )
     }
     pub fn render_indicators(&self) {
-        print!("{}", self.serialize_indicators());
+        crate::component_print!("{}", self.serialize_indicators());
     }
 }
 

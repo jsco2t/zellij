@@ -14,8 +14,7 @@ use zellij_utils::input::options::Options as SessionOptions;
 use zellij_utils::sessions::generate_unique_session_name;
 
 pub(crate) enum Reach {
-    Local(ClientInfo),
-    #[cfg_attr(not(feature = "web_server_capability"), allow(dead_code))]
+    Local(Box<ClientInfo>),
     Remote(Box<AttachArgs>),
 }
 
@@ -55,7 +54,7 @@ pub(crate) fn resolve(
         let info =
             session_resolution::resolve_watch(attach.session_name.clone(), config_options.clone())?;
         return Ok(Target {
-            reach: Reach::Local(info),
+            reach: Reach::Local(Box::new(info)),
             opening: Opening::Watcher,
         });
     }
@@ -99,7 +98,7 @@ pub(crate) fn resolve(
         resolved.client
     };
     Ok(Target {
-        reach: Reach::Local(info),
+        reach: Reach::Local(Box::new(info)),
         opening: Opening::Participant(capabilities),
     })
 }
@@ -109,19 +108,22 @@ pub(crate) fn connect(
     opts: &CliArgs,
     config_options: &SessionOptions,
     geometry: Geometry,
-    focus: (Option<usize>, Option<(u32, bool)>),
+    focus: zellij_client::SessionFocus,
     local_config: remote::LocalConfig,
-    switch_context: Option<zellij_utils::session_history::SwitchContext>,
     launch_env: Option<&BTreeMap<String, String>>,
 ) -> Result<session::connection::Connection> {
     let info = match &target.reach {
         Reach::Local(info) => info,
         Reach::Remote(attach) => {
-            #[cfg(feature = "web_server_capability")]
-            let came_from = zellij_client::remote_attach::came_from_label(switch_context.as_ref());
-            #[cfg(not(feature = "web_server_capability"))]
-            let came_from: Option<String> = None;
-            return remote::connect(attach, geometry, local_config, focus.1, came_from);
+            let came_from =
+                zellij_client::remote_attach::came_from_label(focus.switch_context.as_ref());
+            return remote::connect(
+                attach,
+                geometry,
+                local_config,
+                focus.pane_id_to_focus,
+                came_from,
+            );
         },
     };
     let handshake = first_message(
@@ -130,9 +132,7 @@ pub(crate) fn connect(
         config_options,
         geometry.size(),
         session::spawn::attaching_host_terminal_env(),
-        focus.0,
-        focus.1,
-        switch_context,
+        focus,
     );
     let session_name = info.get_session_name().to_owned();
     let socket_path = if handshake.starts_server {
@@ -189,7 +189,7 @@ pub(crate) fn switch_target(
     }
     Ok((
         Target {
-            reach: Reach::Local(resolved.client),
+            reach: Reach::Local(Box::new(resolved.client)),
             opening: Opening::Participant(capabilities),
         },
         resolved.config_options,
@@ -209,9 +209,15 @@ pub(crate) fn switch(
         opts,
         &resolved_options,
         geometry,
-        (to.tab_position, to.pane_id),
+        {
+            let (tab_position_to_focus, pane_id_to_focus) = (to.tab_position, to.pane_id);
+            zellij_client::SessionFocus {
+                tab_position_to_focus,
+                pane_id_to_focus,
+                switch_context: to.switch_context.clone(),
+            }
+        },
         Default::default(),
-        to.switch_context.clone(),
         None,
     )
 }

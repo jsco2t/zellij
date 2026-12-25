@@ -3,8 +3,8 @@ source: default-plugins/bars/src/render_tests/tab_bar.rs
 expression: report.finish()
 ---
 == Rgb, simplified_ui: false, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -22,8 +22,8 @@ m: fg=text_unselected.base bg=player_3
 n: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -40,8 +40,8 @@ l: fg=text_unselected.base bg=player_3
 m: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddlllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -57,8 +57,8 @@ k: fg=text_unselected.base bg=player_3
 l: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -73,8 +73,8 @@ j: fg=text_unselected.base bg=player_3
 k: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -92,8 +92,8 @@ m: fg=text_unselected.base bg=player_3
 n: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -110,8 +110,8 @@ l: fg=text_unselected.base bg=player_3
 m: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddlllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -127,8 +127,8 @@ k: fg=text_unselected.base bg=player_3
 l: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -143,8 +143,8 @@ j: fg=text_unselected.base bg=player_3
 k: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold
@@ -162,8 +162,8 @@ m: fg=text_unselected.base bg=player_3
 n: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -180,8 +180,8 @@ l: fg=text_unselected.base bg=player_3
 m: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, active tab 0
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddlllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -197,8 +197,8 @@ k: fg=text_unselected.base bg=player_3
 l: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, active tab 3
- 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                          │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold

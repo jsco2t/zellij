@@ -125,7 +125,7 @@ pub trait EntryKind {
     }
     fn fields(&self) -> Vec<FieldSpec>;
     fn to_values(&self, entry: &Self::Entry) -> Vec<FieldValue>;
-    fn from_values(&self, values: &[FieldValue]) -> Result<Self::Entry, String>;
+    fn entry_from_values(&self, values: &[FieldValue]) -> Result<Self::Entry, String>;
     fn block_kdl(&self, entries: &[Self::Entry]) -> Result<String, String>;
     fn block_key(&self) -> SettingKey;
     fn entries(&self, blocks: &ConfigBlocks) -> Vec<Self::Entry>;
@@ -1265,7 +1265,7 @@ impl<K: EntryKind> ListEditor<K> {
         let editing = form.editing;
         let insert_after = form.insert_after;
         let values = form.values();
-        let entry = match self.kind.from_values(&values) {
+        let entry = match self.kind.entry_from_values(&values) {
             Ok(entry) => entry,
             Err(error) => {
                 if let Some(form) = self.form.as_mut() {
@@ -2791,8 +2791,17 @@ impl SectionedList {
                     };
                     let look = RowLook::new(is_selected, self.scroll.is_hovered(row_index));
                     let group = if shared { 0 } else { section_of(row_index) };
-                    layouts[group]
-                        .print_styled(columns, marker, x, screen_y, row_width, look, styles);
+                    layouts[group].print_styled(
+                        columns,
+                        marker,
+                        crate::page::RowBounds {
+                            x,
+                            y: screen_y,
+                            width: row_width,
+                        },
+                        look,
+                        styles,
+                    );
                 },
             }
         }
@@ -2808,10 +2817,7 @@ impl SectionedList {
         {
             *buttons = labels
                 .iter()
-                .map(|label| {
-                    let button = Button::new(label.clone()).accent_brackets();
-                    button
-                })
+                .map(|label| Button::new(label.clone()).accent_brackets())
                 .collect();
         }
     }
@@ -2938,7 +2944,7 @@ mod tests {
                 FieldValue::Text(entry.1.clone()),
             ]
         }
-        fn from_values(&self, values: &[FieldValue]) -> Result<Pair, String> {
+        fn entry_from_values(&self, values: &[FieldValue]) -> Result<Pair, String> {
             let name = values[0].text();
             if name.is_empty() {
                 return Err("A name is needed".to_owned());
@@ -3064,6 +3070,7 @@ mod tests {
 
     #[test]
     fn deleting_asks_first_and_reverting_restores_the_saved_list() {
+        let _host = crate::test_host::bind();
         let mut editor = editor(false);
         editor.request_delete(0);
         let (request_id, _) = editor.pending_delete.expect("the delete asks first");
@@ -3101,6 +3108,7 @@ mod tests {
 
     #[test]
     fn the_edit_form_has_delete_and_revert_buttons() {
+        let _host = crate::test_host::bind();
         let mut editor = editor(false);
         editor.open_add(None);
         fill_form(&mut editor, "C", "3");
@@ -3236,6 +3244,7 @@ mod tests {
 
     #[test]
     fn a_styled_list_deletes_with_the_delete_key_and_moves_with_shift() {
+        let _host = crate::test_host::bind();
         let mut list = list(true).styled("Pairs page", "Show");
         list.set_focused(true);
         assert!(list.handle_key(&KeyWithModifier::new(BareKey::Down).with_shift_modifier()));

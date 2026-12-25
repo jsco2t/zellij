@@ -9,7 +9,6 @@ use crate::ui::{
 #[derive(Debug, Default)]
 pub struct SessionList {
     pub session_ui_infos: Vec<SessionUiInfo>,
-    pub forbidden_sessions: Vec<SessionUiInfo>,
     pub selected_index: SelectedIndex,
     pub selected_search_index: Option<usize>,
     pub search_results: Vec<SearchResult>,
@@ -17,11 +16,7 @@ pub struct SessionList {
 }
 
 impl SessionList {
-    pub fn set_sessions(
-        &mut self,
-        mut session_ui_infos: Vec<SessionUiInfo>,
-        mut forbidden_sessions: Vec<SessionUiInfo>,
-    ) {
+    pub fn set_sessions(&mut self, mut session_ui_infos: Vec<SessionUiInfo>) {
         session_ui_infos.sort_unstable_by(|a, b| {
             if a.is_current_session {
                 std::cmp::Ordering::Less
@@ -31,9 +26,7 @@ impl SessionList {
                 a.name.cmp(&b.name)
             }
         });
-        forbidden_sessions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         self.session_ui_infos = session_ui_infos;
-        self.forbidden_sessions = forbidden_sessions;
     }
     pub fn update_search_term(&mut self, search_term: &str, colors: &Colors) {
         let mut flattened_assets = self.flatten_assets(colors);
@@ -42,7 +35,7 @@ impl SessionList {
         for (list_item, session_name, tab_position, pane_id, is_current_session) in
             flattened_assets.drain(..)
         {
-            if let Some((score, indices)) = matcher.fuzzy_indices(&list_item.name, &search_term) {
+            if let Some((score, indices)) = matcher.fuzzy_indices(&list_item.name, search_term) {
                 matches.push(SearchResult::new(
                     score,
                     indices,
@@ -54,15 +47,12 @@ impl SessionList {
                 ));
             }
         }
-        matches.sort_by(|a, b| b.score.cmp(&a.score));
+        matches.sort_by_key(|b| std::cmp::Reverse(b.score));
         self.search_results = matches;
         self.is_searching = !search_term.is_empty();
         self.selected_search_index = Some(0);
     }
-    fn flatten_assets(
-        &self,
-        colors: &Colors,
-    ) -> Vec<(ListItem, String, Option<usize>, Option<(u32, bool)>, bool)> {
+    fn flatten_assets(&self, colors: &Colors) -> Vec<SessionListEntry> {
         // list_item, session_name, tab_position, (pane_id, is_plugin), is_current_session
         let mut list_items = vec![];
         for session in &self.session_ui_infos {
@@ -178,10 +168,8 @@ impl SessionList {
             }
         } else {
             match self.selected_index {
-                SelectedIndex(None, None, None) => {
-                    if !self.session_ui_infos.is_empty() {
-                        self.selected_index.0 = Some(0);
-                    }
+                SelectedIndex(None, None, None) if !self.session_ui_infos.is_empty() => {
+                    self.selected_index.0 = Some(0);
                 },
                 SelectedIndex(Some(selected_session), None, None) => {
                     if self.session_ui_infos.len() > selected_session + 1 {
@@ -233,10 +221,8 @@ impl SessionList {
             }
         } else {
             match self.selected_index {
-                SelectedIndex(None, None, None) => {
-                    if !self.session_ui_infos.is_empty() {
-                        self.selected_index.0 = Some(self.session_ui_infos.len().saturating_sub(1))
-                    }
+                SelectedIndex(None, None, None) if !self.session_ui_infos.is_empty() => {
+                    self.selected_index.0 = Some(self.session_ui_infos.len().saturating_sub(1))
                 },
                 SelectedIndex(Some(selected_session), None, None) => {
                     if selected_session > 0 {
@@ -349,16 +335,14 @@ impl SessionList {
     pub fn has_session(&self, session_name: &str) -> bool {
         self.session_ui_infos.iter().any(|s| s.name == session_name)
     }
-    pub fn has_forbidden_session(&self, session_name: &str) -> bool {
-        self.forbidden_sessions
-            .iter()
-            .any(|s| s.name == session_name)
-    }
     pub fn update_session_name(&mut self, old_name: &str, new_name: &str) {
-        self.session_ui_infos
+        if let Some(s) = self
+            .session_ui_infos
             .iter_mut()
             .find(|s| s.name == old_name)
-            .map(|s| s.name = new_name.to_owned());
+        {
+            s.name = new_name.to_owned();
+        };
     }
     pub fn all_other_sessions(&self) -> Vec<String> {
         self.session_ui_infos
@@ -456,3 +440,5 @@ impl SearchResult {
         self.list_item.render(Some(self.indices.clone()), max_width)
     }
 }
+
+pub type SessionListEntry = (ListItem, String, Option<usize>, Option<(u32, bool)>, bool);

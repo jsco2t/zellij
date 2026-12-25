@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use zellij_tile::prelude::*;
 
 thread_local! {
-    static COLORS: RefCell<Vec<(AttentionStatus, [u8; 3])>> = RefCell::new(vec![]);
+    static COLORS: RefCell<Vec<(AttentionStatus, [u8; 3])>> = const { RefCell::new(vec![]) };
 }
 
 pub fn of(status: AttentionStatus) -> Option<[u8; 3]> {

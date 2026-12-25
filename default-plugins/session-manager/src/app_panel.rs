@@ -5,7 +5,7 @@ use zellij_tile::prelude::{ConnectToSession, LayoutInfo, PaneId};
 
 pub const ROLE: &str = "app_panel";
 pub const VIEW_PIPE: &str = "zellij-app-panel-view";
-pub const QUIT_REQUEST: &str = ".zellij-app-quit";
+pub const QUIT_REQUEST: &str = ".tessera-app-quit";
 pub const QUIT_HINT: &str = "<Enter> stop everything and quit    <Esc> cancel";
 
 thread_local! {
@@ -119,19 +119,19 @@ pub fn request_quit() {
 }
 
 pub fn title(view: &str) -> String {
-    format!("Zellij · {}", view)
+    format!("Tessera · {}", view)
 }
 
 pub fn quit_lines(sessions: &[String]) -> Vec<String> {
     let mut lines = vec![];
     match sessions.len() {
         0 => {
-            lines.push("Quit Zellij?".to_owned());
+            lines.push("Quit Tessera?".to_owned());
             lines.push(String::new());
             lines.push("No sessions are running.".to_owned());
         },
         count => {
-            lines.push("Quit Zellij and stop all sessions?".to_owned());
+            lines.push("Quit Tessera and stop all sessions?".to_owned());
             lines.push(String::new());
             lines.push(if count == 1 {
                 "This stops 1 session:".to_owned()
@@ -184,7 +184,7 @@ mod tests {
     fn the_quit_question_names_every_session_and_sits_in_the_middle() {
         let sessions = vec!["api".to_owned(), "docs".to_owned()];
         let lines = quit_lines(&sessions);
-        assert_eq!(lines[0], "Quit Zellij and stop all sessions?");
+        assert_eq!(lines[0], "Quit Tessera and stop all sessions?");
         assert!(lines.contains(&"  api".to_owned()));
         assert!(lines.contains(&"  docs".to_owned()));
         let (x, y, shown) = centered_block(&lines, 30, 100);
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(x, (100 - width) / 2);
         assert_eq!(y, (30 - shown.len()) / 2);
         let none = quit_lines(&[]);
-        assert_eq!(none[0], "Quit Zellij?");
+        assert_eq!(none[0], "Quit Tessera?");
         assert!(none.iter().any(|l| l == "No sessions are running."));
         assert!(!none.iter().any(|l| l.contains("stop everything")));
     }

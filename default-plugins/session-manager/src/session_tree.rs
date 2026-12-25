@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use zellij_tile::prelude::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TreeNode {
     Exited,
     Recent,
+    #[default]
     Session,
     Tab(usize),
     Pane(usize, usize),
@@ -38,6 +39,8 @@ pub struct TreeTab {
 
 #[derive(Default)]
 pub struct SessionTree {
+    revision: u64,
+    flattened: std::cell::RefCell<Option<FlattenedTree>>,
     pub exited_expanded: bool,
     pub expanded: BTreeSet<String>,
     pub expanded_tabs: BTreeSet<(String, usize)>,
@@ -55,12 +58,6 @@ pub struct SessionTree {
 
 pub const RECENT_EXITED: usize = 3;
 
-impl Default for TreeNode {
-    fn default() -> Self {
-        TreeNode::Session
-    }
-}
-
 impl SessionTree {
     #[cfg(test)]
     pub fn flatten(&self, sessions: &[(usize, String)]) -> Vec<TreeRow> {
@@ -69,6 +66,24 @@ impl SessionTree {
             .map(|(index, name)| (*index, name.clone(), false))
             .collect();
         self.flatten_grouped(&sessions, false, 0)
+    }
+
+    pub fn flatten_cached(
+        &self,
+        sessions: &[(usize, String, bool)],
+        expand_exited: bool,
+        recent: usize,
+        revision: u64,
+    ) -> std::rc::Rc<Vec<TreeRow>> {
+        let key = (self.revision, revision, expand_exited, recent);
+        if let Some((old, rows)) = self.flattened.borrow().as_ref() {
+            if old == &key {
+                return rows.clone();
+            }
+        }
+        let rows = std::rc::Rc::new(self.flatten_grouped(sessions, expand_exited, recent));
+        *self.flattened.borrow_mut() = Some((key, rows.clone()));
+        rows
     }
 
     pub fn flatten_grouped(
@@ -191,6 +206,7 @@ impl SessionTree {
     }
 
     pub fn toggle(&mut self, row: &TreeRow) {
+        self.revision = self.revision.wrapping_add(1);
         match row.node {
             TreeNode::Exited => self.exited_expanded = !self.exited_expanded,
             TreeNode::Session => {
@@ -219,6 +235,31 @@ impl SessionTree {
         self.rows
             .get(index)
             .map(|row| (row.session.clone(), row.node))
+    }
+
+    pub fn set_children_from_session(&mut self, session: &SessionInfo) -> bool {
+        let tabs = session
+            .tabs
+            .iter()
+            .map(|tab| TreeTab {
+                name: tab.name.clone(),
+                active: tab.active,
+                panes: session
+                    .panes
+                    .panes
+                    .get(&tab.position)
+                    .into_iter()
+                    .flatten()
+                    .map(|pane| TreePane {
+                        id: pane.id,
+                        is_plugin: pane.is_plugin,
+                        title: pane.title.clone(),
+                        focused: pane.is_focused,
+                    })
+                    .collect(),
+            })
+            .collect();
+        self.store_children(&session.name, tabs)
     }
 
     pub fn set_children_from_tabs(&mut self, session: &str, tabs: &[SessionPreviewTab]) -> bool {
@@ -272,6 +313,54 @@ impl SessionTree {
         self.store_children(&preview.session_name, tabs)
     }
 
+    pub fn activation_target(
+        &self,
+        session: &str,
+        node: TreeNode,
+    ) -> Option<crate::browser::ActivationTarget> {
+        let tabs = self.children.get(session)?;
+        let (tab, selected) = match node {
+            TreeNode::Exited | TreeNode::Recent => return None,
+            TreeNode::Session => (
+                tabs.iter()
+                    .position(|t| t.active)
+                    .or_else(|| (!tabs.is_empty()).then_some(0))?,
+                None,
+            ),
+            TreeNode::Tab(tab) => (tab, None),
+            TreeNode::Pane(tab, pane) => (tab, Some(pane)),
+        };
+        let panes = &tabs.get(tab)?.panes;
+        let preferred = match selected {
+            Some(index) => Some(panes.get(index).map(|p| {
+                if p.is_plugin {
+                    PaneId::Plugin(p.id)
+                } else {
+                    PaneId::Terminal(p.id)
+                }
+            })?),
+            None => None,
+        };
+        let candidates: Vec<_> = panes
+            .iter()
+            .map(|p| {
+                (
+                    if p.is_plugin {
+                        PaneId::Plugin(p.id)
+                    } else {
+                        PaneId::Terminal(p.id)
+                    },
+                    p.focused,
+                )
+            })
+            .collect();
+        Some(crate::browser::resolve_pane_target(
+            tab,
+            &candidates,
+            preferred,
+        ))
+    }
+
     pub fn live_pane(&self, session: &str, node: TreeNode) -> Option<(usize, usize, u32)> {
         let tabs = self.children.get(session)?;
         let (tab_index, pane_index) = match node {
@@ -309,6 +398,7 @@ impl SessionTree {
         if self.children.get(session) == Some(&tabs) {
             return false;
         }
+        self.revision = self.revision.wrapping_add(1);
         self.children.insert(session.to_owned(), tabs);
         true
     }
@@ -650,3 +740,63 @@ mod tests {
         assert_eq!(tree.live_pane("empty", TreeNode::Tab(0)), None);
     }
 }
+
+#[cfg(test)]
+mod activation_tests {
+    use super::*;
+    #[test]
+    fn activation_preserves_content_plugin_identity_without_enabling_terminal_preview() {
+        let mut tree = SessionTree::default();
+        tree.set_children(
+            "work",
+            vec![TreeTab {
+                name: "tools".into(),
+                active: true,
+                panes: vec![TreePane {
+                    id: 7,
+                    is_plugin: true,
+                    title: "editor".into(),
+                    focused: true,
+                }],
+            }],
+        );
+        assert_eq!(
+            tree.activation_target("work", TreeNode::Pane(0, 0)),
+            Some(crate::browser::ActivationTarget {
+                tab_position: 0,
+                pane_id: Some(PaneId::Plugin(7))
+            })
+        );
+        assert_eq!(tree.live_pane("work", TreeNode::Pane(0, 0)), None);
+    }
+}
+
+#[cfg(test)]
+mod flatten_cache_tests {
+    use super::*;
+    #[test]
+    fn cached_flattening_is_reused_for_cursor_changes_but_not_expansion() {
+        let mut tree = SessionTree::default();
+        tree.set_children(
+            "work",
+            vec![TreeTab {
+                name: "tab".into(),
+                ..Default::default()
+            }],
+        );
+        let sessions = vec![(0, "work".into(), false)];
+        let first = tree.flatten_cached(&sessions, false, 0, 1);
+        tree.node_session = "work".into();
+        let second = tree.flatten_cached(&sessions, false, 0, 1);
+        assert!(
+            std::rc::Rc::ptr_eq(&first, &second),
+            "cursor-only renders must reuse flattened structure"
+        );
+        tree.toggle(&first[0]);
+        let expanded = tree.flatten_cached(&sessions, false, 0, 1);
+        assert_eq!(expanded.len(), 2);
+        assert!(!std::rc::Rc::ptr_eq(&first, &expanded));
+    }
+}
+
+pub type FlattenedTree = ((u64, u64, bool, usize), std::rc::Rc<Vec<TreeRow>>);

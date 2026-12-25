@@ -515,9 +515,7 @@ impl TextInput {
         {
             offset_index += 1;
         }
-        while offset_index > 0
-            && width_between(offset_index - 1, spans.len()) + 1 <= text_area_width
-        {
+        while offset_index > 0 && width_between(offset_index - 1, spans.len()) < text_area_width {
             offset_index -= 1;
         }
         self.scroll_offset = spans
@@ -600,7 +598,7 @@ impl TextInput {
     }
 
     pub fn render(&mut self, x: usize, y: usize, width: usize) {
-        print!("{}", self.serialize(x, y, width));
+        crate::component_print!("{}", self.serialize(x, y, width));
     }
 
     fn edited(&mut self, before: &str) -> UiResponse {

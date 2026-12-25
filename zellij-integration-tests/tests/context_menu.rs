@@ -139,10 +139,18 @@ fn choosing_close_pane_closes_the_clicked_pane_and_not_the_focused_one() {
     zellij.quit();
 }
 
-fn columns_of_name(grid_snapshot: &GridSnapshot, needle: &str) -> Vec<usize> {
-    (0..grid_snapshot.lines().len())
-        .filter_map(|row| column_of(grid_snapshot, row, needle))
-        .collect()
+fn pane_titles_on_row(grid_snapshot: &GridSnapshot, row: usize) -> Option<(String, String)> {
+    let lines = grid_snapshot.lines();
+    let line = lines.get(row)?;
+    let middle = TERMINAL_SIZE.cols / 2;
+    let title = |part: String| {
+        part.trim_matches(|c: char| c.is_whitespace() || c == '│')
+            .to_owned()
+    };
+    Some((
+        title(line.chars().take(middle).collect()),
+        title(line.chars().skip(middle).collect()),
+    ))
 }
 
 #[test]
@@ -152,9 +160,22 @@ fn choosing_rename_pane_renames_the_clicked_pane_and_not_the_focused_one() {
     let right_terminal = split_right_and_wait_for_prompt(&zellij);
     left_terminal.output(b"LEFT-MARKER");
     right_terminal.output(b"RIGHT-MARKER");
-    zellij.wait_until("both markers rendered", |grid_snapshot| {
-        grid_snapshot.contains("LEFT-MARKER") && grid_snapshot.contains("RIGHT-MARKER")
-    });
+    let initial = zellij.wait_until(
+        "both panes and their title frames rendered",
+        |grid_snapshot| {
+            grid_snapshot.contains("LEFT-MARKER")
+                && grid_snapshot.contains("RIGHT-MARKER")
+                && grid_snapshot
+                    .lines()
+                    .iter()
+                    .any(|line| line.contains("Pane #1") && line.contains("Pane #2"))
+        },
+    );
+    let frame_row = initial
+        .lines()
+        .iter()
+        .position(|line| line.contains("Pane #1") && line.contains("Pane #2"))
+        .expect("the split panes share a title row");
 
     right_click(&zellij, 10, 12);
     let grid_snapshot = wait_for_pane_menu(&zellij);
@@ -167,22 +188,15 @@ fn choosing_rename_pane_renames_the_clicked_pane_and_not_the_focused_one() {
     }
     zellij.send_stdin(&keys::ENTER);
 
-    let grid_snapshot = zellij.wait_until("the clicked pane shows the new name", |grid_snapshot| {
-        !grid_snapshot.contains("RENAMING PANE") && grid_snapshot.contains("CLICKED")
+    // The tab bar can briefly repeat the rename draft in its global hint.
+    // Verify actual pane titles after their repaint, together with both pane bodies.
+    zellij.wait_until("only the clicked pane title is renamed", |grid_snapshot| {
+        !grid_snapshot.contains("RENAMING PANE")
+            && grid_snapshot.contains("LEFT-MARKER")
+            && grid_snapshot.contains("RIGHT-MARKER")
+            && pane_titles_on_row(grid_snapshot, frame_row)
+                .is_some_and(|(left, right)| left == "CLICKED" && right == "Pane #2")
     });
-    let middle = (TERMINAL_SIZE.cols / 2) as usize;
-    let new_name_columns = columns_of_name(&grid_snapshot, "CLICKED");
-    assert!(
-        !new_name_columns.is_empty() && new_name_columns.iter().all(|column| *column < middle),
-        "the new name is only on the left (clicked) pane, found at columns {:?}",
-        new_name_columns
-    );
-    assert!(
-        columns_of_name(&grid_snapshot, "Pane #2")
-            .iter()
-            .any(|column| *column >= middle),
-        "the focused right pane keeps its name"
-    );
     zellij.quit();
 }
 

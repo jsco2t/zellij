@@ -1,24 +1,19 @@
 #![cfg(unix)]
 
-use std::time::Duration;
 use zellij_integration_tests::inbox::{background_session_with, ATTENTION_CONFIG};
 use zellij_integration_tests::{
     CliCaller, CliOutputHandle, FakePtyHandle, LayoutInfo, TestRunner, TestSession, TERMINAL_SIZE,
 };
 use zellij_utils::cli::CliAction;
 
-const FIXTURE_PLUGIN_PATH: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../zellij-utils/assets/plugins/fixture-plugin-for-tests.wasm"
-);
 const PERMISSION_PROMPT: &str = "Allow? (y/n)";
 const TYPED: &str = "typed by the fixture";
 
 fn fixture_plugin_url() -> String {
-    format!("file:{}", FIXTURE_PLUGIN_PATH)
+    "zellij:fixture-plugin-for-tests".to_owned()
 }
 
-fn start_with_the_fixture_plugin(answer: &[u8]) -> TestSession {
+fn start_with_the_fixture_plugin() -> TestSession {
     let layout = format!(
         r#"
         layout {{
@@ -41,10 +36,6 @@ fn start_with_the_fixture_plugin(answer: &[u8]) -> TestSession {
         .start();
     let terminal = zellij.expect_pty_spawn();
     terminal.output(b"$ ");
-    zellij.wait_until("the fixture plugin asks for permissions", |grid_snapshot| {
-        grid_snapshot.contains(PERMISSION_PROMPT)
-    });
-    zellij.send_stdin(answer);
     zellij.wait_until("the fixture plugin is running", |grid_snapshot| {
         !grid_snapshot.contains(PERMISSION_PROMPT)
             && grid_snapshot.contains("Rows:")
@@ -86,25 +77,16 @@ fn write_into(zellij: &TestSession, session: &str, terminal: &FakePtyHandle) -> 
 }
 
 #[test]
-fn a_plugin_without_write_permission_cannot_type_into_another_session() {
-    let (other, terminal) = background_session_with(ATTENTION_CONFIG);
-    let mut zellij = start_with_the_fixture_plugin(b"n");
-    let before = terminal.stdin_bytes().len();
-    let _pipe = write_into(&zellij, other.session_name(), &terminal);
-    std::thread::sleep(Duration::from_millis(1500));
-    let typed = String::from_utf8_lossy(&terminal.stdin_bytes()[before..]).into_owned();
-    assert!(
-        !typed.contains(TYPED),
-        "a plugin without permission typed into another session: {:?}",
-        typed
-    );
-    zellij.quit();
+fn external_executable_locations_are_rejected() {
+    for location in ["file:/tmp/component", "https://example.org/component"] {
+        assert!(zellij_utils::input::layout::RunPlugin::from_url(location).is_err());
+    }
 }
 
 #[test]
-fn a_plugin_with_write_permission_types_into_another_session() {
+fn a_trusted_native_component_types_into_another_session() {
     let (other, terminal) = background_session_with(ATTENTION_CONFIG);
-    let mut zellij = start_with_the_fixture_plugin(b"y");
+    let mut zellij = start_with_the_fixture_plugin();
     write_into(&zellij, other.session_name(), &terminal).wait_for_exit();
     terminal.wait_for_stdin("the plugin typed into the other session", |stdin| {
         String::from_utf8_lossy(stdin).contains(TYPED)

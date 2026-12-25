@@ -14,9 +14,31 @@ use zellij_utils::input::layout::{Layout, RunPlugin};
 use zellij_utils::input::plugins::PluginConfig;
 
 const NAME: &str = "testdist";
-const SIDEBAR_BYTES: &[u8] = b"sidebar plugin bytes";
-const REPLACED_STATUS_BAR_BYTES: &[u8] = b"replacement strider bytes";
-const REMOVED_BUILTIN: &str = "share";
+fn sidebar_factory() -> Box<dyn zellij_utils::components::Component> {
+    Box::new(TestComponent(1))
+}
+fn replacement_factory() -> Box<dyn zellij_utils::components::Component> {
+    Box::new(TestComponent(2))
+}
+struct TestComponent(u32);
+impl zellij_utils::components::Component for TestComponent {
+    fn call(
+        &mut self,
+        _: zellij_utils::components::Callback,
+    ) -> zellij_utils::data::RenderResponse {
+        zellij_utils::data::RenderResponse::Slots(vec![self.0])
+    }
+}
+fn descriptor(
+    factory: zellij_utils::components::Factory,
+) -> zellij_utils::components::ComponentDescriptor {
+    zellij_utils::components::ComponentDescriptor {
+        factory,
+        shared: false,
+        workers: &[],
+    }
+}
+const REMOVED_BUILTIN: &str = "about";
 const REPLACED_BUILTIN: &str = "strider";
 const UNTOUCHED_BUILTIN: &str = "bars";
 
@@ -61,10 +83,10 @@ fn install() {
         distribution::set_distribution(
             Distribution::new(NAME, "9.9.9")
                 .with_display_name("Test Distribution")
-                .with_plugin("sidebar", SIDEBAR_BYTES)
+                .with_plugin("sidebar", descriptor(sidebar_factory))
                 .without_plugin(REMOVED_BUILTIN)
                 .without_plugin(REPLACED_BUILTIN)
-                .with_plugin(REPLACED_BUILTIN, REPLACED_STATUS_BAR_BYTES)
+                .with_plugin(REPLACED_BUILTIN, descriptor(replacement_factory))
                 .with_config(BUNDLED_CONFIG)
                 .with_layout(
                     DistributionLayout::new("bundled", BUNDLED_LAYOUT)
@@ -73,16 +95,6 @@ fn install() {
         )
         .expect("the test distribution should install");
     });
-}
-
-fn bytes_for(name: &str) -> Vec<u8> {
-    install();
-    let run_plugin =
-        RunPlugin::from_url(&format!("zellij:{}", name)).expect("the url should parse");
-    PluginConfig::from_run_plugin(&run_plugin)
-        .unwrap_or_else(|| panic!("'{}' should resolve to a plugin", name))
-        .resolve_wasm_bytes(Path::new("/nonexistent-plugin-dir"))
-        .unwrap_or_else(|e| panic!("'{}' should load from the executable: {}", name, e))
 }
 
 #[test]
@@ -115,34 +127,18 @@ fn bundled_plugins_are_addressable_as_builtins() {
 }
 
 #[test]
-fn a_bundled_plugin_loads_its_bytes_from_the_executable() {
-    assert_eq!(bytes_for("sidebar"), SIDEBAR_BYTES);
-}
-
-#[test]
-fn a_replaced_builtin_loads_the_replacement_bytes() {
-    assert_eq!(bytes_for(REPLACED_BUILTIN), REPLACED_STATUS_BAR_BYTES);
-}
-
-#[test]
-#[cfg(not(feature = "disable_automatic_asset_installation"))]
-fn an_untouched_builtin_still_loads_zellij_bytes() {
-    let bytes = bytes_for(UNTOUCHED_BUILTIN);
-    assert!(!bytes.is_empty());
-    assert_ne!(bytes, SIDEBAR_BYTES);
-    assert_ne!(bytes, REPLACED_STATUS_BAR_BYTES);
-}
-
-#[test]
-#[cfg(feature = "disable_automatic_asset_installation")]
-fn an_untouched_builtin_is_still_registered_but_has_no_embedded_bytes() {
+fn custom_components_and_overrides_retain_their_native_factories() {
     install();
-    assert!(distribution::is_builtin_plugin_name(UNTOUCHED_BUILTIN));
-    assert!(distribution::builtin_plugin_bytes(UNTOUCHED_BUILTIN).is_none());
-    assert_eq!(
-        distribution::builtin_plugin_bytes("sidebar"),
-        Some(SIDEBAR_BYTES)
-    );
+    for (name, marker) in [("sidebar", 1), (REPLACED_BUILTIN, 2)] {
+        let descriptor =
+            distribution::builtin_component_descriptor(name).expect("native factory registered");
+        let mut component = (descriptor.factory)();
+        assert_eq!(
+            component.call(zellij_utils::components::Callback::ClientConnected(1)),
+            zellij_utils::data::RenderResponse::Slots(vec![marker])
+        );
+    }
+    assert!(distribution::builtin_component_descriptor(UNTOUCHED_BUILTIN).is_none());
 }
 
 #[test]
@@ -170,20 +166,13 @@ fn own_and_removed_plugins_are_listed_separately() {
 }
 
 #[test]
-fn embedded_plugins_include_the_bundled_ones_and_exclude_the_removed_ones() {
+fn registered_components_include_custom_and_stock_and_exclude_removed_names() {
     install();
-    let embedded: Vec<&str> = distribution::embedded_plugins()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    assert!(embedded.contains(&"sidebar"));
-    assert!(embedded.contains(&REPLACED_BUILTIN));
-    assert!(!embedded.contains(&REMOVED_BUILTIN));
-    if cfg!(feature = "disable_automatic_asset_installation") {
-        assert!(!embedded.contains(&UNTOUCHED_BUILTIN));
-    } else {
-        assert!(embedded.contains(&UNTOUCHED_BUILTIN));
-    }
+    let names = distribution::builtin_plugin_names();
+    assert!(names.contains(&"sidebar"));
+    assert!(names.contains(&REPLACED_BUILTIN));
+    assert!(names.contains(&UNTOUCHED_BUILTIN));
+    assert!(!names.contains(&REMOVED_BUILTIN));
 }
 
 #[test]
@@ -291,17 +280,17 @@ fn the_command_is_named_after_the_distribution() {
     assert_eq!(name, NAME);
     assert_eq!(
         version.expect("a version should be set"),
-        format!("9.9.9 (zellij {})", zellij_utils::consts::VERSION)
+        format!("9.9.9 (tessera {})", zellij_utils::consts::VERSION)
     );
 }
 
 #[test]
-fn a_plugin_declared_by_the_distribution_carries_its_own_bytes() {
+fn a_plugin_declared_by_the_distribution_carries_its_own_factory() {
     install();
     let sidebar = distribution::distribution()
         .plugins
         .iter()
         .find(|plugin: &&DistributionPlugin| plugin.name == "sidebar")
         .expect("the sidebar plugin should be registered");
-    assert_eq!(sidebar.bytes, Some(SIDEBAR_BYTES));
+    assert!(sidebar.descriptor.is_some());
 }

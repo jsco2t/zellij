@@ -12,7 +12,6 @@ pub enum Category {
     Notifications,
     Sessions,
     ZellijTerminal,
-    Web,
     Advanced,
     Themes,
     Borders,
@@ -22,7 +21,7 @@ pub enum Category {
     PluginsAndEnvironment,
 }
 
-pub const CATEGORIES: [Category; 12] = [
+pub const CATEGORIES: [Category; 11] = [
     Category::General,
     Category::Appearance,
     Category::Keyboard,
@@ -33,7 +32,6 @@ pub const CATEGORIES: [Category; 12] = [
     Category::Notifications,
     Category::Sessions,
     Category::ZellijTerminal,
-    Category::Web,
     Category::Advanced,
 ];
 
@@ -47,7 +45,7 @@ pub const SUB_PAGES: [Category; 6] = [
 ];
 
 pub const ZELLIJ_TERMINAL_NOTE: &str =
-    "These settings only apply when Zellij runs in its own terminal app (zellij terminal).";
+    "These settings only apply when Tessera runs in its own terminal app (tessera terminal).";
 
 impl Category {
     pub fn title(&self) -> &'static str {
@@ -61,8 +59,7 @@ impl Category {
             Category::Attention => "Attention",
             Category::Notifications => "Notifications",
             Category::Sessions => "Sessions",
-            Category::ZellijTerminal => "Zellij terminal",
-            Category::Web => "Web",
+            Category::ZellijTerminal => "Tessera terminal",
             Category::Advanced => "Advanced",
             Category::Themes => "Themes",
             Category::Borders => "Pane borders",
@@ -85,6 +82,10 @@ impl Category {
             .collect()
     }
     pub fn from_slug(slug: &str) -> Option<Category> {
+        // Retain links supplied by existing layouts and native components.
+        if slug == "zellij_terminal" {
+            return Some(Category::ZellijTerminal);
+        }
         CATEGORIES
             .iter()
             .chain(SUB_PAGES.iter())
@@ -182,7 +183,6 @@ pub enum Scope {
 pub enum TextCheck {
     AnyText,
     Path,
-    IpAddress,
     KeyList,
     Key,
     WordList,
@@ -290,9 +290,6 @@ pub fn danger_warning(key: SettingKey) -> Option<&'static str> {
         SettingKey::DangerouslyEnablePasteBufferRead => Some(
             "DANGEROUS: any program in a pane can now read everything you copy, including passwords",
         ),
-        SettingKey::DangerouslyAllowWebServingWithoutACertificate => Some(
-            "DANGEROUS: sessions are served without encryption, so anyone on the network can watch and type into them",
-        ),
         _ => None,
     }
 }
@@ -342,6 +339,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "false",
             Everyone,
         ),
+        SettingKey::WindowTitleHostname => info(
+            "Hostname in window title",
+            "Prefix window titles with the server hostname in brackets",
+            Toggle,
+            "false",
+            Everyone,
+        ),
         SettingKey::PaneFrames => info(
             "Pane frames",
             "Draw frames around panes",
@@ -379,7 +383,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::AttentionHostStatus => info(
             "Status to outer terminal",
-            "Tell the terminal Zellij runs in what the session needs (when it supports it)",
+            "Tell the terminal Tessera runs in what the session needs (when it supports it)",
             Toggle,
             "true",
             Everyone,
@@ -972,7 +976,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::NestedSessionHandling => info(
             "Nested sessions",
-            "What to do with a Zellij session inside a pane",
+            "What to do with a Tessera session inside a pane",
             Choice(&["ask", "fullscreen", "descend", "never"]),
             "ask",
             Everyone,
@@ -997,7 +1001,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::SessionName => info(
             "Session name",
-            "Name of the session created when Zellij starts",
+            "Name of the session created when Tessera starts",
             Text(TextCheck::AnyText),
             "a random name",
             Everyone,
@@ -1089,7 +1093,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::RedactDiagnostics => info(
             "Redact diagnostics",
-            "Leave text from outside Zellij out of diagnostics (DevTools, dump-diagnostics): plugins' arguments, paths, URLs and error details, which stay in Zellij's log, and pane titles. Plugins' own names remain. Off, every diagnostics reader sees full details. For the whole session: on while any client turns it on",
+            "Leave text from outside Tessera out of diagnostics (DevTools, dump-diagnostics): plugins' arguments, paths, URLs and error details, which stay in Tessera's log, and pane titles. Plugins' own names remain. Off, every diagnostics reader sees full details. For the whole session: on while any client turns it on",
             Toggle,
             "true",
             Everyone,
@@ -1129,128 +1133,15 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "auto",
             Everyone,
         ),
-        SettingKey::WebServer => info(
-            "Web server",
-            "Start the web server with new sessions",
-            Toggle,
-            "false",
-            Everyone,
-        ),
-        SettingKey::WebSharing => info(
-            "Web sharing",
-            "Whether read-only web logins can watch new sessions (full logins reach every session unless disabled)",
-            Choice(&["on", "off", "disabled"]),
-            "off",
-            Everyone,
-        ),
-        SettingKey::WebServerIp => info(
-            "Address",
-            "IP address the web server listens on",
-            Text(TextCheck::IpAddress),
-            "127.0.0.1",
-            Everyone,
-        ),
-        SettingKey::WebServerPort => info(
-            "Port",
-            "Port the web server listens on",
-            Number {
-                min: 1,
-                max: 65_535,
-                step: 1,
-            },
-            "8082",
-            Everyone,
-        ),
-        SettingKey::WebServerCert => info(
-            "Certificate",
-            "TLS certificate file for the web server",
-            Text(TextCheck::Path),
-            "not set",
-            Everyone,
-        ),
-        SettingKey::WebServerKey => info(
-            "Private key",
-            "TLS key file for the web server",
-            Text(TextCheck::Path),
-            "not set",
-            Everyone,
-        ),
-        SettingKey::EnforceHttpsForLocalhost => info(
-            "HTTPS on localhost",
-            "Require HTTPS even on localhost",
-            Toggle,
-            "false",
-            Everyone,
-        ),
-        SettingKey::DangerouslyAllowWebServingWithoutACertificate => info(
-            "Allow HTTP without certificate",
-            "Serve the web client over plain HTTP on addresses other than localhost",
-            Toggle,
-            "false",
-            Everyone,
-        ),
         SettingKey::ClientAsyncWorkerTasks => info(
-            "Web worker tasks",
-            "Background threads of a zellij attach to a remote session URL; 0 uses one per CPU core",
+            "Remote worker tasks",
+            "Background threads of a tessera attach to a remote session URL; 0 uses one per CPU core",
             Number {
                 min: 0,
                 max: 256,
                 step: 1,
             },
             "4",
-            Everyone,
-        ),
-        SettingKey::WebClientFont => info(
-            "Font",
-            "Font used by the browser terminal",
-            Text(TextCheck::AnyText),
-            "monospace",
-            Everyone,
-        ),
-        SettingKey::WebClientFontSize => info(
-            "Font size",
-            "Font size used by the browser terminal",
-            Number {
-                min: 1,
-                max: 200,
-                step: 1,
-            },
-            "browser default",
-            Everyone,
-        ),
-        SettingKey::WebClientCursorBlink => info(
-            "Cursor blink",
-            "Blink the cursor in the browser terminal",
-            Toggle,
-            "false",
-            Everyone,
-        ),
-        SettingKey::WebClientCursorStyle => info(
-            "Cursor style",
-            "Cursor shape in the browser terminal",
-            OptionalChoice(&["block", "bar", "underline"]),
-            "block",
-            Everyone,
-        ),
-        SettingKey::WebClientCursorInactiveStyle => info(
-            "Inactive cursor",
-            "Cursor shape when the browser tab is not focused",
-            OptionalChoice(&["outline", "block", "bar", "underline", "no_style"]),
-            "outline",
-            Everyone,
-        ),
-        SettingKey::WebClientMacOptionIsMeta => info(
-            "Option is Meta (macOS)",
-            "Treat the macOS Option key as Meta",
-            Toggle,
-            "true",
-            Everyone,
-        ),
-        SettingKey::WebClientBaseUrl => info(
-            "Base URL",
-            "Path prefix the web client is served under",
-            Text(TextCheck::AnyText),
-            "/",
             Everyone,
         ),
         SettingKey::TerminalFont => info(
@@ -1356,7 +1247,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::TerminalTerminalRequests => info(
             "Commands from other apps",
-            "Where a command opens when another app uses Zellij as its terminal (zellij terminal -e)",
+            "Where a command opens when another app uses Tessera as its terminal (tessera terminal -e)",
             Choice(&["new_session", "existing_session"]),
             "new_session",
             OnlyYou,
@@ -1851,7 +1742,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
     }
 }
 
-pub const SECTION_ORDER: [&str; 44] = [
+pub const SECTION_ORDER: [&str; 43] = [
     "Startup",
     "Quitting",
     "Starting points",
@@ -1874,8 +1765,8 @@ pub const SECTION_ORDER: [&str; 44] = [
     "Scrollback",
     "Mirrors",
     "Attention",
-    "Inside Zellij",
-    "Outside Zellij",
+    "Inside Tessera",
+    "Outside Tessera",
     "Timing",
     "Delivery",
     "Desktop pop-ups",
@@ -1894,8 +1785,7 @@ pub const SECTION_ORDER: [&str; 44] = [
     "Shortcuts",
     "Text and cursor",
     "Terminal colors",
-    "Server",
-    "Browser client",
+    "Remote sessions",
 ];
 
 const ADVANCED_SECTIONS: [&str; 4] = ["Plugins", "Folders", "Terminal support", "Security"];
@@ -1909,7 +1799,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         DefaultShell | DefaultCwd | DefaultLayout => (C::General, "Starting points"),
         NestedSessionHandling => (C::General, "Nested sessions"),
         Theme | ThemeDark | ThemeLight | ExplicitThemeHue => (C::Appearance, "Theme"),
-        SimplifiedUi | VisualBell => (C::Appearance, "Interface"),
+        SimplifiedUi | VisualBell | WindowTitleHostname => (C::Appearance, "Interface"),
         PaneFrames | PaneFrameStyle | FrameRoundedCorners | FrameHideSessionName => {
             (C::Appearance, "Pane frames")
         },
@@ -1949,9 +1839,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         MirrorResizesSourcePane | LiveViewReleaseKey => (C::PanesAndLayouts, "Mirrors"),
         AttentionEnabled => (C::Attention, "Attention"),
         AttentionFrameMarkers | AttentionTabMarkers | AttentionStartupCard => {
-            (C::Attention, "Inside Zellij")
+            (C::Attention, "Inside Tessera")
         },
-        AttentionHostStatus => (C::Attention, "Outside Zellij"),
+        AttentionHostStatus => (C::Attention, "Outside Tessera"),
         HostNotificationProtocol | AttentionTrayIcon | AttentionNotificationDetails => {
             (C::Notifications, "Delivery")
         },
@@ -2054,28 +1944,12 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | TerminalColorBrightMagenta
         | TerminalColorBrightCyan
         | TerminalColorBrightWhite => (C::ZellijTerminal, "Terminal colors"),
-        WebServer
-        | WebSharing
-        | WebServerIp
-        | WebServerPort
-        | WebServerCert
-        | WebServerKey
-        | EnforceHttpsForLocalhost
-        | ClientAsyncWorkerTasks => (C::Web, "Server"),
-        WebClientFont
-        | WebClientFontSize
-        | WebClientCursorBlink
-        | WebClientCursorStyle
-        | WebClientCursorInactiveStyle
-        | WebClientMacOptionIsMeta
-        | WebClientBaseUrl => (C::Web, "Browser client"),
+        ClientAsyncWorkerTasks => (C::Advanced, "Remote sessions"),
         PluginAliases | LoadPlugins | Env => (C::PluginsAndEnvironment, ""),
         Themes => (C::Themes, ""),
         LayoutDir | ThemeDir | KeybindsDir => (C::Advanced, "Folders"),
         SupportKittyGraphicsProtocol => (C::Advanced, "Terminal support"),
-        DangerouslyEnablePasteBufferRead
-        | DangerouslyAllowWebServingWithoutACertificate
-        | RedactDiagnostics => (C::Advanced, "Security"),
+        DangerouslyEnablePasteBufferRead | RedactDiagnostics => (C::Advanced, "Security"),
     }
 }
 
@@ -2106,7 +1980,7 @@ pub fn display_category(category: Category) -> Category {
     }
 }
 
-pub fn sort_for_display(keys: &mut Vec<SettingKey>) {
+pub fn sort_for_display(keys: &mut [SettingKey]) {
     keys.sort_by_key(|key| {
         let (category, section) = placement(*key);
         (
@@ -2287,10 +2161,6 @@ pub fn check_text(check: TextCheck, text: &str) -> Result<(), String> {
                 Ok(())
             }
         },
-        TextCheck::IpAddress => text
-            .parse::<std::net::IpAddr>()
-            .map(|_| ())
-            .map_err(|_| "Not an IP address".to_owned()),
         TextCheck::KeyList => {
             let keys = split_setting_list(text);
             if keys.is_empty() {
@@ -2375,6 +2245,10 @@ mod tests {
 
     #[test]
     fn pages_linked_from_the_release_notes_can_be_found_by_name() {
+        assert_eq!(
+            Category::from_slug("tessera_terminal"),
+            Some(Category::ZellijTerminal)
+        );
         assert_eq!(
             Category::from_slug("notifications"),
             Some(Category::Notifications)
@@ -2588,10 +2462,6 @@ mod tests {
         assert_eq!(
             kdl_for(SettingKey::FrameBorderRoundedCorners, "true"),
             "ui {\n    pane_frames {\n        border_rounded_corners true\n    }\n}"
-        );
-        assert_eq!(
-            kdl_for(SettingKey::WebClientFontSize, "14"),
-            "web_client {\n    font_size 14\n}"
         );
     }
 

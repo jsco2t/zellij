@@ -7,12 +7,12 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::Message;
 
+use zellij_client::remote_attach::control_message::{
+    ClientToServerControlMessage, ClientToServerControlPayload, ServerToClientControlMessage,
+    TerminalMetricsPayload,
+};
 use zellij_client::remote_attach::{
     self, extract_server_url, ClientDeclaration, Prompting, WebSocketConnections,
-};
-use zellij_client::web_client::control_message::{
-    TerminalMetricsPayload, WebClientToWebServerControlMessage,
-    WebClientToWebServerControlMessagePayload, WebServerToWebClientControlMessage,
 };
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
 use zellij_utils::input::actions::Action;
@@ -27,7 +27,7 @@ use crate::session::connection::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outbound {
-    Control(WebClientToWebServerControlMessagePayload),
+    Control(ClientToServerControlPayload),
     Close,
     Dropped(String),
 }
@@ -36,11 +36,11 @@ pub enum Outbound {
 pub enum Inbound {
     Frame(Vec<u8>),
     Ansi(String),
-    Control(WebServerToWebClientControlMessage),
+    Control(ServerToClientControlMessage),
 }
 
 pub fn outbound(msg: ClientToServerMsg) -> Outbound {
-    use WebClientToWebServerControlMessagePayload as Payload;
+    use ClientToServerControlPayload as Payload;
     match msg {
         ClientToServerMsg::Key {
             key,
@@ -88,22 +88,22 @@ pub fn outbound(msg: ClientToServerMsg) -> Outbound {
         },
         ClientToServerMsg::ClientExited => Outbound::Close,
         ClientToServerMsg::AttachClient { .. } => Outbound::Dropped(
-            "AttachClient (the web server attaches on the window's behalf)".to_owned(),
+            "AttachClient (the remote server attaches on the window's behalf)".to_owned(),
         ),
         ClientToServerMsg::FirstClientConnected { .. } => Outbound::Dropped(
-            "FirstClientConnected (the web server creates the session)".to_owned(),
+            "FirstClientConnected (the remote server creates the session)".to_owned(),
         ),
         ClientToServerMsg::AttachWatcherClient { .. } => Outbound::Dropped(
-            "AttachWatcherClient (the web server has no watcher attach)".to_owned(),
+            "AttachWatcherClient (the remote server has no watcher attach)".to_owned(),
         ),
         ClientToServerMsg::KittyGraphicsSupport { .. } => {
-            Outbound::Dropped("KittyGraphicsSupport (declared by the web server)".to_owned())
+            Outbound::Dropped("KittyGraphicsSupport (declared by the remote server)".to_owned())
         },
         ClientToServerMsg::SixelSupport { .. } => {
-            Outbound::Dropped("SixelSupport (declared by the web server)".to_owned())
+            Outbound::Dropped("SixelSupport (declared by the remote server)".to_owned())
         },
         ClientToServerMsg::StructuredRenderSupport { .. } => {
-            Outbound::Dropped("StructuredRenderSupport (declared by the web server)".to_owned())
+            Outbound::Dropped("StructuredRenderSupport (declared by the remote server)".to_owned())
         },
         ClientToServerMsg::ForegroundColor { .. } => {
             Outbound::Dropped("ForegroundColor (the window answers host queries itself)".to_owned())
@@ -123,10 +123,10 @@ pub fn inbound(wire: Inbound) -> std::result::Result<ServerToClientMsg, String> 
         Inbound::Frame(frame) => Ok(ServerToClientMsg::RenderFrame { frame }),
         Inbound::Ansi(content) => Ok(ServerToClientMsg::Render { content }),
         Inbound::Control(control) => match control {
-            WebServerToWebClientControlMessage::HostTerminalThemeChanged { mode } => {
+            ServerToClientControlMessage::HostTerminalThemeChanged { mode } => {
                 Ok(ServerToClientMsg::HostTerminalThemeChanged { mode })
             },
-            WebServerToWebClientControlMessage::ForwardQueryToHost {
+            ServerToClientControlMessage::ForwardQueryToHost {
                 token,
                 query_bytes,
                 resolve_async,
@@ -135,32 +135,30 @@ pub fn inbound(wire: Inbound) -> std::result::Result<ServerToClientMsg, String> 
                 query_bytes,
                 resolve_async,
             }),
-            WebServerToWebClientControlMessage::QueryTerminalSize => {
+            ServerToClientControlMessage::QueryTerminalSize => {
                 Ok(ServerToClientMsg::QueryTerminalSize)
             },
-            WebServerToWebClientControlMessage::Log { lines } => {
-                Ok(ServerToClientMsg::Log { lines })
-            },
-            WebServerToWebClientControlMessage::LogError { lines } => {
+            ServerToClientControlMessage::Log { lines } => Ok(ServerToClientMsg::Log { lines }),
+            ServerToClientControlMessage::LogError { lines } => {
                 Ok(ServerToClientMsg::LogError { lines })
             },
-            WebServerToWebClientControlMessage::Exit { reason } => Ok(ServerToClientMsg::Exit {
+            ServerToClientControlMessage::Exit { reason } => Ok(ServerToClientMsg::Exit {
                 exit_reason: reason,
             }),
-            WebServerToWebClientControlMessage::SetConfig(_) => {
+            ServerToClientControlMessage::SetConfig(_) => {
                 Err("SetConfig (the browser's font and theme, not the window's)".to_owned())
             },
-            WebServerToWebClientControlMessage::SetSoftKeyboard { .. } => {
+            ServerToClientControlMessage::SetSoftKeyboard { .. } => {
                 Err("SetSoftKeyboard (a window has no soft keyboard)".to_owned())
             },
-            WebServerToWebClientControlMessage::MobileState { .. } => {
+            ServerToClientControlMessage::MobileState { .. } => {
                 Err("MobileState (a window is not a phone)".to_owned())
             },
-            WebServerToWebClientControlMessage::NestedSessionFrame { .. } => {
-                Err("NestedSessionFrame (a window is not inside another Zellij)".to_owned())
+            ServerToClientControlMessage::NestedSessionFrame { .. } => {
+                Err("NestedSessionFrame (a window is not inside another Tessera)".to_owned())
             },
-            WebServerToWebClientControlMessage::SwitchedSession { .. } => Err(
-                "SwitchedSession (a remote session switch is the web server's, and the window \
+            ServerToClientControlMessage::SwitchedSession { .. } => Err(
+                "SwitchedSession (a remote session switch is the remote server's, and the window \
                  keeps rendering)"
                     .to_owned(),
             ),
@@ -234,7 +232,7 @@ pub fn target(args: &TerminalArgs, capabilities: Capabilities) -> Result<Target,
     if args.watch {
         return Err(Refusal::new(
             "A remote session cannot be watched: watching follows a session's first client, and \
-             the web server attaches one of its own. Open the session itself instead.",
+             the remote server attaches one of its own. Open the session itself instead.",
         ));
     }
     Ok(Target {
@@ -305,7 +303,7 @@ pub fn open(
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .thread_name("zellij-terminal remote transport")
+        .thread_name("tessera-terminal remote transport")
         .enable_all()
         .build()
         .map_err(|e| anyhow!("failed to start the remote transport's runtime: {}", e))?;
@@ -356,13 +354,15 @@ pub fn open(
         None => remote_attach::attach_to_remote_session(
             runtime.handle().clone(),
             url,
-            attach.token.clone(),
-            attach.remember,
-            attach.forget,
-            attach.ca_cert.as_deref(),
-            attach.insecure,
+            remote_attach::RemoteAttachOptions {
+                token: attach.token.clone(),
+                remember: attach.remember,
+                forget: attach.forget,
+                ca_cert: attach.ca_cert.as_deref(),
+                insecure: attach.insecure,
+                prompting: Prompting::Never,
+            },
             declaration,
-            Prompting::Never,
         )
         .map_err(|e| anyhow!("{}", describe(e)))?,
     };
@@ -490,7 +490,7 @@ async fn pump(
                 let Some(item) = item else { break };
                 match item {
                     Outbound::Control(payload) => {
-                        let envelope = WebClientToWebServerControlMessage {
+                        let envelope = ClientToServerControlMessage {
                             web_client_id: web_client_id.clone(),
                             payload,
                         };
@@ -522,13 +522,10 @@ async fn pump(
             message = control_rx.next() => {
                 match message {
                     Some(Ok(Message::Text(text))) => {
-                        match serde_json::from_str::<WebServerToWebClientControlMessage>(&text) {
-                            Ok(control) => {
-                                if deliver(&inbound_tx, Inbound::Control(control)).is_err() {
-                                    break;
-                                }
-                            },
-                            Err(_) => {},
+                        if let Ok(control) = serde_json::from_str::<ServerToClientControlMessage>(&text) {
+                            if deliver(&inbound_tx, Inbound::Control(control)).is_err() {
+                                break;
+                            }
                         }
                     },
                     Some(Ok(_)) => {},
@@ -575,7 +572,7 @@ mod tests {
                 raw_bytes: b"\x1b[97;5u".to_vec(),
                 is_kitty_keyboard_protocol: true,
             }),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Key {
+            Outbound::Control(ClientToServerControlPayload::Key {
                 key,
                 raw_bytes: b"\x1b[97;5u".to_vec(),
                 is_kitty_keyboard_protocol: true,
@@ -589,24 +586,24 @@ mod tests {
         event.wheel_right = true;
         assert_eq!(
             outbound(action(Action::MouseEvent { event })),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Mouse { event })
+            Outbound::Control(ClientToServerControlPayload::Mouse { event })
         );
         assert_eq!(
             outbound(action(Action::Paste {
                 chars: "text".to_owned(),
                 pane_id: None
             })),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Paste {
+            Outbound::Control(ClientToServerControlPayload::Paste {
                 chars: "text".to_owned()
             })
         );
         assert_eq!(
             outbound(action(Action::Detach)),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Detach)
+            Outbound::Control(ClientToServerControlPayload::Detach)
         );
         assert_eq!(
             outbound(action(Action::Quit)),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Quit)
+            Outbound::Control(ClientToServerControlPayload::Quit)
         );
     }
 
@@ -616,7 +613,7 @@ mod tests {
             outbound(action(Action::WriteChars {
                 chars: "你好".to_owned()
             })),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::Text {
+            Outbound::Control(ClientToServerControlPayload::Text {
                 chars: "你好".to_owned()
             }),
             "a commit has a lane of its own; the paste lane would bracket it"
@@ -632,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn geometry_travels_as_the_two_messages_the_browser_sends() {
+    fn geometry_travels_as_the_two_messages_the_remote_protocol_uses() {
         assert_eq!(
             outbound(ClientToServerMsg::TerminalResize {
                 new_size: Size {
@@ -640,12 +637,10 @@ mod tests {
                     cols: 120
                 }
             }),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::TerminalResize(
-                Size {
-                    rows: 40,
-                    cols: 120
-                }
-            ))
+            Outbound::Control(ClientToServerControlPayload::TerminalResize(Size {
+                rows: 40,
+                cols: 120
+            }))
         );
         let metrics = outbound(ClientToServerMsg::TerminalPixelDimensions {
             pixel_dimensions: PixelDimensions {
@@ -661,7 +656,7 @@ mod tests {
         });
         assert_eq!(
             metrics,
-            Outbound::Control(WebClientToWebServerControlMessagePayload::TerminalMetrics(
+            Outbound::Control(ClientToServerControlPayload::TerminalMetrics(
                 TerminalMetricsPayload {
                     cell_pixel_width: 7,
                     cell_pixel_height: 18,
@@ -676,21 +671,17 @@ mod tests {
     fn the_acknowledgement_and_the_host_reply_keep_their_names() {
         assert_eq!(
             outbound(ClientToServerMsg::RenderFrameAck { seq: 17 }),
-            Outbound::Control(WebClientToWebServerControlMessagePayload::RenderFrameAck {
-                seq: 17
-            })
+            Outbound::Control(ClientToServerControlPayload::RenderFrameAck { seq: 17 })
         );
         assert_eq!(
             outbound(ClientToServerMsg::ForwardedReplyFromHost {
                 token: 3,
                 reply_bytes: b"\x1b]11;rgb:0000/0000/0000\x1b\\".to_vec(),
             }),
-            Outbound::Control(
-                WebClientToWebServerControlMessagePayload::ForwardedReplyFromHost {
-                    token: 3,
-                    reply_bytes: b"\x1b]11;rgb:0000/0000/0000\x1b\\".to_vec(),
-                }
-            )
+            Outbound::Control(ClientToServerControlPayload::ForwardedReplyFromHost {
+                token: 3,
+                reply_bytes: b"\x1b]11;rgb:0000/0000/0000\x1b\\".to_vec(),
+            })
         );
     }
 
@@ -700,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn the_handshake_the_web_server_performs_for_the_window_is_dropped_whole() {
+    fn the_handshake_the_remote_peer_performs_for_the_window_is_dropped_whole() {
         let dropped = [
             ClientToServerMsg::KittyGraphicsSupport {
                 supported: true,
@@ -750,7 +741,7 @@ mod tests {
     #[test]
     fn an_exit_reason_reaches_a_window_instead_of_being_painted_at_it() {
         assert_eq!(
-            inbound(Inbound::Control(WebServerToWebClientControlMessage::Exit {
+            inbound(Inbound::Control(ServerToClientControlMessage::Exit {
                 reason: ExitReason::NormalDetached
             })),
             Ok(ServerToClientMsg::Exit {
@@ -760,10 +751,28 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_remote_access_denial_reaches_the_displayed_notice() {
+        let control: ServerToClientControlMessage =
+            serde_json::from_str(r#"{"type":"Exit","reason":"WebClientsForbidden"}"#).unwrap();
+        let ServerToClientMsg::Exit { exit_reason } = inbound(Inbound::Control(control)).unwrap()
+        else {
+            panic!("a remote refusal must end the connection");
+        };
+        let notice = crate::window::notice::trouble(
+            &crate::session::client_loop::Ending::Exited(exit_reason),
+            "remote-work",
+        )
+        .expect("the window must explain the refusal");
+        assert!(notice.contains("not allowed"), "{notice}");
+        assert!(!notice.contains("--force"), "{notice}");
+        assert!(!notice.contains("another client"), "{notice}");
+    }
+
+    #[test]
     fn the_control_messages_a_window_acts_on_keep_their_meaning() {
         assert_eq!(
             inbound(Inbound::Control(
-                WebServerToWebClientControlMessage::HostTerminalThemeChanged {
+                ServerToClientControlMessage::HostTerminalThemeChanged {
                     mode: HostTerminalThemeMode::Light
                 }
             )),
@@ -773,7 +782,7 @@ mod tests {
         );
         assert_eq!(
             inbound(Inbound::Control(
-                WebServerToWebClientControlMessage::ForwardQueryToHost {
+                ServerToClientControlMessage::ForwardQueryToHost {
                     token: 9,
                     query_bytes: b"\x1b]11;?\x1b\\".to_vec(),
                     resolve_async: false,
@@ -787,12 +796,12 @@ mod tests {
         );
         assert_eq!(
             inbound(Inbound::Control(
-                WebServerToWebClientControlMessage::QueryTerminalSize
+                ServerToClientControlMessage::QueryTerminalSize
             )),
             Ok(ServerToClientMsg::QueryTerminalSize)
         );
         assert_eq!(
-            inbound(Inbound::Control(WebServerToWebClientControlMessage::Log {
+            inbound(Inbound::Control(ServerToClientControlMessage::Log {
                 lines: vec!["one".to_owned()]
             })),
             Ok(ServerToClientMsg::Log {
@@ -800,11 +809,9 @@ mod tests {
             })
         );
         assert_eq!(
-            inbound(Inbound::Control(
-                WebServerToWebClientControlMessage::LogError {
-                    lines: vec!["one".to_owned()]
-                }
-            )),
+            inbound(Inbound::Control(ServerToClientControlMessage::LogError {
+                lines: vec!["one".to_owned()]
+            })),
             Ok(ServerToClientMsg::LogError {
                 lines: vec!["one".to_owned()]
             })
@@ -814,12 +821,12 @@ mod tests {
     #[test]
     fn the_four_control_messages_a_window_has_no_use_for_are_dropped_by_name() {
         let dropped = [
-            WebServerToWebClientControlMessage::SetConfig(Default::default()),
-            WebServerToWebClientControlMessage::SetSoftKeyboard { on: true },
-            WebServerToWebClientControlMessage::MobileState {
+            ServerToClientControlMessage::SetConfig(Default::default()),
+            ServerToClientControlMessage::SetSoftKeyboard { on: true },
+            ServerToClientControlMessage::MobileState {
                 payload: Default::default(),
             },
-            WebServerToWebClientControlMessage::SwitchedSession {
+            ServerToClientControlMessage::SwitchedSession {
                 new_session_name: "other".to_owned(),
             },
         ];

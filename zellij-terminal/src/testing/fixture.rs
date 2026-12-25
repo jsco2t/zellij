@@ -19,7 +19,7 @@ pub struct Message {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Record {
     Header(Header),
-    Message(Message),
+    Message(Box<Message>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +71,7 @@ pub fn parse<R: BufRead>(reader: R, origin: &str) -> Result<Fixture> {
                 if header.is_none() {
                     bail!("{} carries a message before its header", origin);
                 }
-                messages.push(message);
+                messages.push(*message);
             },
         }
     }
@@ -102,12 +102,12 @@ mod tests {
     }
 
     fn render_line(content: &str) -> String {
-        serde_json::to_string(&Record::Message(Message {
+        serde_json::to_string(&Record::Message(Box::new(Message {
             ts_us: 7,
             msg: ServerToClientMsg::Render {
                 content: content.to_owned(),
             },
-        }))
+        })))
         .unwrap()
     }
 
@@ -198,11 +198,65 @@ mod tests {
                 msg: &msg
             }))
             .unwrap(),
-            serde_json::to_string(&Record::Message(Message {
+            serde_json::to_string(&Record::Message(Box::new(Message {
                 ts_us: 7,
                 msg: msg.clone()
-            }))
+            })))
             .unwrap()
+        );
+    }
+}
+
+#[cfg(test)]
+mod payload_contract_tests {
+    use super::*;
+    #[test]
+    fn fixture_message_jsonl_bytes_timestamps_and_order_are_stable() {
+        let first = r#"{"kind":"message","ts_us":7,"msg":{"Render":{"content":"first"}}}"#;
+        let second = r#"{"kind":"message","ts_us":19,"msg":{"Render":{"content":"second"}}}"#;
+        for line in [first, second] {
+            let record: Record = serde_json::from_str(line).unwrap();
+            assert_eq!(serde_json::to_string(&record).unwrap(), line);
+        }
+        let header = Record::Header(Header {
+            format_version: FIXTURE_FORMAT_VERSION,
+            contract_version: CLIENT_SERVER_CONTRACT_VERSION,
+            session: "contract".into(),
+            rows: 24,
+            cols: 80,
+            cell_width: 8,
+            cell_height: 16,
+            recorded_at_unix_secs: 42,
+        });
+        let jsonl = format!(
+            "{}\n{first}\n{second}\n",
+            serde_json::to_string(&header).unwrap()
+        );
+        let fixture = parse(jsonl.as_bytes(), "contract.jsonl").unwrap();
+        assert_eq!(fixture.header.session, "contract");
+        assert_eq!(
+            fixture.messages.iter().map(|m| m.ts_us).collect::<Vec<_>>(),
+            [7, 19]
+        );
+        assert_eq!(
+            fixture.messages[0].msg,
+            ServerToClientMsg::Render {
+                content: "first".into()
+            }
+        );
+        assert_eq!(
+            fixture.messages[1].msg,
+            ServerToClientMsg::Render {
+                content: "second".into()
+            }
+        );
+    }
+    #[test]
+    fn fixture_headers_do_not_inline_complete_messages() {
+        assert!(
+            std::mem::size_of::<Record>() <= 128,
+            "record size: {}",
+            std::mem::size_of::<Record>()
         );
     }
 }

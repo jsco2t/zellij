@@ -1,12 +1,17 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "strider"
 version = "0.2.0"
 authors = ["Brooks J Rady <b.j.rady@gmail.com>"]
 edition.workspace = true
-description = "A simplified ranger clone written as a Zellij plugin"
+description = "A simplified ranger clone written as a Tessera plugin"
 license.workspace = true
 
 [dependencies]
 zellij-tile = { path = "../../zellij-tile" }
 fuzzy-matcher = { workspace = true }
 unicode-width = { workspace = true }
+
+[lib]
+path = "src/main.rs"

@@ -11,7 +11,7 @@ const ARROW_DOWN: &[u8] = b"\x1b[B";
 const ARROW_UP: &[u8] = b"\x1b[A";
 
 const KEYBOARD_CATEGORY: usize = 2;
-const ADVANCED_CATEGORY: usize = 11;
+const ADVANCED_CATEGORY: usize = 10;
 const KEYS_LINK: &str = "Key bindings and preset…";
 const BACK_ON_KEYS_LINK: &str = "Opens the key bindings page";
 
@@ -379,7 +379,8 @@ fn the_keys_page_describes_the_preset_with_examples_using_the_current_leader_key
             && grid_snapshot.contains("Ctrl t to enter TAB mode")
     });
     let grid_snapshot = zellij.snapshot();
-    for needle in ["Ctrl p to enter"] {
+    {
+        let needle = "Ctrl p to enter";
         let row = grid_snapshot.row_of_line(needle).unwrap();
         let line = grid_snapshot.lines()[row].clone();
         let start = line[..line.find(needle).unwrap()].chars().count();

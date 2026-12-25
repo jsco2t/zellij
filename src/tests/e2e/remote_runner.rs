@@ -15,10 +15,10 @@ use std::net::TcpStream;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const ZELLIJ_EXECUTABLE_LOCATION: &str = "/usr/src/zellij/zellij";
+const ZELLIJ_EXECUTABLE_LOCATION: &str = "/usr/src/tessera/tessera";
 const SET_ENV_VARIABLES: &str = "EDITOR=/usr/bin/vi";
-const ZELLIJ_DATA_DIR: &str = "/usr/src/zellij/e2e-data";
-const ZELLIJ_FIXTURE_PATH: &str = "/usr/src/zellij/fixtures";
+const ZELLIJ_DATA_DIR: &str = "/usr/src/tessera/e2e-data";
+const ZELLIJ_FIXTURE_PATH: &str = "/usr/src/tessera/fixtures";
 const CONNECTION_STRING: &str = "127.0.0.1:2222";
 const CONNECTION_USERNAME: &str = "test";
 const CONNECTION_PASSWORD: &str = "test";
@@ -51,27 +51,27 @@ fn stop_zellij(channel: &mut ssh2::Channel) {
     channel
         .write_all(b"find /tmp | grep status-bar-tips | xargs rm\n")
         .unwrap();
-    channel.write_all(b"killall -KILL zellij\n").unwrap();
+    channel.write_all(b"killall -KILL tessera\n").unwrap();
     channel.write_all(b"rm -rf /tmp/*\n").unwrap(); // remove temporary artifacts from previous
                                                     // tests
     channel.write_all(b"rm -rf /tmp/*\n").unwrap(); // remove temporary artifacts from previous
     channel.write_all(b"rm -rf /tmp/*\n").unwrap(); // remove temporary artifacts from previous
     channel
-        .write_all(b"rm -rf ~/.cache/zellij/*/session_info\n")
+        .write_all(b"rm -rf ~/.cache/tessera/*/session_info\n")
         .unwrap();
     channel
-        .write_all(b"rm -rf ~/.cache/zellij/permissions.kdl\n")
+        .write_all(b"rm -rf ~/.cache/tessera/permissions.kdl\n")
         .unwrap();
     channel
         .write_all(
-            b"mkdir -p ~/.local/share/zellij && echo '{\"flags\":[\"SetupNeverShow\"]}' > ~/.local/share/zellij/desktop_integration.json\n",
+            b"mkdir -p ~/.local/share/tessera && echo '{\"flags\":[\"SetupNeverShow\"]}' > ~/.local/share/tessera/desktop_integration.json\n",
         )
         .unwrap();
     // create an arch-independent symlink so the binary path in snapshots is stable across
     // x86_64 (CI) and aarch64 (Apple Silicon local dev)
     channel
         .write_all(
-            b"ln -sf /usr/src/zellij/$(uname -m)-unknown-linux-musl/release/zellij /usr/src/zellij/zellij\n",
+            b"ln -sf /usr/src/tessera/$(uname -m)-unknown-linux-musl/release/tessera /usr/src/tessera/tessera\n",
         )
         .unwrap();
 }
@@ -100,7 +100,7 @@ fn start_zellij_mirrored_session_with_layout(channel: &mut ssh2::Channel, layout
                 ZELLIJ_EXECUTABLE_LOCATION,
                 SESSION_NAME,
                 ZELLIJ_DATA_DIR,
-                format!("{}/{}", ZELLIJ_FIXTURE_PATH, layout_file_name)
+                format_args!("{}/{}", ZELLIJ_FIXTURE_PATH, layout_file_name)
             )
             .as_bytes(),
         )
@@ -347,8 +347,8 @@ impl RemoteTerminal {
                 )
                 .unwrap();
             channel.flush().unwrap();
-        } // release mutex before sleeping so the reader thread can process Zellij's startup output
-        std::thread::sleep(std::time::Duration::from_secs(1)); // wait until Zellij stops parsing startup ANSI codes from the terminal STDIN
+        } // release mutex before sleeping so the reader thread can process Tessera's startup output
+        std::thread::sleep(std::time::Duration::from_secs(1)); // wait until Tessera stops parsing startup ANSI codes from the terminal STDIN
     }
     pub fn send_blocking_command_through_the_cli(&mut self, command: &str) {
         let mut channel = self.channel.lock().unwrap();

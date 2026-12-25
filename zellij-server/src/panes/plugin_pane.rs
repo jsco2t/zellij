@@ -1,7 +1,8 @@
+use super::grid::{GridAppearance, GridResources};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
-use crate::output::{CharacterChunk, KittyImageChunk, SixelImageChunk};
+use crate::output::CharacterChunk;
 use crate::panes::{
     grid::Grid,
     kitty_graphics::KittyImageStore,
@@ -49,18 +50,24 @@ macro_rules! get_or_create_grid {
             let mut grid = Grid::new(
                 rows,
                 cols,
-                $self.terminal_emulator_colors.clone(),
-                $self.terminal_emulator_color_codes.clone(),
-                $self.link_handler.clone(),
-                $self.character_cell_size.clone(),
-                $self.sixel_image_store.clone(),
-                $self.kitty_image_store.clone(),
-                $self.style.clone(),
-                $self.debug,
-                $self.arrow_fonts,
-                $self.styled_underlines,
-                osc8_hyperlinks,
-                explicitly_disable_kitty_keyboard_protocol,
+                crate::panes::grid::GridResources {
+                    terminal_emulator_colors: $self.terminal_emulator_colors.clone(),
+                    terminal_emulator_color_codes: $self.terminal_emulator_color_codes.clone(),
+                    link_handler: $self.link_handler.clone(),
+                    character_cell_size: $self.character_cell_size.clone(),
+                    sixel_image_store: $self.sixel_image_store.clone(),
+                    kitty_image_store: $self.kitty_image_store.clone(),
+                },
+                crate::panes::grid::GridAppearance {
+                    style: $self.style.clone(),
+                    debug: $self.debug,
+                    arrow_fonts: $self.arrow_fonts,
+                    styled_underlines: $self.styled_underlines,
+                },
+                crate::panes::grid::GridProtocols {
+                    osc8_hyperlinks,
+                    explicitly_disable_kitty_keyboard_protocol,
+                },
             );
             grid.hide_cursor();
             grid.grapheme_mode = true;
@@ -112,24 +119,33 @@ pub(crate) struct PluginPane {
 
 impl PluginPane {
     pub fn new(
-        pid: u32,
-        position_and_size: PaneGeom,
+        init: PluginPaneInit,
         send_plugin_instructions: SenderWithContext<PluginInstruction>,
-        title: String,
-        pane_name: String,
-        sixel_image_store: Rc<RefCell<SixelImageStore>>,
-        kitty_image_store: Rc<RefCell<KittyImageStore>>,
-        terminal_emulator_colors: Rc<RefCell<Palette>>,
-        terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
-        link_handler: Rc<RefCell<LinkHandler>>,
-        character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
-        currently_connected_clients: Vec<ClientId>,
-        style: Style,
-        invoked_with: Option<Run>,
-        debug: bool,
-        arrow_fonts: bool,
-        styled_underlines: bool,
+        resources: GridResources,
+        appearance: GridAppearance,
     ) -> Self {
+        let PluginPaneInit {
+            pid,
+            position_and_size,
+            title,
+            pane_name,
+            currently_connected_clients,
+            invoked_with,
+        } = init;
+        let GridResources {
+            terminal_emulator_colors,
+            terminal_emulator_color_codes,
+            link_handler,
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store,
+        } = resources;
+        let GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        } = appearance;
         let loading_indication = LoadingIndication::new(title.clone()).with_colors(style.colors);
         let initial_loading_message = loading_indication.to_string();
         let mut plugin = PluginPane {
@@ -376,17 +392,7 @@ impl Pane for PluginPane {
         self.handle_plugin_bytes_for_all_clients(Default::default()); // to trigger the render of
                                                                       // the permission message
     }
-    fn render(
-        &mut self,
-        client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    fn render(&mut self, client_id: Option<ClientId>) -> Result<Option<crate::output::PaneRender>> {
         if client_id.is_none() {
             return Ok(None);
         }
@@ -454,7 +460,7 @@ impl Pane for PluginPane {
             pane_title,
             frame_params,
         )
-        .is_pinned(is_pinned);
+        .with_pinned(is_pinned);
         if let Some((frame_color_override, _text)) = self.pane_frame_color_override.as_ref() {
             frame.override_color(*frame_color_override);
         }
@@ -493,7 +499,7 @@ impl Pane for PluginPane {
     ) -> Option<crate::output::CharacterChunk> {
         None
     }
-    fn render_terminal_title(&mut self, input_mode: InputMode) -> String {
+    fn render_terminal_title(&mut self, input_mode: InputMode, hostname: Option<&str>) -> String {
         let pane_title = if self.pane_name.is_empty() && input_mode == InputMode::RenamePane {
             "Enter name..."
         } else if self.pane_name.is_empty() {
@@ -501,7 +507,7 @@ impl Pane for PluginPane {
         } else {
             &self.pane_name
         };
-        make_terminal_title(pane_title)
+        make_terminal_title(pane_title, hostname)
     }
     fn update_name(&mut self, name: &str) {
         match name {
@@ -863,9 +869,9 @@ impl Pane for PluginPane {
         self.set_should_render(true);
     }
     fn update_theme(&mut self, theme: Styling) {
-        self.style.colors = theme.clone();
+        self.style.colors = theme;
         for grid in self.grids.values_mut() {
-            grid.update_theme(theme.clone());
+            grid.update_theme(theme);
         }
     }
     fn update_arrow_fonts(&mut self, should_support_arrow_fonts: bool) {
@@ -974,7 +980,7 @@ impl Pane for PluginPane {
         client_id
             .and_then(|c| self.grids.get(&c))
             .map(|g| g.pane_contents(get_full_scrollback, max_scrollback_lines))
-            .unwrap_or_else(Default::default)
+            .unwrap_or_default()
     }
     fn pane_contents_with_ansi(
         &self,
@@ -985,7 +991,7 @@ impl Pane for PluginPane {
         client_id
             .and_then(|c| self.grids.get(&c))
             .map(|g| g.pane_contents_with_ansi(get_full_scrollback, max_scrollback_lines))
-            .unwrap_or_else(Default::default)
+            .unwrap_or_default()
     }
 }
 
@@ -1033,10 +1039,7 @@ impl PluginPane {
         grid.reset_cursor_position();
         grid.render_full_viewport();
 
-        let vte_parser = self
-            .vte_parsers
-            .entry(client_id)
-            .or_insert_with(|| vt_parser::Parser::new());
+        let vte_parser = self.vte_parsers.entry(client_id).or_default();
 
         vte_parser.feed(grid, &vte_bytes);
 
@@ -1066,7 +1069,7 @@ impl PluginPane {
             permissions.iter().enumerate().for_each(|(i, p)| {
                 messages.push_str(&format!(
                     "\n\r{}. {}",
-                    bold_white.paint(&format!("{}", i + 1)),
+                    bold_white.paint(format!("{}", i + 1)),
                     orange.paint(p.display_name())
                 ));
             });
@@ -1096,6 +1099,15 @@ impl PluginPane {
     }
 }
 
+pub struct PluginPaneInit {
+    pub pid: u32,
+    pub position_and_size: PaneGeom,
+    pub title: String,
+    pub pane_name: String,
+    pub currently_connected_clients: Vec<ClientId>,
+    pub invoked_with: Option<Run>,
+}
+
 #[cfg(test)]
 mod loading_indication_tests {
     use super::*;
@@ -1107,26 +1119,47 @@ mod loading_indication_tests {
         geom.cols.set_inner(40);
         geom.rows.set_inner(5);
         let mut pane = PluginPane::new(
-            1,
-            geom,
+            crate::panes::PluginPaneInit {
+                pid: 1,
+                position_and_size: geom,
+                title: "plugin".to_owned(),
+                pane_name: String::new(),
+                currently_connected_clients: clients,
+                invoked_with: None,
+            },
             SenderWithContext::new(sender),
-            "plugin".to_owned(),
-            String::new(),
-            Rc::new(RefCell::new(SixelImageStore::default())),
-            Rc::new(RefCell::new(KittyImageStore::default())),
-            Rc::new(RefCell::new(Palette::default())),
-            Rc::new(RefCell::new(HashMap::new())),
-            Rc::new(RefCell::new(LinkHandler::new())),
-            Rc::new(RefCell::new(None)),
-            clients,
-            Style::default(),
-            None,
-            false,
-            false,
-            false,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+                terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+                link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+                character_cell_size: Rc::new(RefCell::new(None)),
+                sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+                kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            },
+            crate::panes::grid::GridAppearance {
+                style: Style::default(),
+                debug: false,
+                arrow_fonts: false,
+                styled_underlines: false,
+            },
         );
         pane.set_content_offset(Offset::default());
         pane
+    }
+
+    #[test]
+    fn window_title_hostname_prefixes_plugin_titles_without_changing_the_pane_name() {
+        let mut pane = plugin_pane(vec![1]);
+        for title in ["Plugin title", "Updated plugin title"] {
+            pane.pane_name = title.to_owned();
+            let normal = pane.render_terminal_title(InputMode::Normal, None);
+            let prefixed = pane.render_terminal_title(InputMode::Normal, Some("foo.bar"));
+            assert_eq!(
+                prefixed,
+                normal.replacen("\u{1b}]0;", "\u{1b}]0;[foo.bar] ", 1)
+            );
+            assert_eq!(pane.pane_name, title);
+        }
     }
 
     fn shown_to(pane: &PluginPane, client_id: ClientId) -> String {
@@ -1159,23 +1192,29 @@ mod loading_indication_tests {
         geom.cols.set_inner(cols);
         geom.rows.set_inner(rows);
         let mut pane = PluginPane::new(
-            1,
-            geom,
+            crate::panes::PluginPaneInit {
+                pid: 1,
+                position_and_size: geom,
+                title: "plugin".to_owned(),
+                pane_name: String::new(),
+                currently_connected_clients: vec![1],
+                invoked_with: None,
+            },
             SenderWithContext::new(sender),
-            "plugin".to_owned(),
-            String::new(),
-            Rc::new(RefCell::new(SixelImageStore::default())),
-            Rc::new(RefCell::new(KittyImageStore::default())),
-            Rc::new(RefCell::new(Palette::default())),
-            Rc::new(RefCell::new(HashMap::new())),
-            Rc::new(RefCell::new(LinkHandler::new())),
-            Rc::new(RefCell::new(None)),
-            vec![1],
-            style,
-            None,
-            false,
-            false,
-            false,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+                terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+                link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+                character_cell_size: Rc::new(RefCell::new(None)),
+                sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+                kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            },
+            crate::panes::grid::GridAppearance {
+                style,
+                debug: false,
+                arrow_fonts: false,
+                styled_underlines: false,
+            },
         );
         pane.set_content_offset(Offset::default());
         pane

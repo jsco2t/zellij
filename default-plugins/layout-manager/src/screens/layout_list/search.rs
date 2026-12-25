@@ -119,14 +119,10 @@ impl SearchState {
             .collect();
 
         // Sort by score descending (best matches first)
-        results.sort_by(|a, b| b.score.cmp(&a.score));
+        results.sort_by_key(|b| std::cmp::Reverse(b.score));
         self.search_results = results;
 
-        if self.search_results.is_empty() {
-            self.filter_active = false;
-        } else {
-            self.filter_active = true;
-        }
+        self.filter_active = !self.search_results.is_empty();
 
         // Keep selection in bounds
         if self.selected_search_index >= self.search_results.len() {
@@ -137,7 +133,7 @@ impl SearchState {
         if self.typing_filter {
             let cursor_pos = self.filter_input.cursor_column();
             show_cursor(Some((
-                zellij_tile::graphemes::display_width(&filter_prompt) + 1 + cursor_pos + base_x,
+                zellij_tile::graphemes::display_width(filter_prompt) + 1 + cursor_pos + base_x,
                 base_y,
             )));
         } else {

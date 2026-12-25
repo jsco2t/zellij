@@ -4,11 +4,7 @@ use super::pane_resizer::PaneResizer;
 use crate::panes::PaneId;
 use crate::tab::Pane;
 use crate::ui::pane_boundaries_frame::FrameParams;
-use crate::{
-    output::{CharacterChunk, KittyImageChunk, SixelImageChunk},
-    pty::VteBytes,
-    ClientId,
-};
+use crate::{output::CharacterChunk, pty::VteBytes, ClientId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -240,14 +236,7 @@ impl Pane for MockPane {
     fn render(
         &mut self,
         _client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    ) -> Result<Option<crate::output::PaneRender>> {
         unimplemented!()
     }
     fn render_frame(
@@ -265,7 +254,7 @@ impl Pane for MockPane {
     ) -> Option<crate::output::CharacterChunk> {
         unimplemented!()
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
         unimplemented!()
     }
     fn update_name(&mut self, _name: &str) {

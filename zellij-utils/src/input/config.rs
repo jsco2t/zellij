@@ -1,6 +1,5 @@
 use crate::data::Styling;
 
-#[cfg(not(target_family = "wasm"))]
 use crate::data::{KeybindPresetInfo, KeybindPresetWithError, LayoutInfo, LayoutWithError};
 
 use miette::{Diagnostic, LabeledSpan, NamedSource, SourceCode};
@@ -25,7 +24,6 @@ use super::plugins::{PluginAliases, PluginsConfigError};
 use super::session_suggestions::SessionSuggestionsConfig;
 use super::terminal::TerminalConfig;
 use super::theme::{Theme, Themes, UiConfig};
-use super::web_client::WebClientConfig;
 use crate::cli::{CliArgs, Command};
 use crate::consts::{DEFAULT_LIGHT_THEME_NAME, DEFAULT_THEME_NAME};
 use crate::envs::EnvironmentVariables;
@@ -46,7 +44,6 @@ pub struct Config {
     pub ui: UiConfig,
     pub env: EnvironmentVariables,
     pub background_plugins: Vec<RunPluginOrAlias>,
-    pub web_client: WebClientConfig,
     #[serde(default)]
     pub context_menu: ContextMenuConfig,
     #[serde(default)]
@@ -141,7 +138,7 @@ impl KdlError {
 
 impl std::fmt::Display for KdlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
-        write!(f, "Failed to parse Zellij configuration")
+        write!(f, "Failed to parse Tessera configuration")
     }
 }
 use std::fmt::Display;
@@ -156,7 +153,7 @@ impl Diagnostic for KdlError {
     fn help<'a>(&'a self) -> Option<Box<dyn Display + 'a>> {
         match &self.help_message {
             Some(help_message) => Some(Box::new(help_message)),
-            None => Some(Box::new(format!("For more information, please see our configuration guide: https://zellij.dev/documentation/configuration.html")))
+            None => Some(Box::new("For more information, please see our configuration guide: https://zellij.dev/documentation/configuration.html".to_string()))
         }
     }
     fn labels(&self) -> Option<Box<dyn Iterator<Item = LabeledSpan> + '_>> {
@@ -175,7 +172,7 @@ pub enum ConfigError {
     #[error("Deserialization error: {0}")]
     KdlDeserializationError(#[from] kdl::KdlError),
     #[error("KdlDeserialization error: {0}")]
-    KdlError(KdlError), // TODO: consolidate these
+    KdlError(Box<KdlError>), // TODO: consolidate these
     #[error("Config error: {0}")]
     Std(#[from] Box<dyn std::error::Error>),
     // Io error with path context
@@ -197,7 +194,7 @@ pub enum ConfigError {
 
 impl ConfigError {
     pub fn new_kdl_error(error_message: String, offset: usize, len: usize) -> Self {
-        ConfigError::KdlError(KdlError {
+        ConfigError::from(KdlError {
             error_message,
             src: None,
             offset: Some(offset),
@@ -206,13 +203,19 @@ impl ConfigError {
         })
     }
     pub fn new_layout_kdl_error(error_message: String, offset: usize, len: usize) -> Self {
-        ConfigError::KdlError(KdlError {
+        ConfigError::from(KdlError {
             error_message,
             src: None,
             offset: Some(offset),
             len: Some(len),
-            help_message: Some(format!("For more information, please see our layout guide: https://zellij.dev/documentation/creating-a-layout.html")),
+            help_message: Some("For more information, please see our layout guide: https://zellij.dev/documentation/creating-a-layout.html".to_string()),
         })
+    }
+}
+
+impl From<KdlError> for ConfigError {
+    fn from(error: KdlError) -> Self {
+        Self::KdlError(Box::new(error))
     }
 }
 
@@ -301,7 +304,7 @@ impl Config {
         let config = match Self::from_kdl(&cfg, None) {
             Ok(config) => config,
             Err(ConfigError::KdlError(kdl_error)) => {
-                return Err(ConfigError::KdlError(
+                return Err(ConfigError::from(
                     kdl_error.add_src("Default built-in-configuration".into(), cfg),
                 ))
             },
@@ -311,12 +314,10 @@ impl Config {
         match distribution.config {
             Some(distribution_config) => match Self::from_kdl(distribution_config, Some(config)) {
                 Ok(config) => Ok(config),
-                Err(ConfigError::KdlError(kdl_error)) => {
-                    Err(ConfigError::KdlError(kdl_error.add_src(
-                        format!("{} bundled configuration", distribution.name),
-                        distribution_config.to_owned(),
-                    )))
-                },
+                Err(ConfigError::KdlError(kdl_error)) => Err(ConfigError::from(kdl_error.add_src(
+                    format!("{} bundled configuration", distribution.name),
+                    distribution_config.to_owned(),
+                ))),
                 Err(e) => Err(e),
             },
             None => Ok(config),
@@ -353,10 +354,10 @@ impl Config {
                             len: Some(kdl_error.span.len()),
                             help_message: None,
                         };
-                        Err(ConfigError::KdlError(kdl_error))
+                        Err(ConfigError::from(kdl_error))
                     },
                     Err(ConfigError::KdlError(kdl_error)) => {
-                        Err(ConfigError::KdlError(kdl_error.add_src(
+                        Err(ConfigError::from(kdl_error.add_src(
                             path.as_path().as_os_str().to_string_lossy().to_string(),
                             kdl_config,
                         )))
@@ -440,29 +441,29 @@ impl Config {
         let config_file_name = config_file_path
             .file_name()
             .and_then(|f| f.to_str())
-            .unwrap_or_else(|| DEFAULT_CONFIG_FILE_NAME);
+            .unwrap_or(DEFAULT_CONFIG_FILE_NAME);
         config_file_path.with_file_name(format!("{}.bak", config_file_name))
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn load_config_file(config_file_path: &Path, config_dir: Option<&Path>) -> Option<Config> {
-    let mut cli_args = CliArgs::default();
-    cli_args.config = Some(config_file_path.to_path_buf());
-    cli_args.config_dir = config_dir.map(Path::to_path_buf);
+    let cli_args = CliArgs {
+        config: Some(config_file_path.to_path_buf()),
+        config_dir: config_dir.map(Path::to_path_buf),
+        ..CliArgs::default()
+    };
+
     crate::setup::Setup::from_cli_args(&cli_args)
         .map(|(config, ..)| config)
         .map_err(|e| log::error!("Failed to load {}: {}", config_file_path.display(), e))
         .ok()
 }
 
-#[cfg(not(target_family = "wasm"))]
 #[derive(Default)]
 struct WatcherErrorLog {
     reported: std::collections::HashSet<String>,
 }
 
-#[cfg(not(target_family = "wasm"))]
 impl WatcherErrorLog {
     fn report(&mut self, watcher_name: &str, error: &notify::Error) {
         if self.reported.insert(error.to_string()) {
@@ -475,7 +476,6 @@ impl WatcherErrorLog {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub async fn watch_config_file_changes<F, Fut>(
     config_file_path: PathBuf,
     config_dir: Option<&Path>,
@@ -492,7 +492,7 @@ pub async fn watch_config_file_changes<F, Fut>(
     // 3. Once it exists, we start watching it for changes again
     //
     // we do this because the alternative is to watch its parent folder and this might cause the
-    // classic "too many open files" issue if there are a lot of files there and/or lots of Zellij
+    // classic "too many open files" issue if there are a lot of files there and/or lots of Tessera
     // instances
     use crate::setup::Setup;
     use notify::{self, Config as WatcherConfig, Event, PollWatcher, RecursiveMode, Watcher};
@@ -500,10 +500,11 @@ pub async fn watch_config_file_changes<F, Fut>(
     use tokio::sync::mpsc;
 
     fn cli_args_for_config(config_file_path: &Path, config_dir: Option<&Path>) -> CliArgs {
-        let mut cli_args_for_config = CliArgs::default();
-        cli_args_for_config.config = Some(config_file_path.to_path_buf());
-        cli_args_for_config.config_dir = config_dir.map(Path::to_path_buf);
-        cli_args_for_config
+        CliArgs {
+            config: Some(config_file_path.to_path_buf()),
+            config_dir: config_dir.map(Path::to_path_buf),
+            ..CliArgs::default()
+        }
     }
 
     fn load_config_and_watched_paths(
@@ -657,8 +658,8 @@ pub async fn watch_config_file_changes<F, Fut>(
                         break;
                     }
 
-                    if event.kind.is_create() || event.kind.is_modify() {
-                        if reload_config_after_change(
+                    if (event.kind.is_create() || event.kind.is_modify())
+                        && reload_config_after_change(
                             config_file_path.as_path(),
                             config_dir,
                             &watched_paths,
@@ -666,9 +667,8 @@ pub async fn watch_config_file_changes<F, Fut>(
                         )
                         .await
                         .unwrap_or(false)
-                        {
-                            break;
-                        }
+                    {
+                        break;
                     }
                 } else if event_is_in_watched_paths(&event, &watched_paths)
                     && (event.kind.is_remove() || event.kind.is_create() || event.kind.is_modify())
@@ -694,7 +694,6 @@ pub async fn watch_config_file_changes<F, Fut>(
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub async fn watch_layout_dir_changes<F, Fut>(
     layout_dir: PathBuf,
     default_layout_name: Option<String>,
@@ -766,7 +765,6 @@ pub async fn watch_layout_dir_changes<F, Fut>(
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub async fn watch_keybinds_dir_changes<F, Fut>(
     keybinds_dir: PathBuf,
     stop: Arc<std::sync::atomic::AtomicBool>,
@@ -1472,15 +1470,10 @@ mod config_test {
 
         let config = Config::from_kdl(config_contents, None);
         assert!(config.is_err());
-        if let Err(ConfigError::KdlError(KdlError {
-            error_message,
-            src: _,
-            offset: _,
-            len: _,
-            help_message: _,
-        })) = config
-        {
-            assert_eq!(error_message, "Missing theme color: emphasis_0")
+        if let Err(ConfigError::KdlError(error)) = config {
+            assert_eq!(error.error_message, "Missing theme color: emphasis_0")
+        } else {
+            panic!("expected a missing theme color diagnostic: {:?}", config);
         }
     }
 
@@ -1647,9 +1640,9 @@ mod config_test {
 
         let config = Config::from_kdl(config_contents, None);
         assert!(config.is_err());
-        if let Err(ConfigError::KdlError(KdlError { error_message, .. })) = config {
+        if let Err(ConfigError::KdlError(error)) = config {
             assert_eq!(
-                error_message,
+                error.error_message,
                 "red must be given as rgb or as a hex string: a palette index would resolve \
                  through the very table it is defining"
             )

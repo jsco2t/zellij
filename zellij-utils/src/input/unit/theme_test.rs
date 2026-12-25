@@ -20,7 +20,7 @@ fn bundled_themes() -> Themes {
         let contents = file
             .contents_utf8()
             .unwrap_or_else(|| panic!("{} is not utf8", file.path().display()));
-        let themes = Themes::from_string(&contents.to_string(), true)
+        let themes = Themes::from_string(contents, true)
             .unwrap_or_else(|e| panic!("{} does not parse: {}", file.path().display(), e));
         all = all.merge(themes);
     }
@@ -62,13 +62,13 @@ fn every_bundled_terminal_colors_block_holds_sixteen_entries_and_no_palette_inde
             name,
             table.declared()
         );
-        for slot in 0..16 {
+        for (slot, color_name) in TERMINAL_COLOR_NAMES.iter().enumerate() {
             assert!(
                 matches!(table.get(slot), Some(PaletteColor::Rgb(_))),
                 "{} declares {:?} in terminal color {}, which must be an rgb or hex value",
                 name,
                 table.get(slot),
-                TERMINAL_COLOR_NAMES[slot]
+                color_name
             );
         }
     }

@@ -177,6 +177,12 @@ struct PendingUpload {
     payload_b64: Vec<u8>,
 }
 
+impl Default for KittyCommandParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl KittyCommandParser {
     pub fn new() -> Self {
         KittyCommandParser { pending: None }
@@ -272,7 +278,7 @@ fn split_control_payload(raw: &[u8]) -> (&[u8], &[u8]) {
     }
 }
 
-fn tokenize(control: &[u8]) -> Result<Vec<(&[u8], &[u8])>, ()> {
+fn tokenize(control: &[u8]) -> Result<ControlPairs<'_>, ()> {
     let mut pairs = Vec::new();
     if control.is_empty() {
         return Ok(pairs);
@@ -740,3 +746,5 @@ fn decode_png(data: &[u8], echo: &EchoFields) -> Result<DecodedImage, KittyError
 #[cfg(test)]
 #[path = "./unit/parser_tests.rs"]
 mod parser_tests;
+
+type ControlPairs<'a> = Vec<(&'a [u8], &'a [u8])>;

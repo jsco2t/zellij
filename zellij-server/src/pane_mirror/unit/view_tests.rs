@@ -314,7 +314,7 @@ fn a_mirror_that_never_hears_back_gives_up_connecting() {
         view.placeholder_lines(),
         vec![
             "Preview not available".to_owned(),
-            "The session may be running an older or unsupported version of Zellij".to_owned(),
+            "The session may be running an older or unsupported version of Tessera".to_owned(),
             "api / terminal_1".to_owned(),
         ]
     );

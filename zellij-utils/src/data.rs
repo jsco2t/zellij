@@ -8,23 +8,19 @@ use crate::input::layout::{
 pub use crate::input::options::PaneFrameStyle;
 use crate::pane_size::PaneGeom;
 use crate::position::Position;
-use crate::shared::{
-    colors as ansi_colors, default_theme_colors as default_colors, eightbit_to_rgb,
-};
+use crate::shared::{colors as ansi_colors, default_theme_colors as default_colors};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs::Metadata;
 use std::hash::{Hash, Hasher};
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::str::{self, FromStr};
 use std::time::Duration;
 use strum_macros::{Display, EnumDiscriminants, EnumIter, EnumString};
 use unicode_width::UnicodeWidthChar;
 
-#[cfg(not(target_family = "wasm"))]
 use crate::vendored::termwiz::input::{KeyCode, KeyCodeEncodeModes, KeyboardEncoding, Modifiers};
 
 pub type ClientId = u32;
@@ -121,7 +117,7 @@ impl PartialEq for KeyWithModifier {
     fn eq(&self, other: &Self) -> bool {
         match (self.bare_key, other.bare_key) {
             (BareKey::Char(self_char), BareKey::Char(other_char))
-                if self_char.to_ascii_lowercase() == other_char.to_ascii_lowercase() =>
+                if self_char.eq_ignore_ascii_case(&other_char) =>
             {
                 let mut self_cloned = self.clone();
                 let mut other_cloned = other.clone();
@@ -178,10 +174,9 @@ impl fmt::Display for KeyWithModifier {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
-impl Into<Modifiers> for &KeyModifier {
-    fn into(self) -> Modifiers {
-        match self {
+impl From<&KeyModifier> for Modifiers {
+    fn from(val: &KeyModifier) -> Self {
+        match val {
             KeyModifier::Shift => Modifiers::SHIFT,
             KeyModifier::Alt => Modifiers::ALT,
             KeyModifier::Ctrl => Modifiers::CTRL,
@@ -359,7 +354,8 @@ impl BareKey {
             Ok("57424") => Some(BareKey::End),
             Ok("57425") => Some(BareKey::Insert),
             Ok("57426") => Some(BareKey::Delete),
-            Ok(num) => u32::from_str_radix(num, 10)
+            Ok(num) => num
+                .parse::<u32>()
                 .ok()
                 .and_then(char::from_u32)
                 .map(BareKey::Char),
@@ -425,9 +421,9 @@ impl KeyModifier {
     pub fn from_bytes(bytes: &[u8]) -> BTreeSet<KeyModifier> {
         let modifier_flags = str::from_utf8(bytes)
             .ok() // convert to string: (eg. "16")
-            .and_then(|s| u8::from_str_radix(&s, 10).ok()) // convert to u8: (eg. 16)
+            .and_then(|s| s.parse::<u8>().ok()) // convert to u8: (eg. 16)
             .map(|s| s.saturating_sub(1)) // subtract 1: (eg. 15)
-            .and_then(|b| ModifierFlags::from_bits(b)); // bitflags: (0b0000_1111: Shift, Alt, Control, Super)
+            .and_then(ModifierFlags::from_bits); // bitflags: (0b0000_1111: Shift, Alt, Control, Super)
         let mut key_modifiers = BTreeSet::new();
         if let Some(modifier_flags) = modifier_flags {
             for name in modifier_flags.iter() {
@@ -518,10 +514,10 @@ impl KeyWithModifier {
             _ => None,
         }
     }
-    pub fn strip_common_modifiers(&self, common_modifiers: &Vec<KeyModifier>) -> Self {
-        let common_modifiers: BTreeSet<&KeyModifier> = common_modifiers.into_iter().collect();
+    pub fn strip_common_modifiers(&self, common_modifiers: &[KeyModifier]) -> Self {
+        let common_modifiers: BTreeSet<&KeyModifier> = common_modifiers.iter().collect();
         KeyWithModifier {
-            bare_key: self.bare_key.clone(),
+            bare_key: self.bare_key,
             key_modifiers: self
                 .key_modifiers
                 .iter()
@@ -549,7 +545,7 @@ impl KeyWithModifier {
         // self.bare_key == BareKey::Esc || self.is_key_with_ctrl_modifier(BareKey::Char('c'))
         self.bare_key == BareKey::Esc
     }
-    #[cfg(not(target_family = "wasm"))]
+
     pub fn to_termwiz_modifiers(&self) -> Modifiers {
         let mut modifiers = Modifiers::empty();
         for modifier in &self.key_modifiers {
@@ -557,7 +553,7 @@ impl KeyWithModifier {
         }
         modifiers
     }
-    #[cfg(not(target_family = "wasm"))]
+
     pub fn to_termwiz_keycode(&self) -> KeyCode {
         match self.bare_key {
             BareKey::PageDown => KeyCode::PageDown,
@@ -584,7 +580,7 @@ impl KeyWithModifier {
             BareKey::Menu => KeyCode::Menu,
         }
     }
-    #[cfg(not(target_family = "wasm"))]
+
     pub fn serialize_non_kitty(&self) -> Option<String> {
         let modifiers = self.to_termwiz_modifiers();
         let key_code_encode_modes = KeyCodeEncodeModes {
@@ -599,7 +595,7 @@ impl KeyWithModifier {
             .encode(modifiers, key_code_encode_modes, true)
             .ok()
     }
-    #[cfg(not(target_family = "wasm"))]
+
     pub fn serialize_kitty(&self) -> Option<String> {
         let shift = self.key_modifiers.contains(&KeyModifier::Shift);
         let alt = self.key_modifiers.contains(&KeyModifier::Alt);
@@ -718,18 +714,15 @@ impl KeyWithModifier {
     }
 }
 
-#[derive(Eq, Clone, Copy, Debug, PartialEq, Hash, Deserialize, Serialize, PartialOrd, Ord)]
+#[derive(
+    Eq, Clone, Copy, Debug, PartialEq, Hash, Deserialize, Serialize, PartialOrd, Ord, Default,
+)]
 pub enum Direction {
+    #[default]
     Left,
     Right,
     Up,
     Down,
-}
-
-impl Default for Direction {
-    fn default() -> Self {
-        Direction::Left
-    }
 }
 
 impl Direction {
@@ -779,16 +772,11 @@ impl FromStr for Direction {
 }
 
 /// Resize operation to perform.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Deserialize, Serialize, Default)]
 pub enum Resize {
+    #[default]
     Increase,
     Decrease,
-}
-
-impl Default for Resize {
-    fn default() -> Self {
-        Resize::Increase
-    }
 }
 
 impl Resize {
@@ -883,10 +871,7 @@ impl ResizeStrategy {
             Resize::Increase => Resize::Decrease,
             Resize::Decrease => Resize::Increase,
         };
-        let direction = match self.direction {
-            Some(direction) => Some(direction.invert()),
-            None => None,
-        };
+        let direction = self.direction.map(|direction| direction.invert());
 
         ResizeStrategy::new(resize, direction)
     }
@@ -951,11 +936,11 @@ impl ResizeStrategy {
     }
 
     pub fn move_all_borders_out(&self) -> bool {
-        (self.resize == Resize::Increase) && (self.direction == None)
+        (self.resize == Resize::Increase) && self.direction.is_none()
     }
 
     pub fn move_all_borders_in(&self) -> bool {
-        (self.resize == Resize::Decrease) && (self.direction == None)
+        (self.resize == Resize::Decrease) && self.direction.is_none()
     }
 }
 
@@ -998,12 +983,12 @@ impl Mouse {
     pub fn position(&self) -> Option<(usize, usize)> {
         // (line, column)
         match self {
-            Mouse::LeftClick(line, column) => Some((*line as usize, *column as usize)),
-            Mouse::DoubleClick(line, column) => Some((*line as usize, *column as usize)),
-            Mouse::RightClick(line, column) => Some((*line as usize, *column as usize)),
-            Mouse::Hold(line, column) => Some((*line as usize, *column as usize)),
-            Mouse::Release(line, column) => Some((*line as usize, *column as usize)),
-            Mouse::Hover(line, column) => Some((*line as usize, *column as usize)),
+            Mouse::LeftClick(line, column) => Some((*line as usize, (*column))),
+            Mouse::DoubleClick(line, column) => Some((*line as usize, (*column))),
+            Mouse::RightClick(line, column) => Some((*line as usize, (*column))),
+            Mouse::Hold(line, column) => Some((*line as usize, (*column))),
+            Mouse::Release(line, column) => Some((*line as usize, (*column))),
+            Mouse::Hover(line, column) => Some((*line as usize, (*column))),
             _ => None,
         }
     }
@@ -1291,6 +1276,8 @@ pub enum Event {
     MouseWithModifiers(Mouse, BTreeSet<KeyModifier>),
     /// A timer expired set by the `set_timeout` method exported by `zellij-tile`.
     Timer(f64),
+    /// A timeout scoped to the client that requested it, including shared plugins.
+    ClientTimer(f64),
     /// Text was copied to the clipboard anywhere in the app
     CopyToClipboard(CopyDestination),
     /// Failed to copy text to clipboard anywhere in the app
@@ -1304,13 +1291,13 @@ pub enum Event {
         String, // message
         String, // payload
     ),
-    /// A file was created somewhere in the Zellij CWD folder
+    /// A file was created somewhere in the Tessera CWD folder
     FileSystemCreate(Vec<(PathBuf, Option<FileMetadata>)>),
-    /// A file was accessed somewhere in the Zellij CWD folder
+    /// A file was accessed somewhere in the Tessera CWD folder
     FileSystemRead(Vec<(PathBuf, Option<FileMetadata>)>),
-    /// A file was modified somewhere in the Zellij CWD folder
+    /// A file was modified somewhere in the Tessera CWD folder
     FileSystemUpdate(Vec<(PathBuf, Option<FileMetadata>)>),
-    /// A file was deleted somewhere in the Zellij CWD folder
+    /// A file was deleted somewhere in the Tessera CWD folder
     FileSystemDelete(Vec<(PathBuf, Option<FileMetadata>)>),
     /// A Result of plugin permission request
     PermissionRequestResult(PermissionStatus),
@@ -1342,8 +1329,6 @@ pub enum Event {
     FailedToChangeHostFolder(Option<String>), // String -> the error we got when changing
     PastedText(String),
     ConfigWasWrittenToDisk,
-    WebServerStatus(WebServerStatus),
-    FailedToStartWebServer(String),
     BeforeClose,
     InterceptedKeyPress(KeyWithModifier),
     /// An action was performed by the user (requires InterceptInput permission)
@@ -1364,9 +1349,10 @@ pub enum Event {
     /// Plugins that subscribe to this event signal they cache keybindings
     /// and can handle lightweight ModeUpdate events without keybindings.
     InitialKeybinds(KeybindsVec),
+    /// Complete same-version runtime metadata; None explicitly invalidates cached help.
+    ResolvedKeybinds(Option<KeybindsVec>),
     /// The host terminal indicated its color palette theme mode (CSI 2031 / DSR 997).
     HostTerminalThemeChanged(HostTerminalThemeMode),
-    SoftKeyboardVisibilityChanged(bool),
     HintText(BTreeMap<usize, StyledText>),
     ActivePaneScroll(Option<(usize, usize)>),
     NestedSessionModeUpdate {
@@ -1552,7 +1538,7 @@ impl PreviewAnchor {
             PreviewAnchor::NewOutputStart => "new_output_start",
         }
     }
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "bottom" => Some(PreviewAnchor::Bottom),
             "last_command_output" => Some(PreviewAnchor::LastCommandOutput),
@@ -1757,21 +1743,21 @@ impl ClickedTabAction {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ContextMenuAction {
-    Action(Action),
+    Action(Box<Action>),
     ClickedPane(ClickedPaneAction),
     ClickedTab(ClickedTabAction),
 }
 
 impl From<Action> for ContextMenuAction {
     fn from(action: Action) -> Self {
-        ContextMenuAction::Action(action)
+        ContextMenuAction::Action(Box::new(action))
     }
 }
 
 impl ContextMenuAction {
     pub fn into_action(self, pane_id: Option<PaneId>, tab_id: Option<u64>) -> Option<Action> {
         match self {
-            ContextMenuAction::Action(action) => Some(action),
+            ContextMenuAction::Action(action) => Some(*action),
             ContextMenuAction::ClickedPane(action) => pane_id.map(|id| action.with_pane(id)),
             ContextMenuAction::ClickedTab(action) => tab_id.map(|id| action.with_tab(id)),
         }
@@ -1787,7 +1773,7 @@ impl ContextMenuAction {
     }
     pub fn as_action(&self) -> Option<&Action> {
         match self {
-            ContextMenuAction::Action(action) => Some(action),
+            ContextMenuAction::Action(action) => Some(action.as_ref()),
             _ => None,
         }
     }
@@ -1877,13 +1863,6 @@ pub enum HostTerminalThemeMode {
     Light,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants, Display, Serialize, Deserialize)]
-pub enum WebServerStatus {
-    Online(String), // String -> base url
-    Offline,
-    DifferentVersion(String), // version
-}
-
 #[derive(
     Debug,
     PartialEq,
@@ -1913,7 +1892,6 @@ pub enum Permission {
     MessageAndLaunchOtherPlugins,
     Reconfigure,
     FullHdAccess,
-    StartWebServer,
     InterceptInput,
     ReadPaneContents,
     RunActionsAsUser,
@@ -1927,10 +1905,10 @@ impl PermissionType {
     pub fn display_name(&self) -> String {
         match self {
             PermissionType::ReadApplicationState => {
-                "Access Zellij state (Panes, Tabs and UI)".to_owned()
+                "Access Tessera state (Panes, Tabs and UI)".to_owned()
             },
             PermissionType::ChangeApplicationState => {
-                "Change Zellij state (Panes, Tabs and UI) and run commands".to_owned()
+                "Change Tessera state (Panes, Tabs and UI) and run commands".to_owned()
             },
             PermissionType::OpenFiles => "Open files (eg. for editing)".to_owned(),
             PermissionType::RunCommands => "Run commands".to_owned(),
@@ -1941,11 +1919,8 @@ impl PermissionType {
             PermissionType::MessageAndLaunchOtherPlugins => {
                 "Send messages to and launch other plugins".to_owned()
             },
-            PermissionType::Reconfigure => "Change Zellij runtime configuration".to_owned(),
+            PermissionType::Reconfigure => "Change Tessera runtime configuration".to_owned(),
             PermissionType::FullHdAccess => "Full access to the hard-drive".to_owned(),
-            PermissionType::StartWebServer => {
-                "Start a local web server to serve Zellij sessions".to_owned()
-            },
             PermissionType::InterceptInput => "Intercept Input (keyboard & mouse)".to_owned(),
             PermissionType::ReadPaneContents => {
                 "Read pane contents (viewport and selection)".to_owned()
@@ -1992,11 +1967,13 @@ impl PluginPermission {
     ValueEnum,
     PartialOrd,
     Ord,
+    Default,
 )]
 pub enum InputMode {
     /// In `Normal` mode, input is always written to the terminal, except for the shortcuts leading
     /// to other modes
     #[serde(alias = "normal")]
+    #[default]
     Normal,
     /// In `Locked` mode, input is always written to the terminal and all shortcuts are disabled
     /// except the one leading back to normal mode
@@ -2042,23 +2019,13 @@ pub enum InputMode {
     RenameSession,
 }
 
-impl Default for InputMode {
-    fn default() -> InputMode {
-        InputMode::Normal
-    }
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, ValueEnum)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, ValueEnum, Default)]
 pub enum ThemeHue {
     #[serde(alias = "light")]
     Light,
     #[serde(alias = "dark")]
+    #[default]
     Dark,
-}
-impl Default for ThemeHue {
-    fn default() -> ThemeHue {
-        ThemeHue::Dark
-    }
 }
 
 impl FromStr for ThemeHue {
@@ -2117,17 +2084,14 @@ impl Default for PaletteColor {
 /// Higher-priority layers take visual precedence over lower ones
 /// when highlights overlap.  Built-in highlights (mouse selection,
 /// search results) always take precedence over all plugin layers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
 pub enum HighlightLayer {
-    Hint,           // lowest: pure pattern matching (paths, URLs, IPs)
+    #[default]
+    Hint, // lowest: pure pattern matching (paths, URLs, IPs)
     Tool,           // middle: backed by runtime domain knowledge (git, docker, k8s)
     ActionFeedback, // highest: result of an explicit user action (search, bookmarks)
-}
-
-impl Default for HighlightLayer {
-    fn default() -> Self {
-        HighlightLayer::Hint
-    }
 }
 
 /// Style for a plugin-supplied regex highlight.
@@ -2167,48 +2131,6 @@ pub struct RegexHighlight {
     pub tooltip_text: Option<String>, // shown at bottom of pane frame when hovering over match
 }
 
-// these are used for the web client
-impl PaletteColor {
-    pub fn as_rgb_str(&self) -> String {
-        let (r, g, b) = match *self {
-            Self::Rgb((r, g, b)) => (r, g, b),
-            Self::EightBit(c) => eightbit_to_rgb(c),
-        };
-        format!("rgb({}, {}, {})", r, g, b)
-    }
-    pub fn from_rgb_str(rgb_str: &str) -> Self {
-        let trimmed = rgb_str.trim();
-
-        if !trimmed.starts_with("rgb(") || !trimmed.ends_with(')') {
-            return Self::default();
-        }
-
-        let inner = trimmed
-            .strip_prefix("rgb(")
-            .and_then(|s| s.strip_suffix(')'))
-            .unwrap_or("");
-
-        let parts: Vec<&str> = inner.split(',').collect();
-
-        if parts.len() != 3 {
-            return Self::default();
-        }
-
-        let mut rgb_values = [0u8; 3];
-        for (i, part) in parts.iter().enumerate() {
-            if let Some(rgb_val) = rgb_values.get_mut(i) {
-                if let Ok(parsed) = part.trim().parse::<u8>() {
-                    *rgb_val = parsed;
-                } else {
-                    return Self::default();
-                }
-            }
-        }
-
-        Self::Rgb((rgb_values[0], rgb_values[1], rgb_values[2]))
-    }
-}
-
 impl FromStr for InputMode {
     type Err = ConversionError;
 
@@ -2234,15 +2156,11 @@ impl FromStr for InputMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 pub enum PaletteSource {
+    #[default]
     Default,
     Xresources,
-}
-impl Default for PaletteSource {
-    fn default() -> PaletteSource {
-        PaletteSource::Default
-    }
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 pub struct Palette {
@@ -2377,7 +2295,7 @@ impl BorderStyleOverride {
             if token.is_empty() {
                 continue;
             }
-            let (key, value) = match token.split_once(|c| c == ':' || c == '=') {
+            let (key, value) = match token.split_once([':', '=']) {
                 Some((key, value)) => (key.trim().to_lowercase(), Some(value.trim())),
                 None => (token.to_lowercase(), None),
             };
@@ -2841,7 +2759,27 @@ impl From<Palette> for Styling {
 // FIXME: Poor devs hashtable since HashTable can't derive `Default`...
 pub type KeybindsVec = Vec<(InputMode, Vec<(KeyWithModifier, Vec<Action>)>)>;
 
-/// Provides information helpful in rendering the Zellij controls for UI bars
+/// An explicitly clicked binding, revalidated by the host before execution.
+/// Its arguments are intentionally excluded from diagnostics.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextualHelpBinding {
+    pub mode: InputMode,
+    pub key: KeyWithModifier,
+    #[serde(with = "crate::plugin_api::keybinding_metadata::actions")]
+    pub actions: Vec<Action>,
+}
+
+impl std::fmt::Debug for ContextualHelpBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContextualHelpBinding")
+            .field("mode", &self.mode)
+            .field("key", &self.key)
+            .field("action_count", &self.actions.len())
+            .finish()
+    }
+}
+
+/// Provides information helpful in rendering the Tessera controls for UI bars
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeInfo {
     pub mode: InputMode,
@@ -2852,14 +2790,7 @@ pub struct ModeInfo {
     pub session_name: Option<String>,
     pub editor: Option<PathBuf>,
     pub shell: Option<PathBuf>,
-    pub web_clients_allowed: Option<bool>,
-    pub web_sharing: Option<WebSharing>,
     pub currently_marking_pane_group: Option<bool>,
-    pub is_web_client: Option<bool>,
-    // note: these are only the configured ip/port that will be bound if and when the server is up
-    pub web_server_ip: Option<IpAddr>,
-    pub web_server_port: Option<u16>,
-    pub web_server_capability: Option<bool>,
     pub pane_frame_style: Option<PaneFrameStyle>,
     pub session_dimmed: Option<bool>,
     pub session_ancestry: Vec<String>,
@@ -2877,18 +2808,20 @@ pub const ALL_BARS: &str = "all";
 pub const TAB_BAR: &str = "tab-bar";
 pub const STATUS_BAR: &str = "status-bar";
 pub const COMPACT_BAR: &str = "compact-bar";
+pub const SIDEBAR: &str = "sidebar";
 
 pub fn bar_role_label(bar_name: &str) -> Option<&'static str> {
     match bar_name {
         TAB_BAR => Some("tab bar"),
         STATUS_BAR => Some("status bar"),
         COMPACT_BAR => Some("compact bar"),
+        SIDEBAR => Some("sidebar"),
         _ => None,
     }
 }
 
 pub fn bar_shows_mode(bar_name: &str) -> bool {
-    matches!(bar_name, STATUS_BAR | COMPACT_BAR)
+    matches!(bar_name, STATUS_BAR | COMPACT_BAR | SIDEBAR)
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -2989,7 +2922,7 @@ impl ModeInfo {
         self.base_mode = Some(new_default_mode);
     }
     pub fn update_theme(&mut self, theme: Styling) {
-        self.style.colors = theme.into();
+        self.style.colors = theme;
     }
     pub fn update_rounded_corners(&mut self, rounded_corners: bool) {
         self.style.rounded_corners = rounded_corners;
@@ -3020,21 +2953,20 @@ impl ModeInfo {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SessionInfo {
     pub name: String,
+    /// Immutable identity of the live session, absent in older manifests.
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub tabs: Vec<TabInfo>,
     pub panes: PaneManifest,
     pub connected_clients: usize,
     pub is_current_session: bool,
     pub available_layouts: Vec<LayoutInfo>,
     pub plugins: BTreeMap<u32, PluginInfo>,
-    pub web_clients_allowed: bool,
-    pub web_client_count: usize,
     pub tab_history: BTreeMap<ClientId, Vec<usize>>,
     pub pane_history: BTreeMap<ClientId, Vec<PaneId>>,
     pub creation_time: Duration,
     #[serde(default)]
     pub attention_muted: bool,
-    #[serde(default)]
-    pub web_sharing_disabled: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -3118,7 +3050,7 @@ pub struct LayoutWithError {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub enum LayoutParsingError {
     KdlError {
-        kdl_error: KdlError,
+        kdl_error: Box<KdlError>,
         file_name: String,
         source_code: String,
     },
@@ -3162,7 +3094,7 @@ impl From<&PathBuf> for LayoutMetadata {
 
                         // Get file metadata for creation and modification times as Unix epochs
                         let (creation_time, update_time) =
-                            LayoutMetadata::creation_and_update_times(&path);
+                            LayoutMetadata::creation_and_update_times(path);
 
                         LayoutMetadata {
                             tabs,
@@ -3240,7 +3172,7 @@ impl
 
         // Collect panes from tiled layout (only leaf nodes are real panes)
         let mut panes = Vec::new();
-        collect_leaf_panes(&tiled_pane_layout, &mut panes);
+        collect_leaf_panes(tiled_pane_layout, &mut panes);
 
         // Collect panes from floating panes
         for floating_pane in floating_panes {
@@ -3362,10 +3294,10 @@ fn collect_leaf_panes(
 impl LayoutInfo {
     pub fn name(&self) -> &str {
         match self {
-            LayoutInfo::BuiltIn(name) => &name,
-            LayoutInfo::File(name, _) => &name,
-            LayoutInfo::Url(url) => &url,
-            LayoutInfo::Stringified(layout) => &layout,
+            LayoutInfo::BuiltIn(name) => name,
+            LayoutInfo::File(name, _) => name,
+            LayoutInfo::Url(url) => url,
+            LayoutInfo::Stringified(layout) => layout,
         }
     }
     pub fn is_builtin(&self) -> bool {
@@ -3405,11 +3337,7 @@ impl LayoutInfo {
             // Attempt to interpret the layout as bare layout name from the layout application
             // directory. This is described in the docs:
             // <https://zellij.dev/documentation/layouts.html#layout-default-directory>
-            if let Some(layout_dir) = layout_dir
-                .as_ref()
-                .map(|l| l.clone())
-                .or_else(default_layout_dir)
-            {
+            if let Some(layout_dir) = layout_dir.clone().or_else(default_layout_dir) {
                 let file_path = layout_dir.join(&layout_path);
                 if file_path.exists() {
                     return Some(LayoutInfo::File(
@@ -3446,13 +3374,7 @@ impl LayoutInfo {
         if layout_path.starts_with("http://") || layout_path.starts_with("https://") {
             Some(LayoutInfo::Url(layout_path.display().to_string()))
         } else if layout_path.extension().is_some() || layout_path.components().count() > 1 {
-            let Some(layout_dir) = layout_dir
-                .as_ref()
-                .map(|l| l.clone())
-                .or_else(default_layout_dir)
-            else {
-                return None;
-            };
+            let layout_dir = layout_dir.clone().or_else(default_layout_dir)?;
             let file_path = layout_dir.join(layout_path);
             Some(LayoutInfo::File(
                 // layout_dir.join(layout_path).display().to_string(),
@@ -3463,11 +3385,7 @@ impl LayoutInfo {
             // Attempt to interpret the layout as bare layout name from the layout application
             // directory. This is described in the docs:
             // <https://zellij.dev/documentation/layouts.html#layout-default-directory>
-            if let Some(layout_dir) = layout_dir
-                .as_ref()
-                .map(|l| l.clone())
-                .or_else(default_layout_dir)
-            {
+            if let Some(layout_dir) = layout_dir.clone().or_else(default_layout_dir) {
                 let file_path = layout_dir.join(&layout_path);
                 if file_path.exists() {
                     return Some(LayoutInfo::File(
@@ -3489,7 +3407,7 @@ impl LayoutInfo {
     }
 }
 
-#[allow(clippy::derive_hash_xor_eq)]
+#[allow(clippy::derived_hash_with_manual_eq)]
 impl Hash for SessionInfo {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.name.hash(state);
@@ -3525,6 +3443,10 @@ impl SessionInfo {
 /// Contains all the information for a currently opened tab.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct TabInfo {
+    /// Exact focused pane for the viewing client in an active tab. Absent in
+    /// unscoped session metadata or when supplied by an older host.
+    #[serde(default)]
+    pub focused_pane: Option<PaneId>,
     /// The Tab's 0 indexed position
     pub position: usize,
     /// The name of the tab as it appears in the UI (if there's enough room for it)
@@ -3625,7 +3547,7 @@ pub struct PaneInfo {
     /// arguments
     pub terminal_command: Option<String>,
     /// The URL from which this plugin was loaded (eg. `zellij:strider` for the built-in `strider`
-    /// plugin or `file:/path/to/my/plugin.wasm` for a local plugin)
+    /// plugin or `file:/path/to/my/plugin.component` for a local plugin)
     pub plugin_url: Option<String>,
     /// Unselectable panes are often used for UI elements that do not have direct user interaction
     /// (eg. the default `status-bar` or `tab-bar`).
@@ -3697,10 +3619,7 @@ impl PaneRenderReport {
         pane_contents: PaneContents,
     ) {
         for client_id in client_ids {
-            let p = self
-                .all_pane_contents
-                .entry(*client_id)
-                .or_insert_with(|| HashMap::new());
+            let p = self.all_pane_contents.entry(*client_id).or_default();
             p.insert(pane_id, pane_contents.clone());
         }
     }
@@ -3714,7 +3633,7 @@ impl PaneRenderReport {
             let p = self
                 .all_pane_contents_with_ansi
                 .entry(*client_id)
-                .or_insert_with(|| HashMap::new());
+                .or_default();
             p.insert(pane_id, pane_contents.clone());
         }
     }
@@ -4244,7 +4163,7 @@ impl LiveViewReleaseGesture {
         if words.is_empty() {
             return None;
         }
-        if words.len() % 2 == 0 {
+        if words.len().is_multiple_of(2) {
             let (first, second) = words.split_at(words.len() / 2);
             if first == second {
                 if let Ok(key) = first.join(" ").parse::<KeyWithModifier>() {
@@ -4288,16 +4207,19 @@ impl FromStr for PaneId {
     type Err = Box<dyn std::error::Error>;
     fn from_str(stringified_pane_id: &str) -> Result<Self, Self::Err> {
         if let Some(terminal_stringified_pane_id) = stringified_pane_id.strip_prefix("terminal_") {
-            u32::from_str_radix(terminal_stringified_pane_id, 10)
-                .map(|id| PaneId::Terminal(id))
+            terminal_stringified_pane_id
+                .parse::<u32>()
+                .map(PaneId::Terminal)
                 .map_err(|e| e.into())
         } else if let Some(plugin_pane_id) = stringified_pane_id.strip_prefix("plugin_") {
-            u32::from_str_radix(plugin_pane_id, 10)
-                .map(|id| PaneId::Plugin(id))
+            plugin_pane_id
+                .parse::<u32>()
+                .map(PaneId::Plugin)
                 .map_err(|e| e.into())
         } else {
-            u32::from_str_radix(&stringified_pane_id, 10)
-                .map(|id| PaneId::Terminal(id))
+            stringified_pane_id
+                .parse::<u32>()
+                .map(PaneId::Terminal)
                 .map_err(|e| e.into())
         }
     }
@@ -4463,7 +4385,7 @@ impl ConnectToSession {
             crate::remote::session_url(server, self.name.as_deref().unwrap_or_default())
         })
     }
-    pub fn apply_layout_dir(&mut self, layout_dir: &PathBuf) {
+    pub fn apply_layout_dir(&mut self, layout_dir: &Path) {
         if let Some(LayoutInfo::File(file_path, _layout_metadata)) = self.layout.as_mut() {
             *file_path = Path::join(layout_dir, &file_path)
                 .to_string_lossy()
@@ -4718,7 +4640,7 @@ impl PipeMessage {
             source,
             name: name.into(),
             payload: payload.clone(),
-            args: args.clone().unwrap_or_else(|| Default::default()),
+            args: args.clone().unwrap_or_default(),
             is_private,
         }
     }
@@ -4887,77 +4809,6 @@ impl OriginatingPlugin {
     }
 }
 
-#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WebSharing {
-    #[serde(alias = "on")]
-    On,
-    #[serde(alias = "off")]
-    Off,
-    #[serde(alias = "disabled")]
-    Disabled,
-}
-
-impl Default for WebSharing {
-    fn default() -> Self {
-        Self::Off
-    }
-}
-
-impl WebSharing {
-    pub fn is_on(&self) -> bool {
-        match self {
-            WebSharing::On => true,
-            _ => false,
-        }
-    }
-    pub fn web_clients_allowed(&self) -> bool {
-        match self {
-            WebSharing::On => true,
-            _ => false,
-        }
-    }
-    pub fn sharing_is_disabled(&self) -> bool {
-        match self {
-            WebSharing::Disabled => true,
-            _ => false,
-        }
-    }
-    pub fn set_sharing(&mut self) -> bool {
-        // returns true if successfully set sharing
-        match self {
-            WebSharing::On => true,
-            WebSharing::Off => {
-                *self = WebSharing::On;
-                true
-            },
-            WebSharing::Disabled => false,
-        }
-    }
-    pub fn set_not_sharing(&mut self) -> bool {
-        // returns true if successfully set not sharing
-        match self {
-            WebSharing::On => {
-                *self = WebSharing::Off;
-                true
-            },
-            WebSharing::Off => true,
-            WebSharing::Disabled => false,
-        }
-    }
-}
-
-impl FromStr for WebSharing {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "On" | "on" => Ok(Self::On),
-            "Off" | "off" => Ok(Self::Off),
-            "Disabled" | "disabled" => Ok(Self::Disabled),
-            _ => Err(format!("No such option: {}", s)),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum NewPanePlacement {
     NoPreference {
@@ -5041,10 +4892,7 @@ impl NewPanePlacement {
         }
     }
     pub fn should_stack(&self) -> bool {
-        match self {
-            NewPanePlacement::Stacked { .. } => true,
-            _ => false,
-        }
+        matches!(self, NewPanePlacement::Stacked { .. })
     }
     pub fn id_of_stack_root(&self) -> Option<PaneId> {
         match self {
@@ -5068,9 +4916,7 @@ impl NewPanePlacement {
         match self {
             NewPanePlacement::NoPreference { border_style, .. } => *border_style,
             NewPanePlacement::Tiled { border_style, .. } => *border_style,
-            NewPanePlacement::Floating(coords) => {
-                coords.as_ref().and_then(|c| c.border_style.clone())
-            },
+            NewPanePlacement::Floating(coords) => coords.as_ref().and_then(|c| c.border_style),
             NewPanePlacement::InPlace { border_style, .. } => *border_style,
             NewPanePlacement::Stacked { border_style, .. } => *border_style,
         }
@@ -5122,6 +4968,113 @@ impl NewPanePlacement {
 
 type Context = BTreeMap<String, String>;
 
+/// The bounded mutations available from a session browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionManagementCommand {
+    RenameSession { name: String },
+    RenameTab { tab_id: u64, name: String },
+    RenamePane { pane_id: PaneId, name: String },
+    NewTab,
+}
+
+impl SessionManagementCommand {
+    pub fn into_action(self) -> Action {
+        match self {
+            Self::RenameSession { name } => Action::RenameSession { name },
+            Self::RenameTab { tab_id, name } => Action::RenameTabById { id: tab_id, name },
+            Self::RenamePane { pane_id, name } => Action::RenamePaneByPaneId {
+                pane_id: Some(pane_id),
+                name: name.into_bytes(),
+            },
+            Self::NewTab => Action::NewTab {
+                tiled_layout: None,
+                floating_layouts: vec![],
+                swap_tiled_layouts: None,
+                swap_floating_layouts: None,
+                tab_name: None,
+                should_change_focus_to_new_tab: false,
+                cwd: None,
+                initial_panes: None,
+                first_pane_unblock_condition: None,
+            },
+        }
+    }
+}
+
+/// Session identities used for targeted mutations must remain one socket-path component.
+pub fn session_management_id_is_valid(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Correlate a management result without reusing a token after a plugin reload.
+pub fn new_session_management_request_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[cfg(test)]
+mod session_management_tests {
+    use super::*;
+
+    #[test]
+    fn session_management_uses_explicit_targets_and_keeps_tab_creation_unfocused() {
+        assert!(matches!(
+            SessionManagementCommand::RenameSession { name: "renamed".into() }.into_action(),
+            Action::RenameSession { name } if name == "renamed"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::RenameTab { tab_id: 42, name: "new tab".into() }.into_action(),
+            Action::RenameTabById { id: 42, name } if name == "new tab"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::RenamePane { pane_id: PaneId::Terminal(7), name: "new pane".into() }.into_action(),
+            Action::RenamePaneByPaneId { pane_id: Some(PaneId::Terminal(7)), name } if name == b"new pane"
+        ));
+        assert!(matches!(
+            SessionManagementCommand::NewTab.into_action(),
+            Action::NewTab {
+                should_change_focus_to_new_tab: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn session_management_identity_survives_metadata_and_plugin_transport() {
+        let session = SessionInfo {
+            name: "work".into(),
+            session_id: Some("a123456789bc".into()),
+            ..Default::default()
+        };
+        let restored = SessionInfo::from_string(&session.to_string(), "work").unwrap();
+        assert_eq!(
+            restored.session_id, session.session_id,
+            "cached peer metadata must preserve immutable identity"
+        );
+        let protobuf: crate::plugin_api::generated_api::api::event::SessionManifest =
+            session.clone().try_into().unwrap();
+        assert_eq!(
+            SessionInfo::try_from(protobuf).unwrap().session_id,
+            session.session_id,
+            "plugin transport must preserve immutable identity"
+        );
+        let legacy = SessionInfo {
+            session_id: None,
+            ..session
+        };
+        assert_eq!(
+            SessionInfo::from_string(&legacy.to_string(), "work")
+                .unwrap()
+                .session_id,
+            None
+        );
+    }
+}
+
 #[derive(Debug, Clone, EnumDiscriminants, Display)]
 #[strum_discriminants(derive(EnumString, Hash, Serialize, Deserialize))]
 #[strum_discriminants(name(CommandType))]
@@ -5138,8 +5091,9 @@ pub enum PluginCommand {
     OpenTerminalFloating(FileToOpen, Option<FloatingPaneCoordinates>), // only used for the path as cwd
     OpenCommandPane(CommandToRun, Context),
     OpenCommandPaneFloating(CommandToRun, Option<FloatingPaneCoordinates>, Context),
-    SwitchTabTo(u32), // tab index
-    SetTimeout(f64),  // seconds
+    SwitchTabTo(u32),      // tab index
+    SetTimeout(f64),       // seconds
+    SetClientTimeout(f64), // seconds, preserves the requesting client
     ExecCmd(Vec<String>),
     PostMessageTo(PluginMessage),
     PostMessageToPlugin(PluginMessage),
@@ -5203,7 +5157,7 @@ pub enum PluginCommand {
     GoToTabName(String),
     FocusOrCreateTab(String),
     GoToTab(u32),                       // tab index
-    StartOrReloadPlugin(String),        // plugin url (eg. file:/path/to/plugin.wasm)
+    StartOrReloadPlugin(String),        // plugin url (eg. file:/path/to/plugin.component)
     CloseTerminalPane(u32),             // terminal pane id
     ClosePluginPane(u32),               // plugin pane id
     FocusTerminalPane(u32, bool, bool), // terminal pane id, should_float_if_hidden, should_be_in_place_if_hidden
@@ -5325,10 +5279,6 @@ pub enum PluginCommand {
     // close_plugin_after_replace
     OpenFileNearPlugin(FileToOpen, Context),
     OpenFileFloatingNearPlugin(FileToOpen, Option<FloatingPaneCoordinates>, Context),
-    StartWebServer,
-    StopWebServer,
-    ShareCurrentSession,
-    StopSharingCurrentSession,
     OpenFileInPlaceOfPlugin(FileToOpen, bool, Context), // bool -> close_plugin_after_replace
     GroupAndUngroupPanes(Vec<PaneId>, Vec<PaneId>, bool), // panes to group, panes to ungroup,
     // bool -> for all clients
@@ -5337,22 +5287,19 @@ pub enum PluginCommand {
     CloseMultiplePanes(Vec<PaneId>),
     FloatMultiplePanes(Vec<PaneId>),
     EmbedMultiplePanes(Vec<PaneId>),
-    QueryWebServerStatus,
     SetSelfMouseSelectionSupport(bool),
     /// Give this plugin's own row or column in the layout back to its neighbors while it has
     /// nothing to draw, and take it again when it does. The pane keeps its place in the layout
     /// the whole time, so expanding restores exactly the size the layout asked for.
     SetSelfCollapsed(bool),
-    GenerateWebLoginToken(Option<String>, bool), // (token_label, read_only)
-    RevokeWebLoginToken(String), // String -> token id (provided name or generated id)
-    ListWebLoginTokens,
-    RevokeAllWebLoginTokens,
-    RenameWebLoginToken(String, String), // (original_name, new_name)
+    /// Set the fixed width of a tiled pane, preserving its layout position.
+    SetPaneWidth(PaneId, usize),
     InterceptKeyPresses,
     ClearKeyPressesIntercepts,
     ReplacePaneWithExistingPane(PaneId, PaneId, bool), // (pane id to replace, pane id of existing,
     // suppress_replaced_pane)
-    RunAction(Action, BTreeMap<String, String>),
+    RunAction(Box<Action>, BTreeMap<String, String>),
+    RunKeybinding(ContextualHelpBinding, BTreeMap<String, String>),
     CopyToClipboard(String), // text to copy
     OverrideLayout(
         LayoutInfo,
@@ -5417,7 +5364,6 @@ pub enum PluginCommand {
     KillSessionsAndReply(Vec<String>), // one or more session names; sends a response back
     DeleteDeadSessionAndReply(String), // session name; sends a response back
     DeleteAllDeadSessionsAndReply,     // no payload; sends a response back
-    SetSoftKeyboard(bool),
     FocusHostSession,
     GetNestedSessionKeybinds(PaneId),
     SetSelectableSlot(SlotId, bool),
@@ -5538,6 +5484,12 @@ pub enum PluginCommand {
     RegisterSettingsEntry(String),
     UnregisterSettingsEntry,
     RemoteConnections(crate::remote::RemoteCommand),
+    ManageSession {
+        request_id: String,
+        session_name: String,
+        session_id: String,
+        command: SessionManagementCommand,
+    },
     RequestDiagnostics(crate::diagnostics::DiagnosticsRequest),
 }
 
@@ -5545,7 +5497,6 @@ pub enum PluginCommand {
 pub enum SettingSection {
     TopLevel,
     PaneFrames,
-    WebClient,
     Terminal,
     TerminalTheme,
     Keybinds,
@@ -5655,8 +5606,6 @@ setting_keys! {
     GraphemeClusters => (TopLevel, "grapheme_clusters", false, Flag),
     MirrorResizesSourcePane => (TopLevel, "mirror_resizes_source_pane", false, Flag),
     LiveViewReleaseKey => (TopLevel, "live_view_release_key", false, Text),
-    WebServer => (TopLevel, "web_server", true, Flag),
-    WebSharing => (TopLevel, "web_sharing", true, Text),
     StackedResize => (TopLevel, "stacked_resize", false, Flag),
     StackedPaneList => (TopLevel, "stacked_pane_list", false, Flag),
     StackedPaneListOrientation => (TopLevel, "stacked_pane_list_orientation", false, Text),
@@ -5676,12 +5625,6 @@ setting_keys! {
     Osc133CommandSelection => (TopLevel, "osc133_command_selection", false, Flag),
     WordSeparators => (TopLevel, "word_separators", false, Text),
     HostNotificationProtocol => (TopLevel, "host_notification_protocol", false, Text),
-    WebServerIp => (TopLevel, "web_server_ip", true, Text),
-    WebServerPort => (TopLevel, "web_server_port", true, Number),
-    WebServerCert => (TopLevel, "web_server_cert", true, Text),
-    WebServerKey => (TopLevel, "web_server_key", true, Text),
-    EnforceHttpsForLocalhost => (TopLevel, "enforce_https_for_localhost", true, Flag),
-    DangerouslyAllowWebServingWithoutACertificate => (TopLevel, "dangerously_allow_web_serving_without_a_certificate", true, Flag),
     PostCommandDiscoveryHook => (TopLevel, "post_command_discovery_hook", false, Text),
     ClientAsyncWorkerTasks => (TopLevel, "client_async_worker_tasks", true, Number),
     NestedSessionHandling => (TopLevel, "nested_session_handling", false, Text),
@@ -5706,13 +5649,6 @@ setting_keys! {
     FrameFloatingBorderBottom => (PaneFrames, "floating_border_bottom", false, Text),
     FrameFloatingBorderLeft => (PaneFrames, "floating_border_left", false, Text),
     FrameFloatingBorderRoundedCorners => (PaneFrames, "floating_border_rounded_corners", false, Flag),
-    WebClientFont => (WebClient, "font", true, Text),
-    WebClientFontSize => (WebClient, "font_size", true, Number),
-    WebClientCursorBlink => (WebClient, "cursor_blink", true, Flag),
-    WebClientCursorStyle => (WebClient, "cursor_style", true, Text),
-    WebClientCursorInactiveStyle => (WebClient, "cursor_inactive_style", true, Text),
-    WebClientMacOptionIsMeta => (WebClient, "mac_option_is_meta", true, Flag),
-    WebClientBaseUrl => (WebClient, "base_url", true, Text),
     TerminalFont => (Terminal, "font", false, Text),
     TerminalFontBold => (Terminal, "font_bold", false, Text),
     TerminalFontItalic => (Terminal, "font_italic", false, Text),
@@ -5819,6 +5755,7 @@ setting_keys! {
     AttentionBadgeColorWorking => (AttentionBadgeColors, "working", false, Colour),
     AttentionBadgeColorQuiet => (AttentionBadgeColors, "quiet", false, Colour),
     AttentionBadgeColorNewOutput => (AttentionBadgeColors, "new_output", false, Colour),
+    WindowTitleHostname => (TopLevel, "window_title_hostname", false, Flag),
 }
 
 impl SettingKey {
@@ -5832,7 +5769,6 @@ impl SettingKey {
                 self.kdl_name().to_owned()
             },
             SettingSection::PaneFrames => format!("ui.pane_frames.{}", self.kdl_name()),
-            SettingSection::WebClient => format!("web_client.{}", self.kdl_name()),
             SettingSection::Terminal => format!("terminal.{}", self.kdl_name()),
             SettingSection::TerminalTheme => format!("terminal.theme.{}", self.kdl_name()),
             SettingSection::Attention => format!("attention.{}", self.kdl_name()),
@@ -5852,7 +5788,6 @@ impl SettingKey {
         match self.section() {
             SettingSection::TopLevel | SettingSection::Keybinds | SettingSection::Blocks => &[],
             SettingSection::PaneFrames => &["ui", "pane_frames"],
-            SettingSection::WebClient => &["web_client"],
             SettingSection::Terminal => &["terminal"],
             SettingSection::TerminalTheme => &["terminal", "theme"],
             SettingSection::Attention => &["attention"],
@@ -6166,19 +6101,19 @@ pub type OpenPluginPaneFloatingResponse = Option<PaneId>;
 pub fn can_parse_unicode_bare_keys() {
     let key = "1087"; // п
     assert_eq!(
-        BareKey::from_bytes_with_u(&key.as_bytes()),
+        BareKey::from_bytes_with_u(key.as_bytes()),
         Some(BareKey::Char('п')),
         "Can parse a bare 'п' keypress"
     );
     let key = "1255"; // ӧ
     assert_eq!(
-        BareKey::from_bytes_with_u(&key.as_bytes()),
+        BareKey::from_bytes_with_u(key.as_bytes()),
         Some(BareKey::Char('ӧ')),
         "Can parse a bare 'ӧ' keypress"
     );
     let key = "1098"; // ъ
     assert_eq!(
-        BareKey::from_bytes_with_u(&key.as_bytes()),
+        BareKey::from_bytes_with_u(key.as_bytes()),
         Some(BareKey::Char('ъ')),
         "Can parse a bare 'ъ' keypress"
     );
@@ -6466,7 +6401,7 @@ mod extract_text_cluster_tests {
     }
 }
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(test)]
 mod kitty_serialization_tests {
     use super::*;
 
@@ -6700,8 +6635,8 @@ mod hidden_bars_tests {
             .bar_names()
             .contains(&STATUS_BAR.to_owned()));
         assert_eq!(
-            bar("file:/tmp/my-bar.wasm", None).bar_names(),
-            vec!["file:/tmp/my-bar.wasm".to_owned()]
+            bar("zellij:my-bar", None).bar_names(),
+            vec!["zellij:my-bar".to_owned()]
         );
     }
 

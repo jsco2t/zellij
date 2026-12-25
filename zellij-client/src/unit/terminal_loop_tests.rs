@@ -1,11 +1,10 @@
 use crate::os_input_output::{AsyncSignals, AsyncStdin, ClientOsApi, SignalEvent};
+use crate::remote_attach::control_message::{
+    ClientToServerControlMessage, ClientToServerControlPayload, ServerToClientControlMessage,
+};
 use crate::remote_attach::websockets::MaybeTls;
 use crate::remote_attach::WebSocketConnections;
 use crate::run_remote_client_terminal_loop;
-use crate::web_client::control_message::{
-    WebClientToWebServerControlMessage, WebClientToWebServerControlMessagePayload,
-    WebServerToWebClientControlMessage,
-};
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use serial_test::serial;
@@ -184,8 +183,8 @@ mod mock_ws_server {
     pub struct MockWsServer {
         pub terminal_to_client_tx: mpsc::UnboundedSender<Message>,
         pub control_to_client_tx: mpsc::UnboundedSender<Message>,
-        pub client_to_terminal_rx: Arc<Mutex<mpsc::UnboundedReceiver<Message>>>,
-        pub client_to_control_rx: Arc<Mutex<mpsc::UnboundedReceiver<Message>>>,
+        pub client_to_terminal_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Message>>>,
+        pub client_to_control_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Message>>>,
     }
 
     impl MockWsServer {
@@ -227,8 +226,8 @@ mod mock_ws_server {
             let server = MockWsServer {
                 terminal_to_client_tx,
                 control_to_client_tx,
-                client_to_terminal_rx: Arc::new(Mutex::new(client_to_terminal_rx)),
-                client_to_control_rx: Arc::new(Mutex::new(client_to_control_rx)),
+                client_to_terminal_rx: Arc::new(tokio::sync::Mutex::new(client_to_terminal_rx)),
+                client_to_control_rx: Arc::new(tokio::sync::Mutex::new(client_to_control_rx)),
             };
 
             (port, server, server_handle)
@@ -378,10 +377,9 @@ async fn test_stdin_forwarded_to_terminal_websocket() {
     stdin_tx.send(test_data.clone()).unwrap();
 
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let received = tokio::time::timeout(
-        Duration::from_secs(1),
-        server.client_to_terminal_rx.lock().unwrap().recv(),
-    )
+    let received = tokio::time::timeout(Duration::from_secs(1), async {
+        server.client_to_terminal_rx.lock().await.recv().await
+    })
     .await
     .expect("Timeout")
     .expect("No message");
@@ -529,32 +527,30 @@ async fn test_resize_signal_sends_control_message() {
 
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let _ = tokio::time::timeout(
-        Duration::from_millis(500),
-        server.client_to_control_rx.lock().unwrap().recv(),
-    )
+    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+        server.client_to_control_rx.lock().await.recv().await
+    })
     .await;
 
     signal_tx.send(SignalEvent::Resize).unwrap();
 
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let received = tokio::time::timeout(
-        Duration::from_secs(1),
-        server.client_to_control_rx.lock().unwrap().recv(),
-    )
+    let received = tokio::time::timeout(Duration::from_secs(1), async {
+        server.client_to_control_rx.lock().await.recv().await
+    })
     .await
     .expect("Timeout")
     .expect("No message");
 
     match received {
         Message::Text(text) => {
-            let parsed: WebClientToWebServerControlMessage =
+            let parsed: ClientToServerControlMessage =
                 serde_json::from_str(&text).expect("Failed to parse");
             assert!(
                 matches!(
                     parsed.payload,
-                    WebClientToWebServerControlMessagePayload::TerminalResize(_)
+                    ClientToServerControlPayload::TerminalResize(_)
                 ),
                 "Expected TerminalResize, got: {:?}",
                 parsed.payload
@@ -747,13 +743,12 @@ async fn test_control_message_handling() {
 
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let _ = tokio::time::timeout(
-        Duration::from_millis(500),
-        server.client_to_control_rx.lock().unwrap().recv(),
-    )
+    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+        server.client_to_control_rx.lock().await.recv().await
+    })
     .await;
 
-    let query_msg = WebServerToWebClientControlMessage::QueryTerminalSize;
+    let query_msg = ServerToClientControlMessage::QueryTerminalSize;
     server
         .control_to_client_tx
         .send(Message::Text(
@@ -763,20 +758,19 @@ async fn test_control_message_handling() {
 
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    let received = tokio::time::timeout(
-        Duration::from_secs(1),
-        server.client_to_control_rx.lock().unwrap().recv(),
-    )
+    let received = tokio::time::timeout(Duration::from_secs(1), async {
+        server.client_to_control_rx.lock().await.recv().await
+    })
     .await
     .expect("Timeout")
     .expect("No message");
 
     match received {
         Message::Text(text) => {
-            let parsed: WebClientToWebServerControlMessage =
+            let parsed: ClientToServerControlMessage =
                 serde_json::from_str(&text).expect("Failed to parse");
             let size = match parsed.payload {
-                WebClientToWebServerControlMessagePayload::TerminalResize(size) => size,
+                ClientToServerControlPayload::TerminalResize(size) => size,
                 other => panic!("Expected TerminalResize, got: {:?}", other),
             };
             assert_eq!(size, terminal_size);
@@ -784,7 +778,7 @@ async fn test_control_message_handling() {
         _ => panic!("Expected Text message, got: {:?}", received),
     }
 
-    let log_msg = WebServerToWebClientControlMessage::Log {
+    let log_msg = ServerToClientControlMessage::Log {
         lines: vec!["Test log".to_string()],
     };
     server
@@ -866,10 +860,9 @@ async fn test_nested_ping_frame_is_answered_locally_and_stripped_from_forwarded_
     stdin_tx.send(chunk).unwrap();
 
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let received = tokio::time::timeout(
-        Duration::from_secs(1),
-        server.client_to_terminal_rx.lock().unwrap().recv(),
-    )
+    let received = tokio::time::timeout(Duration::from_secs(1), async {
+        server.client_to_terminal_rx.lock().await.recv().await
+    })
     .await
     .expect("Timeout")
     .expect("No message");
@@ -928,19 +921,16 @@ async fn test_nested_announce_ack_is_relayed_over_control_websocket() {
 
     tokio::time::sleep(Duration::from_millis(200)).await;
     let relayed_payload = loop {
-        let received = tokio::time::timeout(
-            Duration::from_secs(1),
-            server.client_to_control_rx.lock().unwrap().recv(),
-        )
+        let received = tokio::time::timeout(Duration::from_secs(1), async {
+            server.client_to_control_rx.lock().await.recv().await
+        })
         .await
         .expect("Timeout")
         .expect("No message");
         if let Message::Text(text) = received {
-            let control_msg: WebClientToWebServerControlMessage =
-                serde_json::from_str(&text).unwrap();
-            if let WebClientToWebServerControlMessagePayload::NestedSessionFrameFromHost {
-                payload_bytes,
-            } = control_msg.payload
+            let control_msg: ClientToServerControlMessage = serde_json::from_str(&text).unwrap();
+            if let ClientToServerControlPayload::NestedSessionFrameFromHost { payload_bytes } =
+                control_msg.payload
             {
                 assert_eq!(control_msg.web_client_id, "test-nested");
                 break payload_bytes;

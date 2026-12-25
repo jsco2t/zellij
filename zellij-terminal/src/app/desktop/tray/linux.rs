@@ -61,7 +61,7 @@ fn pixmaps(cache: &mut IconCache, state: &TrayState) -> Value {
 
 impl StatusNotifier {
     pub fn open(events: TrayEvents, state: &TrayState) -> StatusNotifier {
-        StatusNotifier::open_with(Box::new(|make| Bus::session(make)), events, state)
+        StatusNotifier::open_with(Box::new(Bus::session), events, state)
     }
 
     #[cfg(test)]
@@ -448,7 +448,7 @@ fn item_properties(shared: &Shared) -> Vec<(&'static str, Value)> {
     vec![
         ("Category", Value::str("ApplicationStatus")),
         ("Id", Value::str(crate::window::application_id())),
-        ("Title", Value::str("Zellij")),
+        ("Title", Value::str("Tessera")),
         ("Status", Value::str("Active")),
         ("WindowId", Value::I32(0)),
         ("IconName", Value::str("")),
@@ -470,7 +470,7 @@ fn item_properties(shared: &Shared) -> Vec<(&'static str, Value)> {
             Value::Struct(vec![
                 Value::str(""),
                 Value::Array("(iiay)".to_owned(), vec![]),
-                Value::str("Zellij"),
+                Value::str("Tessera"),
                 Value::str(shared.tooltip.clone()),
             ]),
         ),
@@ -633,7 +633,7 @@ mod tests {
         let mut cache = IconCache::default();
         let state = tray_state(&Default::default(), MenuState::default());
         Mutex::new(Shared {
-            tooltip: "Zellij · 0 running".to_owned(),
+            tooltip: "Tessera · 0 running".to_owned(),
             pixmaps: pixmaps(&mut cache, &state),
             menu: MenuState::default(),
             revision: 1,
@@ -698,7 +698,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(tooltip[0].items()[3].as_str(), Some("Zellij · 0 running"));
+        assert_eq!(tooltip[0].items()[3].as_str(), Some("Tessera · 0 running"));
     }
 
     #[test]

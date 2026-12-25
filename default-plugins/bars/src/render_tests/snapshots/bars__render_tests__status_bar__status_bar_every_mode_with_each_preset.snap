@@ -156,8 +156,8 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == Default, Session
- 0 │ Ctrl + <o> SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane                │
-   │aaaaaaabcddeddddddddddfghijjjklllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllllllllllmjjjklllllllmjjjkllllllllllmjjjkllllllllllllllllmjjjkllllllllllllllllmjjjklllllllmjjjjjjjklllllllllllllmnnnnnnnnnnnnnnn│
+ 0 │ Ctrl + <o> SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane                            │
+   │aaaaaaabcddeddddddddddfghijjjklllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllllllllllmjjjkllllllllllmjjjkllllllllllllllllmjjjkllllllllllllllllmjjjklllllllmjjjjjjjklllllllllllllmnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -379,8 +379,8 @@ g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == UnlockFirst, Session
- 0 │ Ctrl g  UNLOCK  o  SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane       │
-   │aaaaaaaabccccccccdaaabcccccccccdefghhhijjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjkhhhhhhhijjjjjjjjjjjjjkllllll│
+ 0 │ Ctrl g  UNLOCK  o  SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane                   │
+   │aaaaaaaabccccccccdaaabcccccccccdefghhhijjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjjjjjjjjjjkhhhijjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjkhhhhhhhijjjjjjjjjjjjjkllllllllllllllllll│
 
 a: fg=text_unselected.e3 bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_selected.bg bold

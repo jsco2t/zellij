@@ -81,7 +81,7 @@ impl Page {
             .with_title(main_screen_title(zellij_version.clone(), is_release_notes))
             .with_bulletin_list(BulletinList::new(whats_new_title()).with_items(vec![
                 main_menu_entry(
-                    "Zellij Can Now be Your Terminal",
+                    "Tessera Can Now be Your Terminal",
                     &shared,
                     Page::new_desktop_app,
                 ),
@@ -96,10 +96,10 @@ impl Page {
             ]));
         page = page.with_paragraph(vec![ComponentLine::new(vec![
             ActiveComponent::new(TextOrCustomRender::Text(
-                Text::from("Use Zellij as your terminal app").color_range(2, ..),
+                Text::from("Use Tessera as your terminal app").color_range(2, ..),
             ))
             .with_hover(TextOrCustomRender::Text(
-                Text::from("Use Zellij as your terminal app")
+                Text::from("Use Tessera as your terminal app")
                     .color_range(2, ..)
                     .selected(),
             ))
@@ -109,11 +109,11 @@ impl Page {
             }))
             .keyboard_selectable(),
             ActiveComponent::new(TextOrCustomRender::Text(
-                Text::from(" · <s> Setup Zellij").color_substring(3, "<s>"),
+                Text::from(" · <s> Setup Tessera").color_substring(3, "<s>"),
             )),
         ])]);
         page.with_paragraph(vec![ComponentLine::new(vec![
-            ActiveComponent::new(TextOrCustomRender::Text(Text::from("Full Changelog: "))),
+            ActiveComponent::new(TextOrCustomRender::Text(Text::from("Fork Changelog: "))),
             ActiveComponent::new(TextOrCustomRender::Text(changelog_link_unselected(
                 zellij_version.clone(),
             )))
@@ -122,10 +122,7 @@ impl Page {
                 Box::new(changelog_link_selected_len(zellij_version.clone())),
             ))
             .with_left_click_action(ClickAction::new_open_link(
-                format!(
-                    "https://github.com/zellij-org/zellij/releases/tag/v{}",
-                    zellij_version.clone()
-                ),
+                CHANGELOG_LINK.to_owned(),
                 link_executable.clone(),
             )),
         ])])
@@ -175,7 +172,7 @@ impl Page {
                         bind.key_text(),
                         currently_bound_to
                     ))
-                    .color_substring(3, &bind.key_text())
+                    .color_substring(3, bind.key_text())
                     .color_substring(0, currently_bound_to),
                 ))])
             })
@@ -336,12 +333,12 @@ fn cancel_text() -> Text {
 }
 
 fn confirm_key_selected(x: usize, y: usize) -> usize {
-    print!("\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4my", y + 1, x + 1);
+    zellij_tile::component_print!("\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4my", y + 1, x + 1);
     1
 }
 
 fn cancel_key_selected(x: usize, y: usize) -> usize {
-    print!("\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mn", y + 1, x + 1);
+    zellij_tile::component_print!("\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mn", y + 1, x + 1);
     1
 }
 
@@ -358,7 +355,7 @@ pub fn link(label: impl Into<String>, action: ClickAction) -> ActiveComponent {
     ))
     .with_hover(TextOrCustomRender::CustomRender(
         Box::new(move |x, y| {
-            print!(
+            zellij_tile::component_print!(
                 "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4m{}",
                 y + 1,
                 x + 1,
@@ -375,7 +372,7 @@ pub fn link(label: impl Into<String>, action: ClickAction) -> ActiveComponent {
 fn grouped_binds_to_add(
     keybinding_state: &Rc<RefCell<KeybindingState>>,
 ) -> Vec<(String, Vec<(String, &'static str)>)> {
-    let mut groups: Vec<(Feature, String, Vec<(String, &'static str)>)> = vec![];
+    let mut groups: Vec<BindGroup> = vec![];
     for bind in keybinding_state.borrow().binds_to_add() {
         let mode_name = bind.mode_name();
         let entry = (bind.key_text(), bind.description);
@@ -709,10 +706,7 @@ impl Page {
             current_y += 2;
         }
         for rendered_component in &mut self.components_to_render {
-            let is_help = match rendered_component {
-                RenderedComponent::HelpText(_) => true,
-                _ => false,
-            };
+            let is_help = matches!(rendered_component, RenderedComponent::HelpText(_));
             if is_help {
                 if let Some(error) = error {
                     render_error(error, rows);
@@ -748,28 +742,26 @@ fn render_error(error: &str, y: usize) {
     );
 }
 
-fn changelog_link_unselected(version: String) -> Text {
-    let full_changelog_text = format!(
-        "https://github.com/zellij-org/zellij/releases/tag/v{}",
-        version
-    );
-    Text::from(full_changelog_text)
+const CHANGELOG_LINK: &str = "https://github.com/jsco2t/zellij/blob/main/CHANGELOG.md";
+
+fn changelog_link_unselected(_version: String) -> Text {
+    Text::from(CHANGELOG_LINK)
 }
 
-fn changelog_link_selected(version: String) -> Box<dyn Fn(usize, usize) -> usize> {
+fn changelog_link_selected(_version: String) -> Box<dyn Fn(usize, usize) -> usize> {
     Box::new(move |x, y| {
-        print!(
-            "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://github.com/zellij-org/zellij/releases/tag/v{}",
+        zellij_tile::component_print!(
+            "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4m{}",
             y + 1,
             x + 1,
-            version
+            CHANGELOG_LINK
         );
-        51 + zellij_tile::graphemes::display_width(&version)
+        zellij_tile::graphemes::display_width(CHANGELOG_LINK)
     })
 }
 
-fn changelog_link_selected_len(version: String) -> Box<dyn Fn() -> usize> {
-    Box::new(move || 51 + zellij_tile::graphemes::display_width(&version))
+fn changelog_link_selected_len(_version: String) -> Box<dyn Fn() -> usize> {
+    Box::new(move || zellij_tile::graphemes::display_width(CHANGELOG_LINK))
 }
 
 fn sponsors_link_text_unselected() -> Text {
@@ -777,7 +769,7 @@ fn sponsors_link_text_unselected() -> Text {
 }
 
 fn sponsors_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://github.com/sponsors/imsnif",
         y + 1,
         x + 1
@@ -796,10 +788,10 @@ fn whats_new_title() -> Text {
 
 fn main_screen_title(version: String, is_release_notes: bool) -> Text {
     if is_release_notes {
-        let title_text = format!("Hi there, welcome to Zellij {}!", &version);
+        let title_text = format!("Hi there, welcome to Tessera {}!", &version);
         Text::from(title_text).color_range(2, 21..=27 + version.chars().count())
     } else {
-        let title_text = format!("Zellij {}", &version);
+        let title_text = format!("Tessera {}", &version);
         Text::from(title_text).color_range(2, ..)
     }
 }
@@ -851,7 +843,7 @@ pub fn feature_page_help(_hovering_over_link: bool, _menu_item_is_selected: bool
 }
 
 fn esc_to_go_back_help() -> Text {
-    let help_text = format!("Help: <ESC> - Go back");
+    let help_text = "Help: <ESC> - Go back".to_string();
     Text::from(help_text).color_range(1, 6..=10)
 }
 
@@ -860,7 +852,7 @@ fn main_menu_item(item_name: &str) -> Text {
 }
 
 fn support_the_developer_text() -> Text {
-    let support_text = format!("Please support the Zellij developer <3: ");
+    let support_text = "Support the upstream Zellij developer <3: ".to_string();
     Text::from(support_text).color_range(3, ..)
 }
 
@@ -900,11 +892,11 @@ impl TextOrCustomRender {
                 // This is drawn with raw escape sequences, so it gets a raw
                 // OSC 8 hyperlink around it.
                 if let Some(url) = link {
-                    print!("\u{1b}]8;;{}\u{1b}\\", url);
+                    zellij_tile::component_print!("\u{1b}]8;;{}\u{1b}\\", url);
                 }
                 let text_len = render_fn(x, y);
                 if link.is_some() {
-                    print!("\u{1b}]8;;\u{1b}\\");
+                    zellij_tile::component_print!("\u{1b}]8;;\u{1b}\\");
                 }
                 text_len
             },
@@ -964,8 +956,7 @@ impl RenderedComponent {
                 bulletin_list.render(x, y, rows, columns);
             },
             RenderedComponent::Paragraph(paragraph) => {
-                let mut paragraph_rendered_rows = 0;
-                for component_line in paragraph {
+                for (paragraph_rendered_rows, component_line) in paragraph.iter_mut().enumerate() {
                     component_line.render(
                         x,
                         y + paragraph_rendered_rows,
@@ -973,7 +964,6 @@ impl RenderedComponent {
                         columns,
                     );
                     rendered_rows += 1;
-                    paragraph_rendered_rows += 1;
                 }
             },
         }
@@ -1037,9 +1027,9 @@ impl BulletinList {
     }
     pub fn render(&mut self, x: usize, y: usize, rows: usize, columns: usize) {
         print_text_with_coordinates(self.title.clone(), x, y, Some(columns), Some(rows));
-        let mut item_bulletin = 1;
-        let mut running_y = y + 1;
-        for item in &mut self.items {
+        for (index, item) in self.items.iter_mut().enumerate() {
+            let item_bulletin = index + 1;
+            let running_y = y + 1 + index;
             let mut item_bulletin_text = Text::from(format!("{}. ", item_bulletin));
             if item.is_active {
                 item_bulletin_text = item_bulletin_text.selected();
@@ -1060,8 +1050,6 @@ impl BulletinList {
                 columns.saturating_sub(item_bulletin_text_len),
                 extend_hit_area_to_end_of_line,
             );
-            running_y += 1;
-            item_bulletin += 1;
         }
     }
 }
@@ -1131,3 +1119,5 @@ impl ComponentLine {
         ComponentLine { components }
     }
 }
+
+pub type BindGroup = (Feature, String, Vec<(String, &'static str)>);

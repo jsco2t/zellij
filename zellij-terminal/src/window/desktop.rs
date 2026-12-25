@@ -197,7 +197,7 @@ impl Desktop {
                 request,
                 token,
             } => {
-                if !self.open(ticket, request, token) {
+                if !self.open(ticket, *request, token) {
                     queue.push_back(Input::OpenAbandoned { ticket });
                 }
             },
@@ -252,12 +252,12 @@ impl Desktop {
             } => self.raise(key, pane, tab, history, token, requester),
             Effect::SendAction { key, action } => {
                 if let Some(app) = self.windows.get(&key) {
-                    app.send_action(action);
+                    app.send_action(*action);
                 }
             },
             Effect::Notify { text } => {
                 if let Some(hosting) = self.hosting() {
-                    hosting.background.say("Zellij", &text);
+                    hosting.background.say("Tessera", &text);
                 }
             },
             Effect::CloseNotice => {
@@ -379,7 +379,7 @@ impl Desktop {
         std::thread::Builder::new()
             .name("app_reopen".to_owned())
             .spawn(move || {
-                let request = AppRequest::OpenWindow(plain_request());
+                let request = AppRequest::OpenWindow(Box::new(plain_request()));
                 let _ = proxy.send_event(Wake::App(AppEvent::Request(request)));
             })
             .is_ok()
@@ -428,7 +428,12 @@ impl Desktop {
             },
             None => None,
         };
-        self.run(event_loop, Input::Started { first });
+        self.run(
+            event_loop,
+            Input::Started {
+                first: (first).map(Box::new),
+            },
+        );
     }
 }
 

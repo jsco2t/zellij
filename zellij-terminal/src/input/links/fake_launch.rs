@@ -1,6 +1,6 @@
 thread_local! {
     static OPENED: std::cell::RefCell<Vec<(String, String)>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn launch(opener: &str, uri: &str) -> Result<(), String> {

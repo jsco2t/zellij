@@ -1,5 +1,6 @@
 use zellij_utils::data::Style;
 use zellij_utils::graphemes::{self, display_width};
+use zellij_utils::pane_size::Viewport;
 
 use crate::output::CharacterChunk;
 use crate::panes::terminal_character::{
@@ -222,16 +223,19 @@ fn guest_modal_wrap_words(
 }
 
 pub fn guest_modal_chunks(
-    columns: usize,
-    rows: usize,
-    content_x: usize,
-    content_y: usize,
+    viewport: Viewport,
     style: &Style,
     session_name: &str,
     selected: usize,
     hovered: Option<usize>,
     shortcuts: &GuestModalShortcuts,
 ) -> Vec<CharacterChunk> {
+    let Viewport {
+        x: content_x,
+        y: content_y,
+        rows,
+        cols: columns,
+    } = viewport;
     if rows < 1 || columns < 1 {
         return vec![];
     }
@@ -368,7 +372,7 @@ fn guest_modal_fallback_layout(
     session_name: &str,
 ) -> GuestModalLayout {
     let fallback: Vec<GuestModalSegment> = vec![
-        ("Nested Zellij session: ".to_string(), styles.title.clone()),
+        ("Nested Tessera session: ".to_string(), styles.title.clone()),
         (session_name.to_string(), styles.session.clone()),
         (" ".to_string(), styles.fill.clone()),
         ("<Esc>".to_string(), styles.keycode.clone()),
@@ -403,7 +407,7 @@ fn guest_modal_layout(
 
     let title: Vec<GuestModalSegment> = vec![
         (
-            "Nested Zellij session detected: ".to_string(),
+            "Nested Tessera session detected: ".to_string(),
             styles.title.clone(),
         ),
         (session_name.to_string(), styles.session.clone()),

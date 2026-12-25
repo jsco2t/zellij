@@ -20,7 +20,7 @@ use crate::fake_pty::FakePtyHandle;
 use crate::fake_server_os_api::FakeServerOsApi;
 use crate::{keys, test_env};
 
-const GUEST_MODAL_TITLE: &str = "Nested Zellij session detected";
+const GUEST_MODAL_TITLE: &str = "Nested Tessera session detected";
 
 pub struct TestRunner {
     size: Size,
@@ -39,6 +39,7 @@ pub struct TestRunner {
 
 impl TestRunner {
     pub fn new(size: Size) -> Self {
+        test_env::install_native_test_components();
         TestRunner {
             size,
             extra_config_kdl: String::new(),
@@ -143,11 +144,15 @@ impl TestRunner {
                     config,
                     config_options,
                     client_info,
-                    None,
-                    None,
-                    false,
-                    start_detached_and_exit,
-                    None,
+                    zellij_client::ClientStartup {
+                        focus: zellij_client::SessionFocus {
+                            tab_position_to_focus: None,
+                            pane_id_to_focus: None,
+                            switch_context: None,
+                        },
+                        is_a_reconnect: false,
+                        start_detached_and_exit,
+                    },
                 );
             })
             .unwrap();
@@ -187,7 +192,7 @@ impl TestRunner {
             CliArgs {
                 config_dir: Some(test_env::empty_config_dir(&session_name)),
                 data_dir: Some(data_dir),
-                command: Some(Command::Options(options.into())),
+                command: Some(Command::Options(Box::new(options))),
                 ..Default::default()
             }
         } else {
@@ -195,7 +200,10 @@ impl TestRunner {
             CliArgs {
                 config: Some(config_path),
                 data_dir: Some(data_dir),
-                command: self.cli_options.clone().map(Command::Options),
+                command: self
+                    .cli_options
+                    .clone()
+                    .map(|options| Command::Options(Box::new(options))),
                 ..Default::default()
             }
         };
@@ -481,11 +489,15 @@ fn spawn_focusing_client_thread(
                 config,
                 config_options,
                 client_info,
-                None,
-                pane_id_to_focus,
-                false,
-                false,
-                None,
+                zellij_client::ClientStartup {
+                    focus: zellij_client::SessionFocus {
+                        tab_position_to_focus: None,
+                        pane_id_to_focus,
+                        switch_context: None,
+                    },
+                    is_a_reconnect: false,
+                    start_detached_and_exit: false,
+                },
             )
         })
         .unwrap()
@@ -512,11 +524,15 @@ fn spawn_client_thread_with_reconnect(
                 config,
                 config_options,
                 client_info,
-                tab_position_to_focus,
-                pane_id_to_focus,
-                is_a_reconnect,
-                start_detached_and_exit,
-                switch_context,
+                zellij_client::ClientStartup {
+                    focus: zellij_client::SessionFocus {
+                        tab_position_to_focus,
+                        pane_id_to_focus,
+                        switch_context,
+                    },
+                    is_a_reconnect,
+                    start_detached_and_exit,
+                },
             )
         })
         .unwrap()
@@ -541,6 +557,11 @@ impl GuestResizer {
 }
 
 impl TestClient {
+    /// Observe subsequent terminal output without repeatedly replaying screen history.
+    pub fn set_stdout_tap(&self, sender: crossbeam::channel::Sender<Vec<u8>>) {
+        self.fake_client_handle.client_screen.set_stdout_tap(sender);
+    }
+
     pub fn send_stdin(&self, bytes: &[u8]) {
         self.fake_client_handle
             .stdin_tx
@@ -1066,7 +1087,7 @@ impl TestSession {
         let mut written = serialization_progress(&layout_path, session_dir.as_deref());
         loop {
             if let Ok(layout) = std::fs::read_to_string(&layout_path) {
-                let referenced_contents_files_exist = session_dir.as_ref().map_or(true, |dir| {
+                let referenced_contents_files_exist = session_dir.as_ref().is_none_or(|dir| {
                     referenced_contents_files(&layout).all(|name| dir.join(name).exists())
                 });
                 if referenced_contents_files_exist {
@@ -1431,9 +1452,9 @@ fn strip_tip_indication(text: &str) -> String {
 }
 
 fn replace_unique_session_name(text: &str) -> String {
-    regex::Regex::new(r"Zellij \(test-\d+\)")
+    regex::Regex::new(r"Tessera \(test-\d+\)")
         .unwrap()
-        .replace_all(text, "Zellij (test)")
+        .replace_all(text, "Tessera (test)")
         .to_string()
 }
 

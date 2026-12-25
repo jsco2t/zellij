@@ -206,7 +206,7 @@ mod tests {
             },
             Command::Withdraw { id: id.clone() },
         ]);
-        notifier.simple("Zellij", "hello");
+        notifier.simple("Tessera", "hello");
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut seen = vec![];
         while seen.len() < 3 && Instant::now() < deadline {
@@ -218,7 +218,7 @@ mod tests {
             vec![
                 Recorded::Show(id.clone(), content),
                 Recorded::Withdraw(id),
-                Recorded::Simple("Zellij".to_owned(), "hello".to_owned()),
+                Recorded::Simple("Tessera".to_owned(), "hello".to_owned()),
             ]
         );
     }

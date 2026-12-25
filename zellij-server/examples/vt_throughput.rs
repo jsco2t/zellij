@@ -171,21 +171,27 @@ fn new_grid(settings: &Settings) -> Grid {
     Grid::new(
         settings.rows,
         settings.cols,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            width: 8,
-            height: 16,
-        }))),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        zellij_server::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 8,
+                height: 16,
+            }))),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        zellij_server::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        zellij_server::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     )
 }
 
@@ -261,7 +267,7 @@ fn report(name: &str, data: &[u8], settings: &Settings, kitten_framing: bool) {
     let rounds = if settings.show { 1 } else { settings.rounds };
     for _ in 0..rounds {
         let result = run_once(data, settings, kitten_framing);
-        if best.map_or(true, |(time, _, _)| result.0 < time) {
+        if best.is_none_or(|(time, _, _)| result.0 < time) {
             best = Some(result);
         }
     }

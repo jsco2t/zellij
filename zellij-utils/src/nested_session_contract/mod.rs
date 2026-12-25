@@ -1,3 +1,6 @@
+// Prost preserves package and message namespaces in the public wire API.
+#![allow(clippy::module_inception)]
+
 #[cfg(not(feature = "regenerate_protobuf"))]
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),

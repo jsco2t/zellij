@@ -1,6 +1,7 @@
 pub mod attention;
 pub mod cli;
 pub mod client_server_contract;
+pub mod components;
 pub mod consts;
 pub mod data;
 pub mod desktop_integration;
@@ -29,47 +30,25 @@ pub mod setup;
 pub mod shared;
 pub mod structured_render;
 
-// The following modules can't be used when targeting wasm
-#[cfg(not(target_family = "wasm"))]
 pub mod app_control;
-#[cfg(not(target_family = "wasm"))]
 pub mod channels; // Requires tokio
-#[cfg(not(target_family = "wasm"))]
 pub mod common_path;
-#[cfg(not(target_family = "wasm"))]
 pub mod downloader; // Requires tokio
-#[cfg(not(target_family = "wasm"))]
 pub mod ipc; // Requires interprocess
-#[cfg(not(target_family = "wasm"))]
 pub mod logging; // Requires log4rs
-#[cfg(not(target_family = "wasm"))]
 pub mod nested_session;
-#[cfg(not(target_family = "wasm"))]
 pub mod pane_mirror;
 #[cfg(windows)]
 pub mod pipe_access;
 #[cfg(windows)]
 pub mod pipe_pairs;
-#[cfg(not(target_family = "wasm"))]
 pub mod remote_http;
-#[cfg(not(target_family = "wasm"))]
 pub mod remote_mirror;
-#[cfg(not(target_family = "wasm"))]
 pub mod remote_servers;
-#[cfg(not(target_family = "wasm"))]
 pub mod remote_session_tokens;
-#[cfg(not(target_family = "wasm"))]
 pub mod session_index;
-#[cfg(not(target_family = "wasm"))]
 pub mod session_link;
-#[cfg(not(target_family = "wasm"))]
 pub mod sessions;
-#[cfg(not(target_family = "wasm"))]
-pub mod web_authentication_tokens;
-#[cfg(not(target_family = "wasm"))]
-pub mod web_server_commands;
-#[cfg(not(target_family = "wasm"))]
-pub mod web_server_contract;
 
 // TODO(hartan): Remove this re-export for the next minor release.
 pub use ::prost;

@@ -5,9 +5,6 @@ use std::collections::{BTreeMap, VecDeque};
 
 use zellij_tile::prelude::*;
 
-/// A plugin's memory alarms from here: growing past the limit traps it.
-pub const MEMORY_ALARM_PERCENT: u64 = 90;
-
 /// The sections the Plugins tab asks for.
 pub const SECTIONS: [DiagnosticsSection; 2] = [
     DiagnosticsSection::Plugins,
@@ -24,18 +21,12 @@ pub struct PluginRow {
     pub shared_slots: Option<usize>,
     pub instances: u32,
     pub workers: u32,
-    pub bytes: u64,
-    /// The largest instance or worker, which meets the limit first.
-    pub largest: u64,
-    pub limit: u64,
-    /// `largest` against `limit`, 0 to 100.
-    pub fill_percent: u64,
     pub thread: Option<u32>,
     /// This is DevTools itself.
     pub is_self: bool,
 }
 
-/// Plugins closest to the limit first, then the largest.
+/// Native components in stable instance identity order.
 pub fn plugin_rows(report: &DiagnosticsReport, own_id: Option<u32>) -> Vec<PluginRow> {
     let mut rows: Vec<PluginRow> = report
         .plugins
@@ -47,31 +38,12 @@ pub fn plugin_rows(report: &DiagnosticsReport, own_id: Option<u32>) -> Vec<Plugi
             shared_slots: plugin.is_shared.then_some(plugin.slot_ids.len()),
             instances: plugin.instances,
             workers: plugin.workers,
-            bytes: plugin.linear_memory_bytes,
-            largest: plugin.largest_linear_memory_bytes,
-            limit: plugin.linear_memory_limit_bytes,
-            fill_percent: fill_percent(
-                plugin.largest_linear_memory_bytes,
-                plugin.linear_memory_limit_bytes,
-            ),
             thread: plugin.executor_thread,
             is_self: own_id == Some(plugin.plugin_id),
         })
         .collect();
-    rows.sort_by(|a, b| {
-        b.fill_percent
-            .cmp(&a.fill_percent)
-            .then_with(|| b.bytes.cmp(&a.bytes))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    rows.sort_by_key(|row| row.id);
     rows
-}
-
-fn fill_percent(bytes: u64, limit: u64) -> u64 {
-    if limit == 0 {
-        return 0;
-    }
-    (bytes.saturating_mul(100) / limit).min(100)
 }
 
 /// One error, from any plugin, for the Errors view.
@@ -160,8 +132,7 @@ pub fn utc_clock(unix_ms: u64) -> String {
     )
 }
 
-/// `zellij:tab-bar` → `tab-bar`; a file or URL → its file name without
-/// `.wasm`.
+/// Show the registered component name, or the last segment of an unknown location.
 pub fn short_name(location: &str) -> String {
     if let Some(tag) = location.strip_prefix("zellij:") {
         return tag.to_string();
@@ -169,7 +140,7 @@ pub fn short_name(location: &str) -> String {
     let path = location.split(['?', '#']).next().unwrap_or(location);
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let file = file.strip_prefix("file:").unwrap_or(file);
-    let name = file.strip_suffix(".wasm").unwrap_or(file);
+    let name = file;
     if name.is_empty() {
         location.to_string()
     } else {
@@ -204,8 +175,7 @@ pub fn executor_summary(threads: &[ExecutorThreadDiagnostics]) -> (String, bool)
     (parts.join(" · "), contended)
 }
 
-/// Records the Trace view keeps; older ones scroll away. Bounded, since the
-/// plugin lives under the 16 MiB limit too.
+/// Records the Trace view keeps; older ones scroll away to bound UI state.
 pub const TRACE_KEEP: usize = 2000;
 
 /// The Trace view's records. They arrive only while the view is open: that
@@ -981,38 +951,34 @@ mod tests {
 
     const MIB: u64 = 1024 * 1024;
 
-    fn plugin(id: u32, location: &str, bytes: u64, largest: u64) -> PluginDiagnostics {
+    fn plugin(id: u32, location: &str, _bytes: u64, _largest: u64) -> PluginDiagnostics {
         PluginDiagnostics {
             plugin_id: id,
             location: location.to_string(),
             instances: 1,
-            linear_memory_bytes: bytes,
-            largest_linear_memory_bytes: largest,
-            linear_memory_limit_bytes: 16 * MIB,
             executor_thread: Some(0),
             ..Default::default()
         }
     }
 
     #[test]
-    fn rows_put_the_plugin_closest_to_the_limit_first() {
+    fn rows_preserve_identity_and_self_marker() {
         let report = DiagnosticsReport {
             sections: vec![DiagnosticsSection::Plugins],
             plugins: vec![
                 plugin(1, "zellij:tab-bar", 2 * MIB, 2 * MIB),
                 // Bigger in total, but split over three instances.
-                plugin(2, "file:/p/many.wasm", 18 * MIB, 6 * MIB),
-                plugin(3, "file:/p/leaky.wasm", 15 * MIB, 15 * MIB),
+                plugin(2, "file:/p/many", 18 * MIB, 6 * MIB),
+                plugin(3, "file:/p/leaky", 15 * MIB, 15 * MIB),
             ],
             ..Default::default()
         };
         let rows = plugin_rows(&report, Some(1));
         let order: Vec<u32> = rows.iter().map(|row| row.id).collect();
-        assert_eq!(order, vec![3, 2, 1]);
-        assert_eq!(rows[0].fill_percent, 93);
-        assert_eq!(rows[0].name, "leaky");
-        assert!(rows[2].is_self);
-        assert_eq!(rows[2].shared_slots, None);
+        assert_eq!(order, vec![1, 2, 3]);
+        assert_eq!(rows[2].name, "leaky");
+        assert!(rows[0].is_self);
+        assert_eq!(rows[0].shared_slots, None);
     }
 
     #[test]
@@ -1053,7 +1019,7 @@ mod tests {
                 },
                 PluginErrorLog {
                     plugin_id: 4,
-                    location: "file:/p/zellij-devtools.wasm".to_string(),
+                    location: "file:/p/zellij-devtools".to_string(),
                     total: 1,
                     records: vec![record(20, PluginErrorKind::Crashed)],
                 },
@@ -1090,19 +1056,13 @@ mod tests {
     #[test]
     fn names_are_short() {
         assert_eq!(short_name("zellij:status-bar"), "status-bar");
+        assert_eq!(short_name("file:/home/me/plugins/zjstatus"), "zjstatus");
         assert_eq!(
-            short_name("file:/home/me/plugins/zjstatus.wasm"),
-            "zjstatus"
-        );
-        assert_eq!(
-            short_name(r"file:C:\Users\me\target\wasm32-wasip1\debug\zellij-devtools.wasm"),
+            short_name(r"file:C:\Users\me\target\native\debug\zellij-devtools"),
             "zellij-devtools"
         );
-        assert_eq!(
-            short_name("https://example.com/releases/room.wasm?v=2"),
-            "room"
-        );
-        assert_eq!(short_name("file:plain.wasm"), "plain");
+        assert_eq!(short_name("https://example.com/releases/room?v=2"), "room");
+        assert_eq!(short_name("file:plain"), "plain");
         assert_eq!(short_name("https://example.com/"), "https://example.com/");
     }
 

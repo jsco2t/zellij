@@ -43,10 +43,22 @@ fn rendered_text(chunks: &[CharacterChunk]) -> String {
 fn renders_all_expected_content() {
     let style = Style::default();
     let shortcuts = sample_shortcuts();
-    let chunks = guest_modal_chunks(80, 30, 0, 0, &style, "my-session", 1, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "my-session",
+        1,
+        None,
+        &shortcuts,
+    );
     assert_eq!(chunks.len(), 30);
     let rendered = rendered_text(&chunks);
-    assert!(rendered.contains("Nested Zellij session detected: my-session"));
+    assert!(rendered.contains("Nested Tessera session detected: my-session"));
     assert!(rendered.contains("What would you like to do?"));
     assert!(rendered.contains("Zoom in and control this session"));
     assert!(rendered.contains("Control this session on focus"));
@@ -59,7 +71,19 @@ fn renders_all_expected_content() {
 fn renders_resolved_keybindings_as_joined_tokens() {
     let style = Style::default();
     let shortcuts = sample_shortcuts();
-    let chunks = guest_modal_chunks(80, 30, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     let rendered = rendered_text(&chunks);
     assert!(rendered.contains("<Ctrl g> + <o> + <f>"));
     assert!(rendered.contains("<Ctrl o>"));
@@ -69,7 +93,19 @@ fn renders_resolved_keybindings_as_joined_tokens() {
 fn renders_unbound_when_no_keys() {
     let style = Style::default();
     let shortcuts = GuestModalShortcuts::default();
-    let chunks = guest_modal_chunks(80, 30, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     let rendered = rendered_text(&chunks);
     assert!(rendered.contains("<unbound>"));
 }
@@ -80,7 +116,17 @@ fn selection_marker_moves_with_selected_index() {
     let shortcuts = sample_shortcuts();
 
     let first = render_lines(&guest_modal_chunks(
-        80, 30, 0, 0, &style, "s", 0, None, &shortcuts,
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
     ));
     assert!(first
         .iter()
@@ -91,7 +137,17 @@ fn selection_marker_moves_with_selected_index() {
         .any(|line| line.trim_start().starts_with("> 2.")));
 
     let second = render_lines(&guest_modal_chunks(
-        80, 30, 0, 0, &style, "s", 1, None, &shortcuts,
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "s",
+        1,
+        None,
+        &shortcuts,
     ));
     assert!(second
         .iter()
@@ -109,7 +165,19 @@ fn number_column(line: &str, number: &str) -> usize {
 fn options_are_left_justified_within_the_centered_block() {
     let style = Style::default();
     let shortcuts = sample_shortcuts();
-    let chunks = guest_modal_chunks(80, 30, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: 80,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     let lines = render_lines(&chunks);
     let selected_line = lines
         .iter()
@@ -121,7 +189,8 @@ fn options_are_left_justified_within_the_centered_block() {
         "block must be centered with a left pad before the marker"
     );
 
-    for (number, needle) in [("2.", "2.")] {
+    {
+        let (number, needle) = ("2.", "2.");
         let line = lines
             .iter()
             .find(|line| line.trim_start().starts_with(needle))
@@ -138,7 +207,19 @@ fn options_are_left_justified_within_the_centered_block() {
 fn small_columns_render_the_fallback() {
     let style = Style::default();
     let shortcuts = GuestModalShortcuts::default();
-    let chunks = guest_modal_chunks(18, 20, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 20,
+            cols: 18,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     assert_eq!(chunks.len(), 20);
     let rendered = rendered_text(&chunks);
     assert!(rendered.contains("Nested"));
@@ -149,10 +230,22 @@ fn small_columns_render_the_fallback() {
 fn small_rows_render_the_fallback() {
     let style = Style::default();
     let shortcuts = sample_shortcuts();
-    let chunks = guest_modal_chunks(80, 5, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 5,
+            cols: 80,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     assert_eq!(chunks.len(), 5);
     let rendered = rendered_text(&chunks);
-    assert!(rendered.contains("Nested Zellij session"));
+    assert!(rendered.contains("Nested Tessera session"));
     assert!(!rendered.contains("What would you like to do?"));
 }
 
@@ -160,9 +253,33 @@ fn small_rows_render_the_fallback() {
 fn tiny_geometry_does_not_panic() {
     let style = Style::default();
     let shortcuts = GuestModalShortcuts::default();
-    let chunks = guest_modal_chunks(3, 2, 0, 0, &style, "session", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 2,
+            cols: 3,
+        },
+        &style,
+        "session",
+        0,
+        None,
+        &shortcuts,
+    );
     assert_eq!(chunks.len(), 2);
-    let empty = guest_modal_chunks(0, 0, 0, 0, &style, "session", 0, None, &shortcuts);
+    let empty = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 0,
+            cols: 0,
+        },
+        &style,
+        "session",
+        0,
+        None,
+        &shortcuts,
+    );
     assert!(empty.is_empty());
 }
 
@@ -171,7 +288,19 @@ fn every_rendered_row_spans_the_full_width() {
     let style = Style::default();
     let shortcuts = sample_shortcuts();
     let columns = 80;
-    let chunks = guest_modal_chunks(columns, 30, 0, 0, &style, "s", 0, None, &shortcuts);
+    let chunks = guest_modal_chunks(
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 30,
+            cols: columns,
+        },
+        &style,
+        "s",
+        0,
+        None,
+        &shortcuts,
+    );
     for chunk in &chunks {
         let width: usize = chunk.terminal_characters.iter().map(|c| c.width()).sum();
         assert_eq!(width, columns);
@@ -276,10 +405,12 @@ fn hit_test_covers_each_option_title_and_its_explanation() {
     let selected = 1;
     let column = column_inside_block(columns, rows, selected);
     let lines = render_lines(&guest_modal_chunks(
-        columns,
-        rows,
-        0,
-        0,
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows,
+            cols: columns,
+        },
         &Style::default(),
         "session",
         selected,
@@ -317,7 +448,17 @@ fn hovered_option_title_is_italic() {
     let layout = guest_modal_layout(columns, rows, &styles, "session", 0, None, &shortcuts);
     let title_is_italic = |hovered: Option<usize>, option: usize| {
         let chunks = guest_modal_chunks(
-            columns, rows, 0, 0, &style, "session", 0, hovered, &shortcuts,
+            zellij_utils::pane_size::Viewport {
+                x: 0,
+                y: 0,
+                rows,
+                cols: columns,
+            },
+            &style,
+            "session",
+            0,
+            hovered,
+            &shortcuts,
         );
         let row = &chunks[layout.start_row + layout.option_row_ranges[option].start];
         let text: String = row
@@ -351,7 +492,17 @@ fn selected_rows_carry_the_selected_background_rectangle() {
     let selected_option_offset = layout.option_row_ranges[selected].start;
 
     let chunks = guest_modal_chunks(
-        columns, rows, 0, 0, &style, "session", selected, None, &shortcuts,
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows,
+            cols: columns,
+        },
+        &style,
+        "session",
+        selected,
+        None,
+        &shortcuts,
     );
     let selected_row_index = layout.start_row + selected_option_offset;
     let selected_chunk = &chunks[selected_row_index];
@@ -403,7 +554,17 @@ fn unselected_rows_do_not_use_the_selected_background() {
 
     let selected_background = styles.selected_fill.background;
     let chunks = guest_modal_chunks(
-        columns, rows, 0, 0, &style, "session", selected, None, &shortcuts,
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows,
+            cols: columns,
+        },
+        &style,
+        "session",
+        selected,
+        None,
+        &shortcuts,
     );
     let other_row = &chunks[layout.start_row + other_option_offset];
     for character in &other_row.terminal_characters {

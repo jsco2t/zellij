@@ -540,6 +540,7 @@ fn wait_for_renamed_pane(zellij: &TestSession, name_visible: bool) -> GridSnapsh
     zellij.wait_until("the pane renamed", |grid_snapshot| {
         grid_snapshot.status_bar_appears()
             && !grid_snapshot.contains("RENAMING PANE")
+            && !grid_snapshot.contains("Rename pane ")
             && (!name_visible || grid_snapshot.contains(RENAMED))
     })
 }
@@ -582,9 +583,9 @@ fn highlighted_cells_after_searching(content: &str, term: &str, marker: &str) ->
     zellij.send_stdin(&keys::ENTER);
     let grid_snapshot = zellij.wait_until("the match highlighted", |grid_snapshot| {
         grid_snapshot.contains("PgDn|PgUp")
-            && grid_snapshot.row_of_line(marker).map_or(false, |row| {
-                !highlighted_cells(grid_snapshot, row).is_empty()
-            })
+            && grid_snapshot
+                .row_of_line(marker)
+                .is_some_and(|row| !highlighted_cells(grid_snapshot, row).is_empty())
     });
     let row = grid_snapshot
         .row_of_line(marker)
@@ -615,7 +616,7 @@ fn default_mode_keeps_every_cluster_category_at_per_code_point_widths() {
                     && grid_snapshot
                         .lines()
                         .get(row)
-                        .map_or(false, |line| line.starts_with(sample.shown))
+                        .is_some_and(|line| line.starts_with(sample.shown))
             });
             terminal.output(b"|");
         }
@@ -686,7 +687,7 @@ fn a_default_mode_family_emoji_is_erased_written_and_repositioned() {
         grid_snapshot
             .lines()
             .get(3)
-            .map_or(false, |line| line.starts_with(&expected_line))
+            .is_some_and(|line| line.starts_with(&expected_line))
     });
     assert!(
         grid_snapshot.cursor_is_at(col(11).row(3)),
@@ -712,7 +713,7 @@ fn a_family_emoji_in_grapheme_cluster_mode_takes_two_columns() {
             && grid_snapshot
                 .lines()
                 .get(3)
-                .map_or(false, |line| line.starts_with(FAMILY))
+                .is_some_and(|line| line.starts_with(FAMILY))
     });
 
     terminal.output(b"|");
@@ -722,7 +723,7 @@ fn a_family_emoji_in_grapheme_cluster_mode_takes_two_columns() {
             && grid_snapshot
                 .lines()
                 .get(3)
-                .map_or(false, |line| line.starts_with(&expected_line))
+                .is_some_and(|line| line.starts_with(&expected_line))
     });
     let raw_output = zellij.raw_bytes();
     assert!(
@@ -784,7 +785,7 @@ fn clusters_are_counted_as_one_unit_by_default_without_the_program_asking() {
                 && grid_snapshot
                     .lines()
                     .get(3)
-                    .map_or(false, |line| line.starts_with(&expected_line))
+                    .is_some_and(|line| line.starts_with(&expected_line))
         },
     );
     zellij.quit();
@@ -841,7 +842,7 @@ fn widening_at_the_last_column_wraps_the_cluster_whole() {
         grid_snapshot
             .lines()
             .get(4)
-            .map_or(false, |line| line.starts_with(&expected_line))
+            .is_some_and(|line| line.starts_with(&expected_line))
     });
     assert!(
         !grid_snapshot.lines()[3].contains('\u{26a0}'),
@@ -875,7 +876,7 @@ fn vs15_narrows_the_cluster_and_moves_the_cursor_back() {
             && grid_snapshot
                 .lines()
                 .get(5)
-                .map_or(false, |line| line.starts_with("\u{231a}\u{fe0e}X"))
+                .is_some_and(|line| line.starts_with("\u{231a}\u{fe0e}X"))
     });
     zellij.quit();
 }
@@ -1008,9 +1009,10 @@ fn a_floating_pane_over_groups_and_wide_clusters_leaves_no_half_glyphs() {
     floating.output(PROMPT);
     let rows_show_both_borders = |grid_snapshot: &GridSnapshot, rows: &[usize]| {
         rows.iter().all(|row| {
-            grid_snapshot.lines().get(*row).map_or(false, |line| {
-                line.matches('│').count() == 2 && line.starts_with('x')
-            })
+            grid_snapshot
+                .lines()
+                .get(*row)
+                .is_some_and(|line| line.matches('│').count() == 2 && line.starts_with('x'))
         })
     };
     let grid_snapshot = zellij.wait_until("floating pane over the clusters", |grid_snapshot| {
@@ -1300,9 +1302,14 @@ fn pane_rename_with_clusters_keeps_borders_without_pane_frames() {
         "one border separates the panes:\n{}",
         grid_snapshot
     );
-    for row in 1..TERMINAL_SIZE.rows - 2 {
+    for (row, line) in lines
+        .iter()
+        .enumerate()
+        .take(TERMINAL_SIZE.rows - 2)
+        .skip(1)
+    {
         assert_eq!(
-            grapheme_mode_columns_of(&lines[row], &['│']),
+            grapheme_mode_columns_of(line, &['│']),
             expected,
             "the border must stay in one column on row {}:\n{}",
             row,
@@ -1402,9 +1409,10 @@ fn tab_names_with_clusters_keep_tab_widths_and_click_regions() {
         tab_id: Some(0),
     });
     let grid_snapshot = zellij.wait_until("tab renamed through the cli", |grid_snapshot| {
-        grid_snapshot.lines().first().map_or(false, |tab_bar| {
-            tab_bar.contains(&cli_name_shown) && tab_bar.contains("Tab #2")
-        })
+        grid_snapshot
+            .lines()
+            .first()
+            .is_some_and(|tab_bar| tab_bar.contains(&cli_name_shown) && tab_bar.contains("Tab #2"))
     });
 
     click_on(&zellij, &grid_snapshot, 0, &cli_name_shown);
@@ -1439,10 +1447,11 @@ fn tab_names_with_clusters_keep_tab_widths_and_click_regions() {
     let grid_snapshot = zellij.wait_until("tab renamed by typing", |grid_snapshot| {
         grid_snapshot.status_bar_appears()
             && !grid_snapshot.contains("RENAMING TAB")
+            && !grid_snapshot.contains("Rename tab ")
             && grid_snapshot
                 .lines()
                 .first()
-                .map_or(false, |tab_bar| tab_bar.contains(RENAMED))
+                .is_some_and(|tab_bar| tab_bar.contains(RENAMED))
     });
     assert_name_kept_whole(&grid_snapshot.lines()[0]);
     click_on_offset(&zellij, &grid_snapshot, 0, "Tab #2", 4);
@@ -1453,10 +1462,11 @@ fn tab_names_with_clusters_keep_tab_widths_and_click_regions() {
                 && !grid_snapshot.contains("first-tab-content")
                 && grid_snapshot.status_bar_appears()
                 && !grid_snapshot.contains("RENAMING TAB")
+                && !grid_snapshot.contains("Rename tab ")
                 && grid_snapshot
                     .lines()
                     .first()
-                    .map_or(false, |tab_bar| tab_bar.contains(RENAMED))
+                    .is_some_and(|tab_bar| tab_bar.contains(RENAMED))
         },
     );
     assert!(
@@ -1489,9 +1499,10 @@ fn the_compact_bar_cuts_a_too_wide_active_tab_with_an_ellipsis() {
         tab_id: Some(0),
     });
     let grid_snapshot = zellij.wait_until("compact bar cut the active tab", |grid_snapshot| {
-        grid_snapshot.lines().last().map_or(false, |bar| {
-            bar.contains("LONG") && bar.contains('\u{2026}')
-        })
+        grid_snapshot
+            .lines()
+            .last()
+            .is_some_and(|bar| bar.contains("LONG") && bar.contains('\u{2026}'))
     });
     let bar = grid_snapshot.lines().last().cloned().unwrap();
     assert!(
@@ -1524,18 +1535,20 @@ fn terminal_titles_with_clusters_show_in_frames_and_are_cut_on_cluster_boundarie
     let right_title = format!("T2{}{}", FLAG, KSSA);
     right.output(format!("\x1b]2;{}\x07", right_title).as_bytes());
     let grid_snapshot = zellij.wait_until("titles shown in the frames", |grid_snapshot| {
-        grid_snapshot.lines().get(1).map_or(false, |row| {
-            row.contains(&left_title) && row.contains(&right_title)
-        })
+        grid_snapshot
+            .lines()
+            .get(1)
+            .is_some_and(|row| row.contains(&left_title) && row.contains(&right_title))
     });
     assert_frame_row_lines_up(&grid_snapshot, 1, &['│'], 2);
 
     let long_title_start = format!("L{}", FAMILY);
     left.output(format!("\x1b]2;L{}TAIL\x07", FAMILY.repeat(40)).as_bytes());
     let grid_snapshot = zellij.wait_until("long title cut", |grid_snapshot| {
-        grid_snapshot.lines().get(1).map_or(false, |row| {
-            row.contains(&long_title_start) && !row.contains(&left_title)
-        })
+        grid_snapshot
+            .lines()
+            .get(1)
+            .is_some_and(|row| row.contains(&long_title_start) && !row.contains(&left_title))
     });
     let title_row = grid_snapshot.lines()[1].clone();
     assert!(

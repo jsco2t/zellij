@@ -58,7 +58,7 @@ impl KeyShortcut {
             KeyAction::Tmux => String::from("TMUX"),
         }
     }
-    pub fn with_shortened_modifiers(&self, common_modifiers: &Vec<KeyModifier>) -> String {
+    pub fn with_shortened_modifiers(&self, common_modifiers: &[KeyModifier]) -> String {
         let key = match &self.key {
             Some(k) => k.strip_common_modifiers(common_modifiers),
             None => return String::from("?"),
@@ -80,7 +80,7 @@ impl KeyShortcut {
             format!("{} {}", shortened_modifiers, key.bare_key)
         }
     }
-    pub fn letter_shortcut(&self, common_modifiers: &Vec<KeyModifier>) -> String {
+    pub fn letter_shortcut(&self, common_modifiers: &[KeyModifier]) -> String {
         let key = match &self.key {
             Some(k) => k.strip_common_modifiers(common_modifiers),
             None => return String::from("?"),
@@ -97,10 +97,7 @@ impl KeyShortcut {
         self.action
     }
     pub fn is_selected(&self) -> bool {
-        match self.mode {
-            KeyMode::Selected => true,
-            _ => false,
-        }
+        matches!(self.mode, KeyMode::Selected)
     }
     pub fn short_text(&self) -> String {
         match self.action {
@@ -166,7 +163,7 @@ pub(crate) fn segment(
 fn mode_shortcut(
     key: &KeyShortcut,
     separator: &str,
-    common_modifiers: &Vec<KeyModifier>,
+    common_modifiers: &[KeyModifier],
     first_tile: bool,
     key_binding: String,
     with_hint: bool,
@@ -183,22 +180,22 @@ fn mode_shortcut(
                 (SegmentRole::Bracket, "> ".to_owned()),
                 (SegmentRole::Hint, format!("{} ", key_hint)),
             ],
-            display_width(&start_separator)
+            display_width(start_separator)
                 + 2
                 + display_width(&key_binding)
                 + 2
                 + display_width(&key_hint)
                 + 1
-                + display_width(&separator),
+                + display_width(separator),
         )
     } else {
         (
             vec![(SegmentRole::Key, format!(" {} ", key_binding))],
-            display_width(&separator)
+            display_width(separator)
                 + 1
                 + display_width(&key_binding)
                 + 1
-                + display_width(&separator),
+                + display_width(separator),
         )
     };
     LinePart {
@@ -211,7 +208,7 @@ fn mode_shortcut(
 fn long_mode_shortcut(
     key: &KeyShortcut,
     separator: &str,
-    common_modifiers: &Vec<KeyModifier>,
+    common_modifiers: &[KeyModifier],
     first_tile: bool,
 ) -> LinePart {
     let key_binding = match (&key.mode, &key.key) {
@@ -232,7 +229,7 @@ fn long_mode_shortcut(
 fn shortened_modifier_shortcut(
     key: &KeyShortcut,
     separator: &str,
-    common_modifiers: &Vec<KeyModifier>,
+    common_modifiers: &[KeyModifier],
     first_tile: bool,
 ) -> LinePart {
     let key_binding = match (&key.mode, &key.key) {
@@ -253,7 +250,7 @@ fn shortened_modifier_shortcut(
 fn short_mode_shortcut(
     key: &KeyShortcut,
     separator: &str,
-    common_modifiers: &Vec<KeyModifier>,
+    common_modifiers: &[KeyModifier],
     first_tile: bool,
 ) -> LinePart {
     let key_binding = match (&key.mode, &key.key) {
@@ -359,7 +356,7 @@ fn swap_layout_status(
                 &[(SegmentRole::Hint, swap_layout_name.clone())],
             );
             let (part, full_len) = if mode_info.mode == InputMode::Locked {
-                (format!("{}", swap_layout_indicator), swap_layout_name_len)
+                (swap_layout_indicator.to_string(), swap_layout_name_len)
             } else {
                 (
                     format!(
@@ -473,7 +470,7 @@ pub fn superkey(
         common_modifiers,
         LinePart {
             part: PaintedLine(&[prefix, suffix_separator]).opaque(),
-            len: display_width(&prefix_text) + display_width(&separator),
+            len: display_width(&prefix_text) + display_width(separator),
             ..Default::default()
         },
     )
@@ -520,12 +517,9 @@ fn get_key_shortcut_for_mode<'a>(
         InputMode::Scroll | InputMode::Search | InputMode::EnterSearch => KeyAction::Search,
         InputMode::Session | InputMode::RenameSession => KeyAction::Session,
     };
-    for shortcut in shortcuts.iter_mut() {
-        if shortcut.action == key_action {
-            return Some(shortcut);
-        }
-    }
-    None
+    shortcuts
+        .iter_mut()
+        .find(|shortcut| shortcut.action == key_action)
 }
 
 pub fn first_line(
@@ -675,7 +669,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -689,7 +683,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -703,7 +697,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -713,7 +707,7 @@ mod tests {
     fn long_mode_shortcut_selected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
@@ -727,7 +721,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], true);
+        let ret = long_mode_shortcut(&key, "+", &[], true);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -741,7 +735,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], false);
+        let ret = long_mode_shortcut(&key, "+", &[KeyModifier::Ctrl], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -755,7 +749,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <Ctrl 0> SESSION ".to_string());
@@ -769,7 +763,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -779,7 +773,7 @@ mod tests {
     fn long_mode_shortcut_disabled_without_binding() {
         let key = KeyShortcut::new(KeyMode::Disabled, KeyAction::Session, None);
 
-        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = long_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <> SESSION ".to_string());
@@ -793,7 +787,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
 
-        let ret = long_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], true);
+        let ret = long_mode_shortcut(&key, "+", &[KeyModifier::Ctrl], true);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " <0> SESSION ".to_string());
@@ -807,7 +801,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -821,7 +815,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " Ctrl 0 ".to_string());
@@ -835,7 +829,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], false);
+        let ret = short_mode_shortcut(&key, "+", &[KeyModifier::Ctrl], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -849,7 +843,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], true);
+        let ret = short_mode_shortcut(&key, "+", &[], true);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -863,7 +857,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -877,7 +871,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -891,7 +885,7 @@ mod tests {
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, " 0 ".to_string());
@@ -901,7 +895,7 @@ mod tests {
     fn short_mode_shortcut_selected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
@@ -911,7 +905,7 @@ mod tests {
     fn short_mode_shortcut_unselected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Unselected, KeyAction::Session, None);
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
@@ -921,7 +915,7 @@ mod tests {
     fn short_mode_shortcut_unselected_alternate_without_binding() {
         let key = KeyShortcut::new(KeyMode::UnselectedAlternate, KeyAction::Session, None);
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
@@ -931,7 +925,7 @@ mod tests {
     fn short_mode_shortcut_disabled_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
 
-        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = short_mode_shortcut(&key, "+", &[], false);
         let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());

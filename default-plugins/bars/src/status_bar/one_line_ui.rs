@@ -569,12 +569,11 @@ fn render_mode_key_indicators(
         },
         None => {
             if let Some(default_keys) = default_keys.get(&help.mode) {
-                let full_shortcut_list = full_modes_shortcut_list(&default_keys, help);
+                let full_shortcut_list = full_modes_shortcut_list(default_keys, help);
                 if line_part_to_render.len + full_shortcut_list.len <= max_len {
                     line_part_to_render.append(&full_shortcut_list);
                 } else {
-                    let shortened_shortcut_list =
-                        shortened_modes_shortcut_list(&default_keys, help);
+                    let shortened_shortcut_list = shortened_modes_shortcut_list(default_keys, help);
                     if line_part_to_render.len + shortened_shortcut_list.len <= max_len {
                         line_part_to_render.append(&shortened_shortcut_list);
                     }
@@ -603,7 +602,7 @@ fn full_inline_keys_modes_shortcut_list(
             key.key
                 .as_ref()
                 .map(|k| vec![k.clone()])
-                .unwrap_or_else(|| vec![]),
+                .unwrap_or_else(std::vec::Vec::new),
             is_selected,
             stripped_modifiers,
         );
@@ -625,7 +624,7 @@ fn shortened_inline_keys_modes_shortcut_list(
             key.key
                 .as_ref()
                 .map(|k| vec![k.clone()])
-                .unwrap_or_else(|| vec![]),
+                .unwrap_or_else(std::vec::Vec::new),
             is_selected,
             stripped_modifiers,
         );
@@ -644,7 +643,7 @@ fn full_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInfo) ->
             &key.key
                 .as_ref()
                 .map(|k| vec![k.clone()])
-                .unwrap_or_else(|| vec![]),
+                .unwrap_or_else(std::vec::Vec::new),
             is_selected,
             Some(3),
         ));
@@ -662,7 +661,7 @@ fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInf
             &key.key
                 .as_ref()
                 .map(|k| vec![k.clone()])
-                .unwrap_or_else(|| vec![]),
+                .unwrap_or_else(std::vec::Vec::new),
             is_selected,
             Some(3),
         ));
@@ -673,30 +672,23 @@ fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInf
 fn common_modifiers_in_all_modes(
     key_shortcuts: &HashMap<InputMode, Vec<KeyShortcut>>,
 ) -> Option<Vec<KeyModifier>> {
-    let Some(mut common_modifiers) = key_shortcuts.iter().next().and_then(|k| {
+    let mut common_modifiers = key_shortcuts.iter().next().and_then(|k| {
         k.1.iter()
             .next()
             .and_then(|k| k.get_key().map(|k| k.key_modifiers.clone()))
-    }) else {
-        return None;
-    };
-    for (_mode, key_shortcuts) in key_shortcuts {
+    })?;
+    for key_shortcuts in key_shortcuts.values() {
         if key_shortcuts.is_empty() {
             return None;
         }
-        let Some(mut common_modifiers_for_mode) = key_shortcuts
+        let mut common_modifiers_for_mode = key_shortcuts
             .iter()
             .next()
             .unwrap()
             .get_key()
-            .map(|k| k.key_modifiers.clone())
-        else {
-            return None;
-        };
+            .map(|k| k.key_modifiers.clone())?;
         for key in key_shortcuts {
-            let Some(key) = key.get_key() else {
-                return None;
-            };
+            let key = key.get_key()?;
             common_modifiers_for_mode = common_modifiers_for_mode
                 .intersection(&key.key_modifiers)
                 .cloned()
@@ -716,7 +708,7 @@ fn common_modifiers_in_all_modes(
 fn render_common_modifiers(
     palette: &ColoredElements,
     mode_info: &ModeInfo,
-    common_modifiers: &Vec<KeyModifier>,
+    common_modifiers: &[KeyModifier],
     line_part_to_render: &mut LinePart,
     separator: &str,
 ) {
@@ -750,7 +742,7 @@ fn render_common_modifiers(
         PaintedLine(&[palette.superkey_suffix_separator.paint(separator)]).opaque();
     line_part_to_render.part =
         format!("{}{}{}", line_part_to_render.part, prefix, suffix_separator);
-    line_part_to_render.len += prefix_text_len + display_width(&separator);
+    line_part_to_render.len += prefix_text_len + display_width(separator);
 }
 
 fn render_session_hint(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
@@ -787,7 +779,7 @@ fn render_secondary_info(
 ) -> Option<LinePart> {
     let mut secondary_info = LinePart::default();
     let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
-    let secondary_keybinds = secondary_keybinds(&help, tab_info, max_len);
+    let secondary_keybinds = secondary_keybinds(help, tab_info, max_len);
     secondary_info.append(&secondary_keybinds);
     let remaining_space = max_len.saturating_sub(secondary_info.len).saturating_sub(1);
     let mut padding = String::new();
@@ -830,7 +822,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let mut new_pane_key_to_display = new_pane_action_key
         .iter()
         .find(|k| k.is_key_with_alt_modifier(BareKey::Char('n')))
-        .or_else(|| new_pane_action_key.iter().next());
+        .or_else(|| new_pane_action_key.first());
     let new_pane_key_to_display =
         if let Some(new_pane_key_to_display) = new_pane_key_to_display.take() {
             vec![new_pane_key_to_display.clone()]
@@ -848,7 +840,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let resize_increase_key = resize_increase_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Char('+'))
-        .or_else(|| resize_increase_action_key.iter().next());
+        .or_else(|| resize_increase_action_key.first());
     let resize_decrease_action_key = action_key(
         binds,
         &[Action::Resize {
@@ -859,7 +851,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let resize_decrease_key = resize_decrease_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Char('-'))
-        .or_else(|| resize_decrease_action_key.iter().next());
+        .or_else(|| resize_decrease_action_key.first());
     let mut resize_shortcuts = vec![];
     if let Some(resize_increase_key) = resize_increase_key {
         resize_shortcuts.push(resize_increase_key.clone());
@@ -879,7 +871,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let move_focus_left_key = move_focus_left_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Left)
-        .or_else(|| move_focus_left_action_key.iter().next());
+        .or_else(|| move_focus_left_action_key.first());
     if let Some(move_focus_left_key) = move_focus_left_key {
         move_focus_shortcuts.push(move_focus_left_key.clone());
     }
@@ -892,7 +884,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let move_focus_left_key = move_focus_left_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Down)
-        .or_else(|| move_focus_left_action_key.iter().next());
+        .or_else(|| move_focus_left_action_key.first());
     if let Some(move_focus_left_key) = move_focus_left_key {
         move_focus_shortcuts.push(move_focus_left_key.clone());
     }
@@ -905,7 +897,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let move_focus_left_key = move_focus_left_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Up)
-        .or_else(|| move_focus_left_action_key.iter().next());
+        .or_else(|| move_focus_left_action_key.first());
     if let Some(move_focus_left_key) = move_focus_left_key {
         move_focus_shortcuts.push(move_focus_left_key.clone());
     }
@@ -918,7 +910,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let move_focus_left_key = move_focus_left_action_key
         .iter()
         .find(|k| k.bare_key == BareKey::Right)
-        .or_else(|| move_focus_left_action_key.iter().next());
+        .or_else(|| move_focus_left_action_key.first());
     if let Some(move_focus_left_key) = move_focus_left_key {
         move_focus_shortcuts.push(move_focus_left_key.clone());
     }
@@ -927,7 +919,7 @@ fn secondary_keybinds(help: &ModeInfo, tab_info: Option<&TabInfo>, max_len: usiz
     let mut toggle_floating_action_key = toggle_floating_action_key
         .iter()
         .find(|k| k.is_key_with_alt_modifier(BareKey::Char('f')))
-        .or_else(|| toggle_floating_action_key.iter().next());
+        .or_else(|| toggle_floating_action_key.first());
     let toggle_floating_key_to_display =
         if let Some(toggle_floating_key_to_display) = toggle_floating_action_key.take() {
             vec![toggle_floating_key_to_display.clone()]
@@ -1167,7 +1159,7 @@ fn label_ranges(
         if index > 0 {
             col += separator_width;
         }
-        let end = col + display_width(&label);
+        let end = col + display_width(label);
         ranges.push((col, end));
         col = end;
     }
@@ -1225,7 +1217,7 @@ fn hovered_inline_ribbon(
 fn add_shortcut(
     help: &ModeInfo,
     text: &str,
-    keys: &Vec<KeyWithModifier>,
+    keys: &[KeyWithModifier],
     selected: bool,
     key_color_index: Option<usize>,
 ) -> LinePart {
@@ -1237,23 +1229,23 @@ fn add_shortcut(
 
     let targets = key_targets(help, keys, &[]);
     let hover = hint_hover(help, &targets);
-    let (key_part, key_ranges) = style_key_with_modifier(&keys, key_color_index, dimmed, hover.key);
+    let (key_part, key_ranges) = style_key_with_modifier(keys, key_color_index, dimmed, hover.key);
     ret.append(&key_part);
     let supports_arrow_fonts = !help.capabilities.arrow_fonts;
     let ribbon = if hover.any() {
-        serialize_ribbon(&Text::from(format!("{}", text)).hovered())
+        serialize_ribbon(&Text::from(text.to_string()).hovered())
     } else if dimmed {
-        serialize_ribbon(&Text::from(format!("{}", text)).disabled())
+        serialize_ribbon(&Text::from(text.to_string()).disabled())
     } else if selected {
-        serialize_ribbon(&Text::from(format!("{}", text)).selected())
+        serialize_ribbon(&Text::from(text.to_string()).selected())
     } else {
-        serialize_ribbon(&Text::from(format!("{}", text)))
+        serialize_ribbon(&Text::from(text.to_string()))
     };
     ret.part = format!("{}{}", ret.part, ribbon);
     ret.len += if supports_arrow_fonts {
-        display_width(&text) + 4
+        display_width(text) + 4
     } else {
-        display_width(&text) + 2
+        display_width(text) + 2
     };
     ret.clicks = hint_clicks(&targets, &key_ranges, ret.len);
     ret
@@ -1298,13 +1290,13 @@ fn add_shortcut_with_inline_key(
     ret.part = ribbon;
     let supports_arrow_fonts = !capabilities.arrow_fonts;
     ret.len += if supports_arrow_fonts {
-        display_width(&text) + display_width(&key_string) + 7
+        display_width(text) + display_width(&key_string) + 7
     } else {
-        display_width(&text) + display_width(&key_string) + 5
+        display_width(text) + display_width(&key_string) + 5
     };
     let key_ranges = label_ranges(
         &labels,
-        display_width(&key_separator),
+        display_width(key_separator),
         ribbon_content_offset(help) + 1,
     );
     ret.clicks = hint_clicks(&targets, &key_ranges, ret.len);
@@ -1331,20 +1323,20 @@ fn add_shortcut_with_key_only(
 
     let ribbon = if hover.any() {
         serialize_ribbon(
-            &Text::from(format!("{}", key_string))
+            &Text::from(key_string.to_string())
                 .color_range(0, ..)
                 .hovered(),
         )
     } else if help.session_dimmed.unwrap_or(false) {
-        serialize_ribbon(&Text::from(format!("{}", key_string)).disabled())
+        serialize_ribbon(&Text::from(key_string.to_string()).disabled())
     } else if is_selected {
         serialize_ribbon(
-            &Text::from(format!("{}", key_string))
+            &Text::from(key_string.to_string())
                 .color_range(0, ..)
                 .selected(),
         )
     } else {
-        serialize_ribbon(&Text::from(format!("{}", key_string)).color_range(0, ..))
+        serialize_ribbon(&Text::from(key_string.to_string()).color_range(0, ..))
     };
     ret.part = ribbon;
     ret.len += if supports_arrow_fonts {
@@ -1573,7 +1565,6 @@ fn get_keys_and_hints(mi: &ModeInfo) -> Vec<(String, String, Vec<KeyWithModifier
         (s("Rename"), s("Rename"),
             single_action_key(&km, &[A::SwitchToMode{input_mode: IM::RenameSession}, A::SessionNameInput{input: vec![0]}])),
         (s("Session Manager"), s("Manager"), session_manager_key(&km)),
-        (s("Share"), s("Share"), share_key(&km)),
         (s("Settings"), s("Settings"), configuration_key(&km)),
         (s("Layout Manager"), s("Layouts"), layout_manager_key(&km)),
         (s("Plugin Manager"), s("Plugins"), plugin_manager_key(&km)),
@@ -1632,9 +1623,9 @@ fn best_effort_shortcut_list(help: &ModeInfo, max_len: usize) -> LinePart {
     let keys_and_hints = get_keys_and_hints(help);
     for (_, short, keys) in keys_and_hints.into_iter() {
         let shortcut = add_shortcut(help, &short, &keys.to_vec(), false, Some(2));
-        if line_part.len + shortcut.len + display_width(&MORE_MSG) > max_len {
+        if line_part.len + shortcut.len + display_width(MORE_MSG) > max_len {
             line_part.part = format!("{}{}", line_part.part, MORE_MSG);
-            line_part.len += display_width(&MORE_MSG);
+            line_part.len += display_width(MORE_MSG);
             break;
         } else {
             line_part.append(&shortcut);
@@ -1666,25 +1657,6 @@ fn session_manager_key(keymap: &[(KeyWithModifier, Vec<Action>)]) -> Vec<KeyWith
         let has_match = acvec
             .iter()
             .find(|a| a.launches_plugin("session-manager"))
-            .is_some();
-        if has_match {
-            Some(key.clone())
-        } else {
-            None
-        }
-    });
-    if let Some(matching) = matching.take() {
-        vec![matching]
-    } else {
-        vec![]
-    }
-}
-
-fn share_key(keymap: &[(KeyWithModifier, Vec<Action>)]) -> Vec<KeyWithModifier> {
-    let mut matching = keymap.iter().find_map(|(key, acvec)| {
-        let has_match = acvec
-            .iter()
-            .find(|a| a.launches_plugin("zellij:share"))
             .is_some();
         if has_match {
             Some(key.clone())
@@ -1854,7 +1826,7 @@ fn style_key_with_modifier(
             color_index,
             dimmed,
         ));
-        len += display_width(&text);
+        len += display_width(text);
         (start, len)
     };
 

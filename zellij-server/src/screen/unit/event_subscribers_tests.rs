@@ -33,7 +33,7 @@ fn pane(id: u32, tab_id: usize, title: &str) -> CliPaneState {
 fn client(client_id: u32, tab_id: usize, pane_id: u32, mode: &str) -> CliClientState {
     CliClientState {
         client_id,
-        is_web_client: false,
+
         tab_id: Some(tab_id),
         pane_id: Some(PaneId::Terminal(pane_id)),
         mode: Some(mode.to_owned()),
@@ -227,10 +227,7 @@ fn clients_attach_detach_and_change_mode() {
                 mode: "locked".to_owned(),
                 previous_mode: Some("normal".to_owned()),
             },
-            CliEvent::ClientAttached {
-                client_id: 3,
-                is_web_client: false,
-            },
+            CliEvent::ClientAttached { client_id: 3 },
             CliEvent::TabFocused {
                 client_id: 3,
                 tab_id: 0,

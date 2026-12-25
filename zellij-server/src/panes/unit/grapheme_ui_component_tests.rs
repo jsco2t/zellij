@@ -18,18 +18,24 @@ fn grapheme_grid() -> Grid {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     grid.grapheme_mode = true;
     grid.ui_components_enabled = true;

@@ -703,7 +703,7 @@ mod tests {
         match compare(expected, &redraw()) {
             None => {
                 eprintln!(
-                    "zellij-terminal: {:?} differed from its golden at {} but matched when drawn \
+                    "tessera-terminal: {:?} differed from its golden at {} but matched when drawn \
                      again from a fresh upload, so the GPU produced different pixels for the same work",
                     what, first_difference
                 );
@@ -802,7 +802,7 @@ mod tests {
         fn refreshed(retained: &mut RetainedScene, state: &TerminalState, cache: &mut GlyphCache) {
             retained.refresh(
                 SceneInputs {
-                    state: state,
+                    state,
                     phase: BlinkPhase::On,
                     paints: &Paints::default(),
                     cursor: CursorOptions::default(),

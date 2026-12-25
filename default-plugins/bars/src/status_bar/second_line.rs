@@ -42,7 +42,7 @@ fn full_length_shortcut(
 
 fn locked_interface_indication() -> LinePart {
     let locked_text = " -- INTERFACE LOCKED -- ";
-    let locked_text_len = display_width(&locked_text);
+    let locked_text_len = display_width(locked_text);
     let text_color = Ink::Base;
     let locked_styled_text = PaintStyle::new().fg(text_color).bold().paint(locked_text);
     LinePart {
@@ -295,13 +295,13 @@ fn best_effort_shortcut_list_nonstandard_mode(help: &ModeInfo, max_len: usize) -
 
     for (_, short, keys) in keys_and_hints.into_iter() {
         let new_line_part = add_shortcut(help, &line_part, &short, keys.to_vec());
-        if new_line_part.len + display_width(&MORE_MSG) > max_len {
+        if new_line_part.len + display_width(MORE_MSG) > max_len {
             line_part.part = format!(
                 "{}{}",
                 line_part.part,
                 PaintedLine(&[PaintStyle::new().paint(MORE_MSG)])
             );
-            line_part.len += display_width(&MORE_MSG);
+            line_part.len += display_width(MORE_MSG);
             break;
         }
         line_part = new_line_part;
@@ -441,10 +441,10 @@ pub fn fullscreen_panes_to_hide(panes_to_hide: usize) -> LinePart {
     let puls = "+ ";
     let panes = panes_to_hide.to_string();
     let hide = " hidden panes";
-    let len = display_width(&fullscreen)
-        + display_width(&puls)
+    let len = display_width(fullscreen)
+        + display_width(puls)
         + display_width(&panes)
-        + display_width(&hide)
+        + display_width(hide)
         + 5;
     LinePart {
         part: format!(
@@ -495,14 +495,14 @@ pub fn floating_panes_are_visible(mode_info: &ModeInfo) -> LinePart {
     let p_right_separator = "> ";
     let to_hide = "to hide.";
 
-    let len = display_width(&floating_panes)
-        + display_width(&press)
+    let len = display_width(floating_panes)
+        + display_width(press)
         + display_width(&pane_mode)
-        + display_width(&plus)
-        + display_width(&p_left_separator)
+        + display_width(plus)
+        + display_width(p_left_separator)
         + display_width(&p)
-        + display_width(&p_right_separator)
-        + display_width(&to_hide)
+        + display_width(p_right_separator)
+        + display_width(to_hide)
         + 5;
     LinePart {
         part: format!(
@@ -543,11 +543,11 @@ pub fn locked_fullscreen_panes_to_hide(panes_to_hide: usize) -> LinePart {
     let puls = "+ ";
     let panes = panes_to_hide.to_string();
     let hide = " hidden panes";
-    let len = display_width(&locked_text)
-        + display_width(&fullscreen)
-        + display_width(&puls)
+    let len = display_width(locked_text)
+        + display_width(fullscreen)
+        + display_width(puls)
         + display_width(&panes)
-        + display_width(&hide)
+        + display_width(hide)
         + 5;
     LinePart {
         part: format!(
@@ -573,7 +573,7 @@ pub fn locked_floating_panes_are_visible() -> LinePart {
     let locked_text = " -- INTERFACE LOCKED -- ";
     let floating_panes = "FLOATING PANES VISIBLE";
 
-    let len = display_width(&locked_text) + display_width(&floating_panes);
+    let len = display_width(locked_text) + display_width(floating_panes);
     LinePart {
         part: format!(
             "{}{}{}{}",

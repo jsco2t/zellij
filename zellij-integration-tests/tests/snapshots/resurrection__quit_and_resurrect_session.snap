@@ -2,7 +2,7 @@
 source: zellij-integration-tests/tests/resurrection.rs
 expression: normalized(&grid_snapshot)
 ---
- Zellij (test)  alpha  beta  + 
+ Tessera (test)  alpha  beta  + 
                            Pane #1                         │                           Pane #2
                                                            │█
                                                            │

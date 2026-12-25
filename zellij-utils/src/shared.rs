@@ -1,12 +1,9 @@
 //! Some general utility functions.
 
-use std::net::{IpAddr, Ipv4Addr};
 use std::{iter, str::from_utf8};
 
 use crate::data::{Palette, PaletteColor, PaletteSource, ThemeHue};
 use crate::envs::get_session_name;
-use crate::errors::prelude::*;
-use crate::input::options::Options;
 use colorsys::{Ansi256, Rgb};
 use strip_ansi_escapes::strip;
 use unicode_width::UnicodeWidthStr;
@@ -133,15 +130,25 @@ pub fn truncate_ansi_line_to_width(line: &str, columns: usize) -> String {
     out
 }
 
-pub fn make_terminal_title(pane_title: &str) -> String {
+pub fn make_terminal_title(pane_title: &str, hostname: Option<&str>) -> String {
+    terminal_title(pane_title, get_session_name().ok().as_deref(), hostname)
+}
+
+fn terminal_title(pane_title: &str, session_name: Option<&str>, hostname: Option<&str>) -> String {
+    let hostname = hostname.map(crate::graphemes::strip_control_characters);
+    let prefix = hostname
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("[{name}] "))
+        .unwrap_or_default();
     let pane_title = crate::graphemes::strip_control_characters(pane_title);
     format!(
-        "\u{1b}]0;{}{}\u{07}",
-        get_session_name()
+        "\u{1b}]0;{}{}{}\u{07}",
+        prefix,
+        session_name
             .map(|n| {
-                let n = crate::graphemes::strip_control_characters(&n).into_owned();
+                let n = crate::graphemes::strip_control_characters(n).into_owned();
                 if pane_title.is_empty() {
-                    format!("{}", n)
+                    n.to_string()
                 } else {
                     format!("{} | ", n)
                 }
@@ -288,140 +295,6 @@ pub fn version_number(mut version: &str) -> usize {
     version_number
 }
 
-pub fn web_server_base_url(
-    web_server_ip: IpAddr,
-    web_server_port: u16,
-    has_certificate: bool,
-    enforce_https_for_localhost: bool,
-    dangerously_allow_web_serving_without_a_certificate: bool,
-) -> String {
-    let is_loopback = match web_server_ip {
-        IpAddr::V4(ipv4) => ipv4.is_loopback(),
-        IpAddr::V6(ipv6) => ipv6.is_loopback(),
-    };
-
-    let serves_plain_http = !has_certificate
-        && if is_loopback {
-            !enforce_https_for_localhost
-        } else {
-            dangerously_allow_web_serving_without_a_certificate
-        };
-    let url_prefix = if serves_plain_http { "http" } else { "https" };
-    format!("{}://{}:{}", url_prefix, web_server_ip, web_server_port)
-}
-
-pub fn web_server_base_url_from_config(config_options: Options) -> String {
-    let web_server_ip = config_options
-        .web_server_ip
-        .unwrap_or_else(|| IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
-    let web_server_port = config_options.web_server_port.unwrap_or_else(|| 8082);
-    let has_certificate =
-        config_options.web_server_cert.is_some() && config_options.web_server_key.is_some();
-    let enforce_https_for_localhost = config_options.enforce_https_for_localhost.unwrap_or(false);
-    let dangerously_allow_web_serving_without_a_certificate = config_options
-        .dangerously_allow_web_serving_without_a_certificate
-        .unwrap_or(false);
-    web_server_base_url(
-        web_server_ip,
-        web_server_port,
-        has_certificate,
-        enforce_https_for_localhost,
-        dangerously_allow_web_serving_without_a_certificate,
-    )
-}
-
-pub struct ServerAddress {
-    pub ip: String,
-    pub port: u16,
-}
-
-pub fn parse_base_url(url: &str) -> Result<ServerAddress> {
-    let url = url::Url::parse(url)?;
-    let ip = url
-        .host_str()
-        .ok_or_else(|| anyhow!("No host in URL"))?
-        .to_string();
-    let port = url
-        .port_or_known_default()
-        .ok_or_else(|| anyhow!("No port in URL"))?;
-
-    Ok(ServerAddress { ip, port })
-}
-
-#[cfg(test)]
-mod web_server_base_url_tests {
-    use super::*;
-
-    fn remote() -> IpAddr {
-        IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0))
-    }
-
-    fn localhost() -> IpAddr {
-        IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))
-    }
-
-    #[test]
-    fn non_loopback_without_certificate_uses_https_by_default() {
-        assert_eq!(
-            web_server_base_url(remote(), 8082, false, false, false),
-            "https://0.0.0.0:8082"
-        );
-    }
-
-    #[test]
-    fn non_loopback_without_certificate_uses_http_when_dangerously_allowed() {
-        assert_eq!(
-            web_server_base_url(remote(), 8082, false, false, true),
-            "http://0.0.0.0:8082"
-        );
-    }
-
-    #[test]
-    fn non_loopback_with_certificate_uses_https_when_dangerously_allowed() {
-        assert_eq!(
-            web_server_base_url(remote(), 8082, true, false, true),
-            "https://0.0.0.0:8082"
-        );
-    }
-
-    #[test]
-    fn loopback_urls_are_unchanged_by_dangerous_allowance() {
-        assert_eq!(
-            web_server_base_url(localhost(), 8082, false, false, true),
-            "http://127.0.0.1:8082"
-        );
-        assert_eq!(
-            web_server_base_url(localhost(), 8082, false, true, true),
-            "https://127.0.0.1:8082"
-        );
-        assert_eq!(
-            web_server_base_url(localhost(), 8082, true, false, true),
-            "https://127.0.0.1:8082"
-        );
-    }
-
-    #[test]
-    fn base_url_from_config_reads_dangerous_allowance() {
-        let options = Options {
-            web_server_ip: Some(remote()),
-            dangerously_allow_web_serving_without_a_certificate: Some(true),
-            ..Default::default()
-        };
-        assert_eq!(
-            web_server_base_url_from_config(options),
-            "http://0.0.0.0:8082"
-        );
-        let options = Options {
-            web_server_ip: Some(remote()),
-            ..Default::default()
-        };
-        assert_eq!(
-            web_server_base_url_from_config(options),
-            "https://0.0.0.0:8082"
-        );
-    }
-}
-
 #[cfg(test)]
 mod adjust_to_size_tests {
     use super::*;
@@ -444,8 +317,48 @@ mod adjust_to_size_tests {
     }
 
     #[test]
+    fn window_title_hostname_prefixes_the_complete_normal_title() {
+        assert_eq!(
+            terminal_title("Normal Window Title", None, Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] Normal Window Title\u{7}"
+        );
+        assert_eq!(
+            terminal_title("編集中", Some("work"), Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] work | 編集中\u{7}"
+        );
+        assert_eq!(
+            terminal_title("", Some("work"), Some("foo.bar")),
+            "\u{1b}]0;[foo.bar] work\u{7}"
+        );
+    }
+
+    #[test]
+    fn window_title_hostname_preserves_disabled_and_missing_host_titles() {
+        for host in [None, Some(""), Some("\u{7}\u{1b}")] {
+            assert_eq!(
+                terminal_title("Normal Window Title", None, host),
+                "\u{1b}]0;Normal Window Title\u{7}"
+            );
+            assert_eq!(terminal_title("", Some("work"), host), "\u{1b}]0;work\u{7}");
+        }
+        assert_eq!(terminal_title("", None, None), "\u{1b}]0;\u{7}");
+    }
+
+    #[test]
+    fn window_title_hostname_strips_controls_without_changing_normal_text() {
+        assert_eq!(
+            terminal_title(
+                "a\u{7}b\u{1b}c",
+                Some("s\u{7}e"),
+                Some("foo\u{1b}.bar\u{7}")
+            ),
+            "\u{1b}]0;[foo.bar] se | abc\u{7}"
+        );
+    }
+
+    #[test]
     fn terminal_title_has_no_control_characters() {
-        let title = make_terminal_title("a\u{7}b\u{1b}c");
+        let title = make_terminal_title("a\u{7}b\u{1b}c", None);
         assert!(title.ends_with("abc\u{7}"));
         assert_eq!(title.matches('\u{1b}').count(), 1);
     }

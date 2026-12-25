@@ -16,7 +16,14 @@ use clap::Args;
 use clap_complete::Shell;
 use log::info;
 use serde::{Deserialize, Serialize};
-use std::{convert::TryFrom, fmt::Write as FmtWrite, fs, io::Write, path::PathBuf, process};
+use std::{
+    convert::TryFrom,
+    fmt::Write as FmtWrite,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process,
+};
 
 const CONFIG_NAME: &str = "config.kdl";
 static ARROW_SEPARATOR: &str = "";
@@ -27,9 +34,8 @@ pub fn get_default_themes() -> Themes {
     for file in ZELLIJ_DEFAULT_THEMES.files() {
         if let Some(content) = file.contents_utf8() {
             let sourced_from_external_file = true;
-            match Themes::from_string(&content.to_string(), sourced_from_external_file) {
-                Ok(theme) => themes = themes.merge(theme),
-                Err(_) => {},
+            if let Ok(theme) = Themes::from_string(content, sourced_from_external_file) {
+                themes = themes.merge(theme)
             }
         }
     }
@@ -56,6 +62,16 @@ pub const DEFAULT_LAYOUT: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/",
     "assets/layouts/default.kdl"
+));
+
+pub const SIDEBAR_LAYOUT: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/layouts/sidebar.kdl"
+));
+
+pub const SIDEBAR_WITH_BARS_LAYOUT: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/layouts/sidebar-with-bars.kdl"
 ));
 
 pub const DEFAULT_SWAP_LAYOUT: &[u8] = include_bytes!(concat!(
@@ -171,6 +187,8 @@ pub fn dump_specified_layout(layout: &str) -> std::io::Result<()> {
         "strider" => dump_asset(STRIDER_LAYOUT),
         "default" => dump_asset(DEFAULT_LAYOUT),
         "compact" => dump_asset(COMPACT_BAR_LAYOUT),
+        "sidebar" => dump_asset(SIDEBAR_LAYOUT),
+        "sidebar-with-bars" => dump_asset(SIDEBAR_WITH_BARS_LAYOUT),
         "disable-status" => dump_asset(NO_STATUS_LAYOUT),
         "classic" => dump_asset(CLASSIC_LAYOUT),
         custom => {
@@ -187,7 +205,7 @@ pub fn dump_specified_layout(layout: &str) -> std::io::Result<()> {
                 },
                 _ => {
                     log::error!("No layout named {custom} found");
-                    return Ok(());
+                    Ok(())
                 },
             }
         },
@@ -207,10 +225,10 @@ pub fn specified_keybinds_text(name: &str) -> Option<String> {
 pub fn dump_specified_keybinds(name: &str) -> std::io::Result<()> {
     match specified_keybinds_text(name) {
         Some(text) => dump_asset(text.as_bytes()),
-        None => Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            format!("Keybinding preset not found: {}", name),
-        )),
+        None => Err(std::io::Error::other(format!(
+            "Keybinding preset not found: {}",
+            name
+        ))),
     }
 }
 
@@ -218,10 +236,10 @@ pub fn dump_specified_swap_layout(swap_layout: &str) -> std::io::Result<()> {
     if let Some(bundled_layout) = crate::distribution::builtin_layout(swap_layout) {
         return match bundled_layout.swap_layout {
             Some(swap_layout) => dump_asset(swap_layout.as_bytes()),
-            None => Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("Swap Layout not found for: {}", bundled_layout.name),
-            )),
+            None => Err(std::io::Error::other(format!(
+                "Swap Layout not found for: {}",
+                bundled_layout.name
+            ))),
         };
     }
     match swap_layout {
@@ -229,47 +247,11 @@ pub fn dump_specified_swap_layout(swap_layout: &str) -> std::io::Result<()> {
         "default" => dump_asset(DEFAULT_SWAP_LAYOUT),
         "compact" => dump_asset(COMPACT_BAR_SWAP_LAYOUT),
         "classic" => dump_asset(CLASSIC_SWAP_LAYOUT),
-        not_found => Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            format!("Swap Layout not found for: {}", not_found),
-        )),
+        not_found => Err(std::io::Error::other(format!(
+            "Swap Layout not found for: {}",
+            not_found
+        ))),
     }
-}
-
-#[cfg(not(target_family = "wasm"))]
-pub fn dump_builtin_plugins(path: &PathBuf) -> Result<()> {
-    for (name, bytes) in crate::distribution::embedded_plugins() {
-        let asset_path = PathBuf::from("plugins").join(format!("{}.wasm", name));
-        let plugin_path = path.join(&asset_path);
-        plugin_path
-            .parent()
-            .with_context(|| {
-                format!(
-                    "failed to acquire parent path of '{}'",
-                    plugin_path.display()
-                )
-            })
-            .and_then(|parent_path| {
-                std::fs::create_dir_all(parent_path).context("failed to create parent path")
-            })
-            .with_context(|| {
-                format!(
-                    "failed to create folder '{}' to dump plugin '{}' to",
-                    path.display(),
-                    plugin_path.display()
-                )
-            })?;
-
-        std::fs::write(plugin_path, bytes)
-            .with_context(|| format!("failed to dump builtin plugin '{}'", asset_path.display()))?;
-    }
-
-    Ok(())
-}
-
-#[cfg(target_family = "wasm")]
-pub fn dump_builtin_plugins(_path: &PathBuf) -> Result<()> {
-    Ok(())
 }
 
 #[derive(Debug, Default, Clone, Args, Serialize, Deserialize)]
@@ -279,11 +261,11 @@ pub struct Setup {
     pub dump_config: bool,
 
     /// Disables loading of configuration file at default location,
-    /// loads the defaults that zellij ships with
+    /// loads the defaults that tessera ships with
     #[clap(long, value_parser)]
     pub clean: bool,
 
-    /// Checks the configuration of zellij and displays
+    /// Checks the configuration of tessera and displays
     /// currently used directories
     #[clap(long, value_parser)]
     pub check: bool,
@@ -305,16 +287,6 @@ pub struct Setup {
     #[serde(default)]
     pub dump_keybinds: Option<String>,
 
-    /// Dump the builtin plugins to DIR or "DATA DIR" if unspecified
-    #[clap(
-        long,
-        value_name = "DIR",
-        value_parser,
-        exclusive = true,
-        num_args(0..=1)
-    )]
-    pub dump_plugins: Option<Option<PathBuf>>,
-
     /// Generates completion for the specified shell
     #[clap(long, value_name = "SHELL", value_parser)]
     pub generate_completion: Option<String>,
@@ -327,23 +299,23 @@ pub struct Setup {
         long,
         value_name = "DIR",
         value_parser,
-        help = "Write man pages for zellij and each of its subcommands to DIR"
+        help = "Write man pages for tessera and each of its subcommands to DIR"
     )]
     #[serde(default)]
     pub generate_man_pages: Option<PathBuf>,
 
     /// Install the desktop entry, as the setup screen does: a launcher and icons on Linux, a
-    /// Start menu shortcut and an "Open Zellij here" Explorer item on Windows
+    /// Start menu shortcut and an "Open Tessera here" Explorer item on Windows
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
     #[serde(default)]
     pub install_desktop_entry: bool,
 
-    /// Remove the desktop entry Zellij installed, as the setup screen's Uninstall button does
+    /// Remove the desktop entry Tessera installed, as the setup screen's Uninstall button does
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
     #[serde(default)]
     pub uninstall_desktop_entry: bool,
 
-    /// Copy this Zellij to a permanent folder, or update an older Zellij that is already
+    /// Copy this Tessera to a permanent folder, or update an older Tessera that is already
     /// installed, as the setup screen does
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
     #[serde(default)]
@@ -354,7 +326,7 @@ pub struct Setup {
     #[serde(default)]
     pub replace_existing: bool,
 
-    /// Make Zellij the default terminal, installing the desktop entry if it is missing, as the
+    /// Make Tessera the default terminal, installing the desktop entry if it is missing, as the
     /// setup screen does
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
     #[serde(default)]
@@ -366,14 +338,13 @@ pub struct Setup {
     pub keybinding_preset: Option<String>,
 }
 
-const SETUP_ONLY_FLAGS: [&str; 10] = [
+const SETUP_ONLY_FLAGS: [&str; 9] = [
     "dump_config",
     "clean",
     "check",
     "dump_layout",
     "dump_swap_layout",
     "dump_keybinds",
-    "dump_plugins",
     "generate_completion",
     "generate_auto_start",
     "generate_man_pages",
@@ -400,9 +371,9 @@ impl Setup {
     /// Merges options from the config file and the command line options
     /// into `[Options]`, the command line options superseding the layout
     /// file options, superseding the config file options:
-    /// 1. command line options (`zellij options`)
+    /// 1. command line options (`tessera options`)
     /// 2. layout options
-    ///    (`layout.kdl` / `zellij --layout`)
+    ///    (`layout.kdl` / `tessera --layout`)
     /// 3. config options (`config.kdl`)
     pub fn from_cli_args(
         cli_args: &CliArgs,
@@ -506,7 +477,7 @@ impl Setup {
         }
 
         if let Some(layout) = &self.dump_layout {
-            dump_specified_layout(&layout)?;
+            dump_specified_layout(layout)?;
             std::process::exit(0);
         }
 
@@ -530,34 +501,12 @@ impl Setup {
             std::process::exit(0);
         }
 
-        if let Some(maybe_path) = &self.dump_plugins {
-            if crate::distribution::embedded_plugins().is_empty() {
-                return Err(anyhow!(
-                    "This zellij was built without bundled plugins (feature \
-                     'disable_automatic_asset_installation'). Builtin plugins are provided by the \
-                     distributor of this build and must be placed in the plugin directory, \
-                     visible in the output of `zellij setup --check`."
-                ))
-                .context("failed to dump plugins");
-            }
-            let data_dir = &opts.data_dir.clone().unwrap_or_else(get_default_data_dir);
-            let dir = match maybe_path {
-                Some(path) => path,
-                None => data_dir,
-            };
-
-            println!("Dumping plugins to '{}'", dir.display());
-            dump_builtin_plugins(&dir)?;
-            std::process::exit(0);
-        }
-
         Ok(())
     }
 
     pub fn check_defaults_config(opts: &CliArgs, config_options: &Options) -> std::io::Result<()> {
         let data_dir = opts.data_dir.clone().unwrap_or_else(get_default_data_dir);
         let config_dir = opts.config_dir.clone().or_else(find_default_config_dir);
-        let plugin_dir = data_dir.join("plugins");
         let layout_dir = config_options
             .layout_dir
             .clone()
@@ -627,7 +576,7 @@ impl Setup {
                 .collect::<Vec<PathBuf>>();
             default_config_dirs.dedup();
             message.push_str(
-                " On your system zellij looks in the following config directories by default:\n",
+                " On your system tessera looks in the following config directories by default:\n",
             );
             for dir in default_config_dirs {
                 writeln!(&mut message, " \"{}\"", dir.display()).unwrap();
@@ -644,7 +593,7 @@ impl Setup {
                 Ok(_) => message.push_str("[CONFIG FILE]: Well defined.\n"),
                 Err(e) => writeln!(
                     &mut message,
-                    "[CONFIG ERROR]: {}. \n By default, zellij loads default configuration",
+                    "[CONFIG ERROR]: {}. \n By default, tessera loads default configuration",
                     e
                 )
                 .unwrap(),
@@ -653,38 +602,19 @@ impl Setup {
             message.push_str("[CONFIG FILE]: Not Found\n");
             writeln!(
                 &mut message,
-                " By default zellij looks for a file called [{}] in the configuration directory",
+                " By default tessera looks for a file called [{}] in the configuration directory",
                 CONFIG_NAME
             )
             .unwrap();
         }
         writeln!(&mut message, "[CACHE DIR]: {}", ZELLIJ_CACHE_DIR.display()).unwrap();
         writeln!(&mut message, "[DATA DIR]: \"{}\"", data_dir.display()).unwrap();
-        writeln!(&mut message, "[PLUGIN DIR]: \"{}\"", plugin_dir.display()).unwrap();
-        if !crate::distribution::embedded_plugins().is_empty() {
-            writeln!(
-                &mut message,
-                " Builtin, default plugins will not be loaded from disk."
-            )
-            .unwrap();
-            writeln!(
-                &mut message,
-                " Create a custom layout if you require this behavior."
-            )
-            .unwrap();
-        } else {
-            writeln!(
-                &mut message,
-                " This zellij was built without bundled plugins."
-            )
-            .unwrap();
-            writeln!(
-                &mut message,
-                " Builtin plugins are loaded from the 'PLUGIN DIR' above, or from '{}'.",
-                system_data_dir.join("plugins").display()
-            )
-            .unwrap();
-        }
+        writeln!(
+            &mut message,
+            "[COMPONENTS]: {}",
+            crate::distribution::builtin_plugin_names().join(", ")
+        )
+        .unwrap();
         let keybinds_dir = config_options
             .keybinds_dir
             .clone()
@@ -713,7 +643,7 @@ impl Setup {
 
         writeln!(&mut message, "[ARROW SEPARATOR]: {}", ARROW_SEPARATOR).unwrap();
         message.push_str(" Is the [ARROW_SEPARATOR] displayed correctly?\n");
-        message.push_str(" If not you may want to either start zellij with a compatible mode: 'zellij options --simplified-ui true'\n");
+        message.push_str(" If not you may want to either start tessera with a compatible mode: 'tessera options --simplified-ui true'\n");
         let mut hyperlink_compat = String::new();
         hyperlink_compat.push_str(hyperlink_start);
         hyperlink_compat.push_str("https://zellij.dev/documentation/compatibility.html#the-status-bar-fonts-dont-render-correctly");
@@ -728,7 +658,7 @@ impl Setup {
         .unwrap();
         message.push_str("[MOUSE INTERACTION]: \n");
         message.push_str(" Can be temporarily disabled through pressing the [SHIFT] key.\n");
-        message.push_str(" If that doesn't fix any issues consider to disable the mouse handling of zellij: 'zellij options --mouse-mode false'\n");
+        message.push_str(" If that doesn't fix any issues consider to disable the mouse handling of tessera: 'tessera options --mouse-mode false'\n");
 
         let default_editor = std::env::var("EDITOR")
             .or_else(|_| std::env::var("VISUAL"))
@@ -792,7 +722,7 @@ impl Setup {
         Ok(())
     }
 
-    fn write_man_page(command: &clap::Command, dir: &PathBuf, with_nested: bool) -> Result<()> {
+    fn write_man_page(command: &clap::Command, dir: &Path, with_nested: bool) -> Result<()> {
         let man = clap_mangen::Man::new(command.clone());
         let mut page = Vec::new();
         man.render(&mut page)?;
@@ -940,7 +870,7 @@ impl Setup {
     }
 }
 
-/// The options given on the command line: by `zellij options`, or by `attach` or `terminal`
+/// The options given on the command line: by `tessera options`, or by `attach` or `terminal`
 /// followed by `options`. A relative keybinds preset path is made absolute against the current
 /// directory.
 pub fn command_line_options(cli_args: &CliArgs) -> Option<Options> {
@@ -950,7 +880,7 @@ pub fn command_line_options(cli_args: &CliArgs) -> Option<Options> {
         _ => None,
     };
     let mut options = match (&cli_args.command, attach_options) {
-        (Some(Command::Options(options)), _) => options.clone(),
+        (Some(Command::Options(options)), _) => options.as_ref().clone(),
         (_, Some(SessionCommand::Options(options))) => options.clone(),
         _ => return None,
     };
@@ -976,7 +906,7 @@ mod setup_test {
         let config_file = config_dir.path().join("config.kdl");
         std::fs::write(&config_file, config).unwrap();
         let mut command_line = vec![
-            "zellij".to_owned(),
+            "tessera".to_owned(),
             "--config".to_owned(),
             config_file.display().to_string(),
             "--config-dir".to_owned(),
@@ -1028,21 +958,27 @@ mod setup_test {
     }
     #[test]
     fn cli_arguments_override_config_options() {
-        let mut cli_args = CliArgs::default();
-        cli_args.command = Some(Command::Options(Options {
-            simplified_ui: Some(true),
-            ..Default::default()
-        }));
+        let cli_args = CliArgs {
+            command: Some(Command::Options(Box::new(Options {
+                simplified_ui: Some(true),
+                ..Default::default()
+            }))),
+            ..CliArgs::default()
+        };
+
         let (_config, _layout_info, options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", options));
     }
     #[test]
     fn layout_options_override_config_options() {
-        let mut cli_args = CliArgs::default();
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-options.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
+        let cli_args = CliArgs {
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-options.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            ..CliArgs::default()
+        };
+
         let (_config, layout_info, options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", options));
         let Some(LayoutInfo::File(layout_path, _)) = layout_info else {
@@ -1058,15 +994,18 @@ mod setup_test {
     }
     #[test]
     fn cli_arguments_override_layout_options() {
-        let mut cli_args = CliArgs::default();
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-options.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
-        cli_args.command = Some(Command::Options(Options {
-            pane_frames: Some(true),
-            ..Default::default()
-        }));
+        let cli_args = CliArgs {
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-options.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            command: Some(Command::Options(Box::new(Options {
+                pane_frames: Some(true),
+                ..Default::default()
+            }))),
+            ..CliArgs::default()
+        };
+
         let (_config, layout_info, options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", options));
         let Some(LayoutInfo::File(layout_path, _)) = layout_info else {
@@ -1082,57 +1021,69 @@ mod setup_test {
     }
     #[test]
     fn layout_env_vars_override_config_env_vars() {
-        let mut cli_args = CliArgs::default();
-        cli_args.config = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/config-with-env-vars.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-env-vars.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
+        let cli_args = CliArgs {
+            config: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/config-with-env-vars.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-env-vars.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            ..CliArgs::default()
+        };
+
         let (config, _layout_info, _options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", config));
     }
     #[test]
     fn layout_ui_config_overrides_config_ui_config() {
-        let mut cli_args = CliArgs::default();
-        cli_args.config = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/config-with-ui-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-ui-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
+        let cli_args = CliArgs {
+            config: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/config-with-ui-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-ui-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            ..CliArgs::default()
+        };
+
         let (config, _layout_info, _options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", config));
     }
     #[test]
     fn layout_themes_override_config_themes() {
-        let mut cli_args = CliArgs::default();
-        cli_args.config = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/config-with-themes-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-themes-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
+        let cli_args = CliArgs {
+            config: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/config-with-themes-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-themes-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            ..CliArgs::default()
+        };
+
         let (config, _layout_info, _options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", config));
     }
     #[test]
     fn layout_keybinds_override_config_keybinds() {
-        let mut cli_args = CliArgs::default();
-        cli_args.config = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/config-with-keybindings-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
-        cli_args.layout = Some(PathBuf::from(format!(
-            "{}/src/test-fixtures/layout-with-keybindings-config.kdl",
-            env!("CARGO_MANIFEST_DIR")
-        )));
+        let cli_args = CliArgs {
+            config: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/config-with-keybindings-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            layout: Some(PathBuf::from(format!(
+                "{}/src/test-fixtures/layout-with-keybindings-config.kdl",
+                env!("CARGO_MANIFEST_DIR")
+            ))),
+            ..CliArgs::default()
+        };
+
         let (config, _layout_info, _options, _, _) = Setup::from_cli_args(&cli_args).unwrap();
         assert_snapshot!(format!("{:#?}", config));
     }

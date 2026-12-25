@@ -3,6 +3,7 @@ use crate::shared::format_file_size;
 use crate::shared::{calculate_list_bounds, render_list_tip};
 use crate::state::refresh_directory;
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use zellij_tile::prelude::*;
 
@@ -43,8 +44,8 @@ impl FileListView {
         refresh_directory(&self.path);
     }
 
-    pub fn descend_to_root_path(&mut self, initial_cwd: &PathBuf) {
-        self.path = initial_cwd.clone();
+    pub fn descend_to_root_path(&mut self, initial_cwd: &Path) {
+        self.path = initial_cwd.to_path_buf();
         self.path_is_dir = true;
         self.files.clear();
         self.clear_selected();
@@ -71,9 +72,11 @@ impl FileListView {
         let mut files = vec![];
         for (entry, entry_metadata) in paths {
             let entry = Platform::normalize(&entry);
-            let entry = self
-                .path
-                .join(entry.strip_prefix("/host").unwrap_or(&entry));
+            let entry = if entry.is_absolute() {
+                entry
+            } else {
+                self.path.join(entry)
+            };
             if entry_metadata.map(|e| e.is_symlink).unwrap_or(false) {
                 continue;
             }

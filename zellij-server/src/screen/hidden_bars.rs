@@ -126,6 +126,17 @@ impl Screen {
         }
     }
     fn mode_hints_wanted(&self, client_id: ClientId) -> bool {
+        if self.mode_info.get(&client_id).map(|info| {
+            matches!(
+                info.mode,
+                InputMode::RenameTab | InputMode::RenamePane | InputMode::RenameSession
+            )
+        }) == Some(true)
+        {
+            // An editing cue remains usable with collapsed sidebars, omitted
+            // pane frames, and explicit rename targets outside the active tab.
+            return self.rename_hint_for_client(client_id).is_some();
+        }
         if !self.mode_hints_when_bars_hidden || self.hidden_bars.is_empty() {
             return false;
         }
@@ -141,7 +152,22 @@ impl Screen {
         let Ok(tab) = self.get_active_tab(client_id) else {
             return false;
         };
-        tab.has_hidden_bar() && !tab.mode_is_shown_by_a_visible_bar()
+        let contextual_help_enabled = tab.get_tiled_panes().any(|(_, pane)| {
+            pane.invoked_with()
+                .as_ref()
+                .and_then(|run| run.get_run_plugin())
+                .map(|plugin| {
+                    let configuration = plugin.configuration.inner();
+                    plugin.location.display() == BARS_PLUGIN_URL
+                        && configuration.get("role").map(String::as_str) == Some("compact-bar")
+                        && configuration
+                            .get("contextual_help")
+                            .and_then(|value| value.parse::<bool>().ok())
+                            == Some(true)
+                })
+                .unwrap_or(false)
+        });
+        !contextual_help_enabled && tab.has_hidden_bar() && !tab.mode_is_shown_by_a_visible_bar()
     }
     fn mode_hints_popup_ids(&self, client_id: ClientId) -> Vec<u32> {
         self.tabs
@@ -159,6 +185,7 @@ impl Screen {
             .collect()
     }
     pub fn update_mode_hints(&mut self, client_id: ClientId) {
+        self.refresh_rename_hint_text(client_id);
         let wanted = self.mode_hints_wanted(client_id);
         let open_popups = self.mode_hints_popup_ids(client_id);
         if wanted {
@@ -191,11 +218,15 @@ impl Screen {
         self.request_popup(
             client_id,
             run_plugin_or_alias,
-            PopupPlacement::Corner(PopupCorner::BottomRight),
+            crate::tab::PopupGeometry {
+                placement: PopupPlacement::Corner(PopupCorner::BottomRight),
+                size: zellij_utils::pane_size::Size {
+                    cols: MODE_HINTS_INITIAL_COLS,
+                    rows: MODE_HINTS_INITIAL_ROWS,
+                },
+            },
             PopupBehavior::info(),
             None,
-            MODE_HINTS_INITIAL_COLS,
-            MODE_HINTS_INITIAL_ROWS,
             vec![],
         );
     }
@@ -230,7 +261,7 @@ impl Screen {
                 .collect::<Vec<String>>()
                 .join(", ")
         })
-        .unwrap_or_else(|| "zellij action show-bars".to_owned());
+        .unwrap_or_else(|| "tessera action show-bars".to_owned());
         let description = hidden_bars_description(hidden_bars);
         if self.context_menu_enabled {
             format!(
@@ -312,20 +343,22 @@ impl Screen {
                 } => {
                     let shows_bars = actions
                         .iter()
-                        .any(|a| matches!(a, ContextMenuAction::Action(Action::ShowBars)));
+                        .any(|a| matches!(a.as_action(), Some(Action::ShowBars)));
                     if shows_bars && nothing_is_hidden {
                         return None;
                     }
                     let hides_all_bars = actions.iter().any(|a| {
-                        matches!(a, ContextMenuAction::Action(Action::HideBars { bars }) if bars.is_empty())
+                        matches!(a.as_action(), Some(Action::HideBars { bars }) if bars.is_empty())
                     });
-                    if hides_all_bars
-                        && (visible_bar_count == 0 || (is_bar_menu && bar_count <= 1))
+                    if hides_all_bars && (visible_bar_count == 0 || (is_bar_menu && bar_count <= 1))
                     {
                         return None;
                     }
                     let hides_clicked_bar = actions.iter().any(|a| {
-                        matches!(a, ContextMenuAction::ClickedPane(ClickedPaneAction::HideBar))
+                        matches!(
+                            a,
+                            ContextMenuAction::ClickedPane(ClickedPaneAction::HideBar)
+                        )
                     });
                     let label = if hides_clicked_bar {
                         let bar_label = sanitize_display_text(clicked_bar_label.as_ref()?);

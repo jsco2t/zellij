@@ -306,7 +306,7 @@ impl PaddingColor {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OptionAsAlt {
     None,
-    // TODO: decide the default. "left" makes zellij's Alt bindings work out of
+    // TODO: decide the default. "left" makes tessera's Alt bindings work out of
     // the box; "none" is what most terminals ship; or add a layout-aware "auto"
     // (Alt on U.S. layouts only, like Ghostty).
     #[default]
@@ -1565,7 +1565,7 @@ mod tests {
     }
 
     #[test]
-    fn every_cursor_style_is_named_the_way_the_web_client_names_it() {
+    fn every_cursor_style_uses_its_configuration_name() {
         for (text, expected) in [
             ("block", CursorStyle::Block),
             ("bar", CursorStyle::Bar),

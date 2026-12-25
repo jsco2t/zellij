@@ -139,7 +139,7 @@ pub struct StatusBar {
 }
 
 const DESKTOP_OFFER_TEXT: &str =
-    "Get desktop notifications for this: run `zellij terminal` (it opens on this computer)";
+    "Get desktop notifications for this: run `tessera terminal` (it opens on this computer)";
 
 #[derive(Default)]
 struct DesktopOffer {
@@ -183,12 +183,10 @@ fn reminder_context(client: &ClientState) -> desktop_integration::ReminderContex
             .map(|value| value != "false")
             .unwrap_or(true)
     };
-    let web_client = client.mode_info.is_web_client.unwrap_or(false);
     desktop_integration::ReminderContext {
         show_startup_tips: enabled(SettingKey::ShowStartupTips),
         show_release_notes: enabled(SettingKey::ShowReleaseNotes),
-        inside_desktop_terminal: client.mode_info.remote_client.is_none() && !web_client,
-        web_client,
+        inside_desktop_terminal: client.mode_info.remote_client.is_none(),
     }
 }
 
@@ -297,7 +295,7 @@ impl StatusBar {
                 if let desktop_integration::Response::Done(state) =
                     desktop_integration::Response::from_json(payload)
                 {
-                    self.desktop_offer.state = Some(state);
+                    self.desktop_offer.state = Some(*state);
                 }
                 false
             },
@@ -480,8 +478,7 @@ impl StatusBar {
                 client.display_system_clipboard_failure = true;
             },
             Event::InputReceived => {
-                if client.text_copy_destination.is_some()
-                    || client.display_system_clipboard_failure == true
+                if client.text_copy_destination.is_some() || client.display_system_clipboard_failure
                 {
                     should_render = true;
                 }
@@ -862,7 +859,7 @@ pub mod tests {
 
     #[test]
     fn common_modifier_with_ctrl_keys() {
-        let keyvec = vec![
+        let keyvec = [
             KeyWithModifier::new(BareKey::Char('a')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Char('b')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Char('c')).with_ctrl_modifier(),
@@ -873,7 +870,7 @@ pub mod tests {
 
     #[test]
     fn common_modifier_with_alt_keys_chars() {
-        let keyvec = vec![
+        let keyvec = [
             KeyWithModifier::new(BareKey::Char('1')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Char('t')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Char('z')).with_alt_modifier(),
@@ -884,7 +881,7 @@ pub mod tests {
 
     #[test]
     fn common_modifier_with_mixed_alt_ctrl_keys() {
-        let keyvec = vec![
+        let keyvec = [
             KeyWithModifier::new(BareKey::Char('1')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Char('t')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Char('z')).with_alt_modifier(),
@@ -895,7 +892,7 @@ pub mod tests {
 
     #[test]
     fn common_modifier_with_any_keys() {
-        let keyvec = vec![
+        let keyvec = [
             KeyWithModifier::new(BareKey::Char('1')),
             KeyWithModifier::new(BareKey::Char('t')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Char('z')).with_alt_modifier(),
@@ -1207,6 +1204,7 @@ mod hover_tests {
 
     #[test]
     fn a_resting_mouse_keeps_its_hover_when_the_bar_changes_under_it() {
+        let _host = crate::test_host::bind();
         let mut bar = status_bar(InputMode::Normal);
         bar.render_client(1, 200, 0, 1);
         let lock_col = region_start(&bar, &to_mode(InputMode::Locked));

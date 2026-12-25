@@ -211,7 +211,7 @@ plugins {
 }
 
 load_plugins {
-  "file:/usr/src/zellij/wasm32-wasip1/release/fixture-plugin-for-tests.wasm" {
+  "zellij:fixture-plugin-for-tests" {
       config_key "config_value"
       config_key2 "config_value2"
   }

@@ -251,7 +251,7 @@ fn prompt_options_become_pipe_arguments() {
 fn choose_without_items_streams_stdin() {
     let plan = plan_prompt(&prompt_cli(&["choose", "-0", "--multi"]), no_stdin, true).unwrap();
     assert_eq!(plan.input, PromptInput::StreamStdin { null: true });
-    assert!(plan.args.get("items").is_none());
+    assert!(!plan.args.contains_key("items"));
     let plan = plan_prompt(
         &prompt_cli(&["choose", "a", "--item", "v=Label", "--selected", "a"]),
         no_stdin,
@@ -342,10 +342,10 @@ fn missing_required_arguments_are_usage_errors_that_show_the_help() {
         plan_prompt(&prompt_cli(&["input", "--validate", "("]), no_stdin, false).unwrap_err();
     assert!(!is_usage_error(&error));
     let help = zellij_utils::cli::prompt_element_help("confirm", false);
-    assert!(help.contains("Usage: zellij prompt confirm"), "{}", help);
+    assert!(help.contains("Usage: tessera prompt confirm"), "{}", help);
     assert!(help.contains("Examples:"), "{}", help);
     assert!(
-        help.contains("zellij prompt confirm \"Force push?\""),
+        help.contains("tessera prompt confirm \"Force push?\""),
         "{}",
         help
     );
@@ -362,7 +362,7 @@ fn a_missing_argument_prints_the_error_and_the_element_help() {
         message
     );
     assert!(
-        message.contains("Usage: zellij prompt toggle"),
+        message.contains("Usage: tessera prompt toggle"),
         "{}",
         message
     );
@@ -398,7 +398,7 @@ fn every_element_has_an_examples_section() {
     ] {
         let help = zellij_utils::cli::prompt_element_help(element, false);
         assert!(
-            help.contains(&format!("Examples:\n  zellij prompt {}", element))
+            help.contains(&format!("Examples:\n  tessera prompt {}", element))
                 || help.contains("Examples:\n  git branch")
                 || help.contains("Examples:\n  echo"),
             "{}: {}",
@@ -413,7 +413,7 @@ fn bare_prompt_command_shows_the_help() {
     let result = std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(|| {
-            <zellij_utils::cli::CliArgs as clap::Parser>::try_parse_from(["zellij", "prompt"])
+            <zellij_utils::cli::CliArgs as clap::Parser>::try_parse_from(["tessera", "prompt"])
                 .map(|_| ())
                 .map_err(|e| (e.kind(), e.render().to_string()))
         })

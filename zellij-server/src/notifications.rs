@@ -2,18 +2,13 @@ use std::collections::BTreeMap;
 
 use zellij_utils::input::options::HostNotificationProtocol;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NotificationProtocol {
     Osc99,
+    #[default]
     Osc9,
     Bell,
     Off,
-}
-
-impl Default for NotificationProtocol {
-    fn default() -> Self {
-        NotificationProtocol::Osc9
-    }
 }
 
 impl NotificationProtocol {

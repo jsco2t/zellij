@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "configuration"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -9,3 +11,6 @@ license.workspace = true
 zellij-tile = { path = "../../zellij-tile" }
 zellij-utils = { workspace = true }
 kdl = { workspace = true }
+
+[lib]
+path = "src/main.rs"

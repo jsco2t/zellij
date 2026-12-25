@@ -671,7 +671,7 @@ fn new_sessions_take_the_config_file_as_it_is_now() {
 
 #[test]
 fn a_window_request_without_a_session_starts_a_new_session_in_its_folder() {
-    let cwd = PathBuf::from("/tmp/zellij-terminal-chosen-folder");
+    let cwd = PathBuf::from("/tmp/tessera-terminal-chosen-folder");
     let info = dialer()
         .client_info(&OpenWindowRequest {
             session: None,
@@ -692,8 +692,8 @@ fn a_window_request_without_a_session_starts_a_new_session_in_its_folder() {
 
 #[test]
 fn a_configured_window_request_starts_the_missing_configured_session_in_its_folder() {
-    let name = format!("zellij-terminal-dialed-configured-{}", std::process::id());
-    let cwd = PathBuf::from("/tmp/zellij-terminal-chosen-folder");
+    let name = format!("tessera-terminal-dialed-configured-{}", std::process::id());
+    let cwd = PathBuf::from("/tmp/tessera-terminal-chosen-folder");
     let mut request = OpenWindowRequest {
         cwd: Some(cwd.clone()),
         ..Default::default()
@@ -773,13 +773,13 @@ fn only_a_configured_first_window_is_routed_to_a_window_already_on_its_session()
 fn a_window_request_without_a_session_ignores_a_session_name_in_the_config() {
     let mut dialer = dialer();
     dialer.config_options = SessionOptions {
-        session_name: Some("zellij-terminal-configured-but-unasked".to_owned()),
+        session_name: Some("tessera-terminal-configured-but-unasked".to_owned()),
         attach_to_session: Some(true),
         ..SessionOptions::default()
     };
     match dialer.client_info(&OpenWindowRequest::default()).unwrap() {
         ClientInfo::New(name, ..) => {
-            assert_ne!(name, "zellij-terminal-configured-but-unasked")
+            assert_ne!(name, "tessera-terminal-configured-but-unasked")
         },
         other => panic!("a nameless window request resolved to {:?}", other),
     }
@@ -806,21 +806,20 @@ fn a_window_request_with_a_command_and_no_session_starts_a_new_session_running_i
 fn a_window_request_naming_an_unknown_session_without_create_is_refused() {
     let error = dialer()
         .client_info(&OpenWindowRequest {
-            session: Some("zellij-terminal-no-such-window-session".to_owned()),
+            session: Some("tessera-terminal-no-such-window-session".to_owned()),
             ..Default::default()
         })
-        .err()
-        .expect("an unknown session to be refused");
+        .expect_err("an unknown session to be refused");
     assert_eq!(
         error.to_string(),
-        "No session with the name 'zellij-terminal-no-such-window-session' found!"
+        "No session with the name 'tessera-terminal-no-such-window-session' found!"
     );
 }
 
 #[test]
 fn a_window_request_creating_an_unknown_session_starts_it_in_its_folder() {
-    let name = format!("zellij-terminal-new-in-folder-{}", std::process::id());
-    let cwd = PathBuf::from("/tmp/zellij-terminal-chosen-folder");
+    let name = format!("tessera-terminal-new-in-folder-{}", std::process::id());
+    let cwd = PathBuf::from("/tmp/tessera-terminal-chosen-folder");
     let info = dialer()
         .client_info(&OpenWindowRequest {
             session: Some(name.clone()),
@@ -840,7 +839,7 @@ fn a_window_request_creating_an_unknown_session_starts_it_in_its_folder() {
 
 #[test]
 fn a_window_request_with_session_options_resolves_with_them() {
-    let name = format!("zellij-terminal-options-{}", std::process::id());
+    let name = format!("tessera-terminal-options-{}", std::process::id());
     let dialer = dialer();
     let request = OpenWindowRequest {
         session: Some(name),
@@ -869,7 +868,7 @@ fn capabilities() -> session::connection::Capabilities {
 
 fn local(reach: Reach) -> Option<ClientInfo> {
     match reach {
-        Reach::Local(info) => Some(info),
+        Reach::Local(info) => Some(*info),
         Reach::Remote(_) => None,
     }
 }
@@ -896,7 +895,7 @@ fn no_session_named_at_all_starts_a_new_session_with_the_default_layout() {
 #[test]
 fn a_plain_standalone_window_opens_the_configured_session_and_others_do_not() {
     let name = format!(
-        "zellij-terminal-standalone-configured-{}",
+        "tessera-terminal-standalone-configured-{}",
         std::process::id()
     );
     let options = SessionOptions {
@@ -1006,7 +1005,7 @@ fn a_switch_to_a_nameless_session_gets_a_generated_name_rather_than_an_error() {
 
 #[test]
 fn the_session_the_window_was_launched_from_can_be_opened_and_switched_to() {
-    let name = format!("zellij-terminal-launched-from-{}", std::process::id());
+    let name = format!("tessera-terminal-launched-from-{}", std::process::id());
     std::env::set_var(zellij_utils::envs::SESSION_NAME_ENV_KEY, &name);
     let opened = resolved(&TerminalArgs {
         attach: AttachArgs {
@@ -1045,7 +1044,7 @@ fn the_session_the_window_was_launched_from_can_be_opened_and_switched_to() {
 fn an_unknown_session_name_is_refused_with_the_clients_own_words() {
     let refusal = resolved(&TerminalArgs {
         attach: AttachArgs {
-            session_name: Some("zellij-terminal-no-such-session".to_owned()),
+            session_name: Some("tessera-terminal-no-such-session".to_owned()),
             ..AttachArgs::default()
         },
         ..args()
@@ -1054,7 +1053,7 @@ fn an_unknown_session_name_is_refused_with_the_clients_own_words() {
     .expect("an unknown session name to be refused");
     assert_eq!(
         refusal.text,
-        "No session with the name 'zellij-terminal-no-such-session' found!"
+        "No session with the name 'tessera-terminal-no-such-session' found!"
     );
 }
 

@@ -1038,7 +1038,7 @@ enum ExitReason {
   EXIT_REASON_FORCE_DETACHED = 3;
   EXIT_REASON_CANNOT_ATTACH = 4;
   EXIT_REASON_DISCONNECT = 5;
-  EXIT_REASON_WEB_CLIENTS_FORBIDDEN = 6;
+  reserved 6;
   EXIT_REASON_ERROR = 7;
   EXIT_REASON_CUSTOM_EXIT_STATUS = 8;
   EXIT_REASON_KICKED_BY_HOST = 9;
@@ -1144,7 +1144,6 @@ message LayoutConstraintFloatingPair {
   LayoutConstraintWithValue constraint = 1;
   repeated FloatingPaneLayout layouts = 2;
 }
-
 
 message RunPluginOrAlias {
   oneof plugin_type {
@@ -1310,6 +1309,7 @@ message RunEditFileAction {
 // Config Options message - comprehensive configuration structure
 
 message Options {
+  reserved 28, 29, 34, 35, 36, 37, 38, 76;
   optional bool simplified_ui = 1;
   optional string theme = 2;
   optional InputMode default_mode = 3;
@@ -1337,17 +1337,10 @@ message Options {
   optional uint64 serialization_interval = 25;
   optional bool disable_session_metadata = 26;
   optional bool support_kitty_keyboard_protocol = 27;
-  optional bool web_server = 28;
-  optional WebSharing web_sharing = 29;
   optional bool stacked_resize = 30;
   optional bool show_startup_tips = 31;
   optional bool show_release_notes = 32;
   optional bool advanced_mouse_actions = 33;
-  optional string web_server_ip = 34;
-  optional uint32 web_server_port = 35;
-  optional string web_server_cert = 36;
-  optional string web_server_key = 37;
-  optional bool enforce_https_for_localhost = 38;
   optional string post_command_discovery_hook = 39;
   optional bool osc8_hyperlinks = 40;
   optional bool mouse_hover_effects = 41;
@@ -1376,7 +1369,6 @@ message Options {
   optional string keybinds_secondary = 73;
   optional string keybinds_unlock = 74;
   optional bool context_menu_enabled = 75;
-  optional bool dangerously_allow_web_serving_without_a_certificate = 76;
   reserved 77;
   optional bool session_indicator = 78;
   optional bool swap_layout_notification = 79;
@@ -1391,6 +1383,7 @@ message Options {
   optional string stacked_pane_list_orientation = 88;
   optional bool show_setup_screen = 89;
   optional bool redact_diagnostics = 90;
+  optional bool window_title_hostname = 91;
 }
 
 enum OnForceClose {
@@ -1411,13 +1404,6 @@ enum StackDirection {
   STACK_DIRECTION_VERTICAL = 2;
 }
 
-enum WebSharing {
-  WEB_SHARING_UNSPECIFIED = 0;
-  WEB_SHARING_ON = 1;
-  WEB_SHARING_OFF = 2;
-  WEB_SHARING_DISABLED = 3;
-}
-
 enum NestedSessionHandling {
   NESTED_SESSION_HANDLING_UNSPECIFIED = 0;
   NESTED_SESSION_HANDLING_ASK = 1;
@@ -1431,7 +1417,6 @@ enum ThemeHue {
   THEME_HUE_DARK = 1;
   THEME_HUE_LIGHT = 2;
 }
-
 
 // Pane-targeting action messages
 message ScrollUpByPaneIdAction { PaneId pane_id = 1; }

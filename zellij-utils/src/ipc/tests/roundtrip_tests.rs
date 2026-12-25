@@ -3,7 +3,7 @@ use crate::data::{
     BareKey, BorderStyleOverride, CommandOrPlugin, ConnectToSession, Direction,
     FloatingPaneCoordinates, HostTerminalThemeMode, InputMode, KeyModifier, KeyWithModifier,
     LayoutInfo, LayoutMetadata, LineStyle, NewPanePlacement, OriginatingPlugin, PaneId, PluginTag,
-    Resize, WebSharing,
+    Resize,
 };
 use crate::input::actions::{Action, SearchDirection, SearchOption};
 use crate::input::cli_assets::CliAssets;
@@ -19,9 +19,7 @@ use crate::input::options::{
     PaneFrameStyle, StackListOrientation,
 };
 use crate::ipc::{
-    ClientToServerMsg, ColorRegister, ExitReason, MobileActivePanePayload, MobilePanePayload,
-    MobileRenderPrefsPayload, MobileSessionPayload, MobileSizePayload, MobileStatePayload,
-    MobileTabPayload, PaneReference, PixelDimensions, ServerToClientMsg,
+    ClientToServerMsg, ColorRegister, ExitReason, PaneReference, PixelDimensions, ServerToClientMsg,
 };
 use crate::pane_size::{Size, SizeInPixels};
 use crate::position::Position;
@@ -435,11 +433,9 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets::default(),
-        is_web_client: false,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets::default(),
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -460,7 +456,6 @@ fn test_client_messages() {
             initial_panes: None,
             switch_context: None,
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -493,7 +488,6 @@ fn test_client_messages() {
                 disconnect_others: false,
             }),
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -501,6 +495,7 @@ fn test_client_messages() {
             config_dir: Some(PathBuf::from("/path/to/config/dir")),
             should_ignore_config: true,
             configuration_options: Some(Options {
+                window_title_hostname: None,
                 simplified_ui: Some(true),
                 theme: Some("theme".to_owned()),
                 theme_dark: Some("theme_dark".to_owned()),
@@ -542,8 +537,6 @@ fn test_client_messages() {
                 grapheme_clusters: Some(false),
                 mirror_resizes_source_pane: Some(false),
                 live_view_release_key: Some("Ctrl Alt End".to_owned()),
-                web_server: Some(true),
-                web_sharing: Some(WebSharing::On),
                 stacked_resize: Some(true),
                 stacked_pane_list: Some(true),
                 stacked_pane_list_orientation: Some(StackListOrientation::Horizontal),
@@ -554,12 +547,6 @@ fn test_client_messages() {
                 advanced_mouse_actions: Some(true),
                 mouse_scroll_resize: Some(true),
                 scroll_mode_sync: Some(true),
-                web_server_ip: Some("1.1.1.1".parse().unwrap()),
-                web_server_port: Some(8080),
-                web_server_cert: Some(PathBuf::from("web_server_cert")),
-                web_server_key: Some(PathBuf::from("web_server_key")),
-                enforce_https_for_localhost: Some(true),
-                dangerously_allow_web_serving_without_a_certificate: Some(true),
                 post_command_discovery_hook: Some("post_command_discovery_hook".to_owned()),
                 client_async_worker_tasks: Some(16),
                 mouse_hover_effects: Some(false),
@@ -605,7 +592,6 @@ fn test_client_messages() {
             ]),
             switch_context: None,
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -615,7 +601,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -625,7 +610,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -635,7 +619,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -645,7 +628,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -655,7 +637,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -665,7 +646,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -675,7 +655,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -685,7 +664,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -695,7 +673,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -705,7 +682,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -715,7 +691,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -725,7 +700,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -735,7 +709,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -745,7 +718,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -755,7 +727,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -765,27 +736,22 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
             configuration_options: Some(Options {
-                web_sharing: Some(WebSharing::Off),
                 ..Default::default()
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
             configuration_options: Some(Options {
-                web_sharing: Some(WebSharing::Disabled),
                 ..Default::default()
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -795,7 +761,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -805,7 +770,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -815,7 +779,6 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::FirstClientConnected {
         cli_assets: CliAssets {
@@ -825,19 +788,16 @@ fn test_client_messages() {
             }),
             ..Default::default()
         },
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::AttachClient {
         cli_assets: CliAssets::default(),
         tab_position_to_focus: None,
         pane_to_focus: None,
-        is_web_client: false,
     });
     test_client_roundtrip!(ClientToServerMsg::AttachClient {
         cli_assets: CliAssets::default(),
         tab_position_to_focus: Some(0),
         pane_to_focus: None,
-        is_web_client: false,
     });
     test_client_roundtrip!(ClientToServerMsg::AttachClient {
         cli_assets: CliAssets::default(),
@@ -846,7 +806,6 @@ fn test_client_messages() {
             pane_id: 0,
             is_plugin: false,
         }),
-        is_web_client: false,
     });
     test_client_roundtrip!(ClientToServerMsg::AttachClient {
         cli_assets: CliAssets::default(),
@@ -855,7 +814,6 @@ fn test_client_messages() {
             pane_id: 100,
             is_plugin: true,
         }),
-        is_web_client: true,
     });
     test_client_roundtrip!(ClientToServerMsg::AttachClient {
         cli_assets: CliAssets {
@@ -867,7 +825,6 @@ fn test_client_messages() {
         },
         tab_position_to_focus: None,
         pane_to_focus: None,
-        is_web_client: false,
     });
     // TODO: Action
     test_client_roundtrip!(ClientToServerMsg::Action {
@@ -2131,7 +2088,6 @@ fn test_client_messages() {
                     configuration: Some(PluginUserConfiguration::new(demo_context.clone())),
                     initial_cwd: Some(PathBuf::from("initial_cwd")),
                     run_plugin: Some(RunPlugin::default()),
-                    ..Default::default()
                 }))),
                 ..Default::default()
             }),
@@ -3832,7 +3788,6 @@ fn test_client_messages() {
     test_client_roundtrip!(ClientToServerMsg::ClientExited);
     test_client_roundtrip!(ClientToServerMsg::KillSession);
     test_client_roundtrip!(ClientToServerMsg::ConnStatus);
-    test_client_roundtrip!(ClientToServerMsg::RequestSessionList);
     test_client_roundtrip!(ClientToServerMsg::RequestSessionPreview {
         tab_index: Some(2),
         pane_id: None,
@@ -3853,7 +3808,6 @@ fn test_client_messages() {
         pane_id: Some((0, false)),
         anchor: Some(crate::data::PreviewAnchor::Bottom),
     });
-    test_client_roundtrip!(ClientToServerMsg::SetWebSharing { share: true });
     test_client_roundtrip!(ClientToServerMsg::RequestSessionAttention {
         include_command_text: true,
     });
@@ -3883,14 +3837,6 @@ fn test_client_messages() {
                 },
             }],
         }),
-    });
-    test_client_roundtrip!(ClientToServerMsg::SetMobileRenderPreferences {
-        single_pane: true,
-        fit: false,
-    });
-    test_client_roundtrip!(ClientToServerMsg::SetMobileRenderPreferences {
-        single_pane: false,
-        fit: true,
     });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: true });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: false });
@@ -4368,9 +4314,6 @@ fn test_server_messages() {
     test_server_roundtrip!(ServerToClientMsg::Exit {
         exit_reason: ExitReason::Disconnect,
     });
-    test_server_roundtrip!(ServerToClientMsg::Exit {
-        exit_reason: ExitReason::WebClientsForbidden,
-    });
     test_server_roundtrip!(ServerToClientMsg::Log { lines: vec![] });
     test_server_roundtrip!(ServerToClientMsg::Log {
         lines: vec![
@@ -4659,86 +4602,6 @@ fn test_server_messages() {
             ],
         },
     });
-    test_server_roundtrip!(ServerToClientMsg::SetSoftKeyboard { on: true });
-    test_server_roundtrip!(ServerToClientMsg::SetSoftKeyboard { on: false });
-    test_server_roundtrip!(ServerToClientMsg::MobileState {
-        payload: MobileStatePayload {
-            session_name: String::new(),
-            now_secs: 0,
-            is_welcome_screen: false,
-            desktop_client_connected: false,
-            desktop_size: None,
-            active_pane: None,
-            tabs: vec![],
-            panes: vec![],
-            sessions: vec![],
-            render_prefs: MobileRenderPrefsPayload {
-                single_pane: true,
-                fit: true,
-                active_pane_is_fullscreen: false,
-            },
-        },
-    });
-    test_server_roundtrip!(ServerToClientMsg::MobileState {
-        payload: MobileStatePayload {
-            session_name: "my-session".to_string(),
-            now_secs: 1_700_000_000,
-            is_welcome_screen: true,
-            desktop_client_connected: true,
-            desktop_size: Some(MobileSizePayload {
-                cols: 200,
-                rows: 60,
-            }),
-            active_pane: Some(MobileActivePanePayload {
-                pane_id: 3,
-                is_plugin: true,
-                tab_position: 1,
-            }),
-            tabs: vec![
-                MobileTabPayload {
-                    position: 0,
-                    name: "Tab #1".to_string(),
-                    active: true,
-                },
-                MobileTabPayload {
-                    position: 1,
-                    name: "Tab #2".to_string(),
-                    active: false,
-                },
-            ],
-            panes: vec![
-                MobilePanePayload {
-                    tab_position: 0,
-                    pane_id: 1,
-                    is_plugin: false,
-                    title: "zsh".to_string(),
-                    is_floating: false,
-                    last_activity_secs_ago: 0,
-                },
-                MobilePanePayload {
-                    tab_position: 1,
-                    pane_id: 3,
-                    is_plugin: true,
-                    title: "welcome-screen".to_string(),
-                    is_floating: true,
-                    last_activity_secs_ago: 340,
-                },
-            ],
-            sessions: vec![MobileSessionPayload {
-                name: "other-session".to_string(),
-                web_clients_allowed: true,
-                tab_count: 2,
-                pane_count: 4,
-                connected_clients: 1,
-                creation_secs_ago: 3600,
-            }],
-            render_prefs: MobileRenderPrefsPayload {
-                single_pane: false,
-                fit: false,
-                active_pane_is_fullscreen: true,
-            },
-        },
-    });
 }
 
 #[test]
@@ -4995,4 +4858,22 @@ fn clear_resurrect_command_wire_roundtrip() {
         pane_id: PaneId::Terminal(3),
         resurrect: None,
     });
+}
+
+#[test]
+fn window_title_hostname_survives_options_protobuf_transport() {
+    use crate::client_server_contract::client_server_contract::Options as ProtoOptions;
+    use prost::Message;
+    for value in [None, Some(false), Some(true)] {
+        let options = Options {
+            window_title_hostname: value,
+            ..Default::default()
+        };
+        let wire = ProtoOptions::from(options).encode_to_vec();
+        let restored: Options = ProtoOptions::decode(wire.as_slice())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(restored.window_title_hostname, value);
+    }
 }

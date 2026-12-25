@@ -4,6 +4,9 @@ use zellij_tile::prelude::set_timeout;
 pub enum TimerOwner {
     TabBar,
     StatusBar,
+    Sidebar,
+    SidebarFrame,
+    SidebarAnimation(u64),
 }
 
 #[derive(Debug, Default)]

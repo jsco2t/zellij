@@ -86,7 +86,7 @@ pub(crate) enum Wake {
 
 pub(crate) enum WindowWake {
     Frame(Vec<u8>),
-    SettingsPushed(Settings),
+    SettingsPushed(Box<Settings>),
     ThemeMode(HostTerminalThemeMode),
     Renamed(String),
     Finished(Ending),
@@ -196,7 +196,7 @@ impl RenderSink for ProxySink {
     }
 
     fn settings_pushed(&mut self, settings: Settings) -> bool {
-        self.send(WindowWake::SettingsPushed(settings))
+        self.send(WindowWake::SettingsPushed(Box::new(settings)))
     }
 
     fn theme_mode(&mut self, mode: HostTerminalThemeMode) -> bool {
@@ -398,7 +398,7 @@ impl App {
     pub(crate) fn on_wake(&mut self, wake: WindowWake) -> Verdict {
         match wake {
             WindowWake::Frame(frame) => self.on_frame(&frame),
-            WindowWake::SettingsPushed(settings) => self.settings_pushed(settings),
+            WindowWake::SettingsPushed(settings) => self.settings_pushed(*settings),
             WindowWake::ThemeMode(mode) => {
                 self.theme_mode = Some(mode);
                 self.reapply(false);
@@ -415,10 +415,8 @@ impl App {
 
     pub(crate) fn on_window_event(&mut self, event: WindowEvent) -> Verdict {
         match event {
-            WindowEvent::CloseRequested => {
-                if self.close_requested() {
-                    return Verdict::Close;
-                }
+            WindowEvent::CloseRequested if self.close_requested() => {
+                return Verdict::Close;
             },
             WindowEvent::Resized(size) => {
                 if let Some(surfaces) = &mut self.surfaces {
@@ -446,26 +444,20 @@ impl App {
                 event,
                 is_synthetic,
                 ..
-            } => {
-                if !is_synthetic && event.state.is_pressed() {
-                    if self.sender.is_none() {
-                        if self.notice_key(&event.logical_key) {
-                            return Verdict::Close;
-                        }
-                    } else {
-                        self.on_key(&event);
+            } if !is_synthetic && event.state.is_pressed() => {
+                if self.sender.is_none() {
+                    if self.notice_key(&event.logical_key) {
+                        return Verdict::Close;
                     }
+                } else {
+                    self.on_key(&event);
                 }
             },
-            WindowEvent::CursorMoved { position, .. } => {
-                if !self.hovering_edge(position) {
-                    self.on_cursor_moved(position);
-                }
+            WindowEvent::CursorMoved { position, .. } if !self.hovering_edge(position) => {
+                self.on_cursor_moved(position);
             },
-            WindowEvent::MouseInput { button, state, .. } => {
-                if !self.pressed_edge(button, state) {
-                    self.on_mouse_input(button, state);
-                }
+            WindowEvent::MouseInput { button, state, .. } if !self.pressed_edge(button, state) => {
+                self.on_mouse_input(button, state);
             },
             WindowEvent::MouseWheel { delta, phase, .. } => self.on_wheel(delta, phase),
             WindowEvent::CursorEntered { .. } => {
@@ -479,7 +471,7 @@ impl App {
             // register anything ourselves.
             //
             // Wayland: winit 0.30 never sends it (no wl_data_device), so drops there do
-            // nothing; under XWayland (`WAYLAND_DISPLAY= zellij terminal`) they work.
+            // nothing; under XWayland (`WAYLAND_DISPLAY= tessera terminal`) they work.
             // Two ways to fix it:
             // - Move to winit 0.31, which reports Wayland drops through its new
             //   drag-and-drop API (rust-windowing/winit#4571). Blocked for now: 0.31 is

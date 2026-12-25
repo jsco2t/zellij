@@ -133,7 +133,7 @@ impl Desktop {
                 report!("a window could not be prepared: {:#}", e);
                 hosting
                     .background
-                    .say("Zellij", &format!("A window could not be opened: {:#}", e));
+                    .say("Tessera", &format!("A window could not be opened: {:#}", e));
                 return false;
             },
         };

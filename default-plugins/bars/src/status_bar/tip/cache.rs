@@ -8,6 +8,10 @@ use thiserror::Error;
 
 use zellij_tile::prelude::get_zellij_version;
 
+#[cfg(test)]
+#[path = "cache_tests.rs"]
+mod tests;
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Metadata {
     zellij_version: String,
@@ -51,7 +55,9 @@ impl LocalCache {
     pub fn new(path: PathBuf) -> LocalCacheResult {
         match OpenOptions::new()
             .read(true)
+            .write(true)
             .create(true)
+            .truncate(false)
             .open(path.as_path())
         {
             Ok(mut file) => {

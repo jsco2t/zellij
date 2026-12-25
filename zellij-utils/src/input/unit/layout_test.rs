@@ -639,7 +639,7 @@ fn layout_with_plugin_panes() {
                 plugin location="zellij:tab-bar"
             }
             pane {
-                plugin location="file:/path/to/my/plugin.wasm"
+                plugin location="zellij:strider"
             }
             pane {
                 plugin location="zellij:status-bar" {
@@ -668,9 +668,7 @@ fn layout_with_plugin_panes() {
                     },
                     TiledPaneLayout {
                         run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            location: RunPluginLocation::File(PathBuf::from(
-                                "/path/to/my/plugin.wasm",
-                            )),
+                            location: RunPluginLocation::Zellij(PluginTag::new("strider")),
                             _allow_exec_host_cmd: false,
                             configuration: Default::default(),
                             ..Default::default()
@@ -1331,12 +1329,11 @@ fn cannot_define_pane_template_names_as_keywords() {
 
 #[test]
 fn error_on_multiple_layout_nodes_in_file() {
-    let kdl_layout = format!(
-        "
+    let kdl_layout = "
         layout
         layout
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1344,15 +1341,14 @@ fn error_on_multiple_layout_nodes_in_file() {
 
 #[test]
 fn error_on_unknown_layout_node() {
-    let kdl_layout = format!(
-        "
-        layout {{
+    let kdl_layout = "
+        layout {
             pane
             i_am_not_a_proper_node
             pane
-        }}
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1360,13 +1356,12 @@ fn error_on_unknown_layout_node() {
 
 #[test]
 fn error_on_unknown_layout_pane_property() {
-    let kdl_layout = format!(
-        "
-        layout {{
+    let kdl_layout = "
+        layout {
             pane spit_size=1
-        }}
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1374,13 +1369,12 @@ fn error_on_unknown_layout_pane_property() {
 
 #[test]
 fn error_on_unknown_layout_pane_template_property() {
-    let kdl_layout = format!(
-        "
-        layout {{
+    let kdl_layout = "
+        layout {
             pane_template name=\"my_cool_template\" spit_size=1
-        }}
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1388,13 +1382,12 @@ fn error_on_unknown_layout_pane_template_property() {
 
 #[test]
 fn error_on_unknown_layout_tab_property() {
-    let kdl_layout = format!(
-        "
-        layout {{
+    let kdl_layout = "
+        layout {
             tab spit_size=1
-        }}
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1402,13 +1395,12 @@ fn error_on_unknown_layout_tab_property() {
 
 #[test]
 fn error_on_unknown_layout_tab_template_property() {
-    let kdl_layout = format!(
-        "
-        layout {{
+    let kdl_layout = "
+        layout {
             tab_template name=\"my_cool_template\" spit_size=1
-        }}
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1416,17 +1408,16 @@ fn error_on_unknown_layout_tab_template_property() {
 
 #[test]
 fn error_on_pane_templates_without_a_name() {
-    let kdl_layout = format!(
-        "
-        layout {{
-            pane_template {{
+    let kdl_layout = "
+        layout {
+            pane_template {
                 pane
                 children
                 pane
-            }}
-        }}
+            }
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -1434,17 +1425,16 @@ fn error_on_pane_templates_without_a_name() {
 
 #[test]
 fn error_on_tab_templates_without_a_name() {
-    let kdl_layout = format!(
-        "
-        layout {{
-            tab_template {{
+    let kdl_layout = "
+        layout {
+            tab_template {
                 pane
                 children
                 pane
-            }}
-        }}
+            }
+        }
     "
-    );
+    .to_string();
     let layout_error =
         Layout::from_kdl(&kdl_layout, Some("layout_file_name".into()), None, None).unwrap_err();
     assert_snapshot!(normalize_layout_debug(format!("{:?}", layout_error)));
@@ -2038,7 +2028,7 @@ fn can_load_swap_layouts_from_a_different_file() {
     let layout = Layout::from_kdl(
         kdl_layout,
         Some("layout_file_name".into()),
-        Some(("swap_layout_file_name".into(), kdl_swap_layout)),
+        Some(("swap_layout_file_name", kdl_swap_layout)),
         None,
     )
     .unwrap();
@@ -2236,129 +2226,23 @@ fn cannot_define_stacked_panes_with_grandchildren_in_pane_template() {
 }
 
 #[test]
-fn run_plugin_location_parsing() {
-    let kdl_layout = r#"
-        layout {
-            pane {
-                plugin location="zellij:tab-bar"
-            }
-            pane {
-                plugin location="file:/path/to/my/plugin.wasm"
-            }
-            pane {
-                plugin location="file:plugin.wasm"
-            }
-            pane {
-                plugin location="file:relative/with space/plugin.wasm"
-            }
-            pane {
-                plugin location="file:///absolute/with space/plugin.wasm"
-            }
-            pane {
-                plugin location="file:c:/absolute/windows/plugin.wasm"
-            }
-            pane {
-                plugin location="filepicker"
-            }
-            pane {
-                plugin location="https://example.com/plugin.wasm"
-            }
-        }
-    "#;
-    let layout = Layout::from_kdl(kdl_layout, Some("layout_file_name".into()), None, None).unwrap();
-    let expected_layout = Layout {
-        template: Some((
-            TiledPaneLayout {
-                children: vec![
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::Zellij(PluginTag::new("tab-bar")),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::File(PathBuf::from(
-                                "/path/to/my/plugin.wasm",
-                            )),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::File(PathBuf::from("plugin.wasm")),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::File(PathBuf::from(
-                                "relative/with space/plugin.wasm",
-                            )),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::File(PathBuf::from(
-                                "/absolute/with space/plugin.wasm",
-                            )),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::File(PathBuf::from(
-                                "c:/absolute/windows/plugin.wasm",
-                            )),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::Alias(PluginAlias {
-                            name: "filepicker".to_owned(),
-                            configuration: Some(PluginUserConfiguration::default()),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                    TiledPaneLayout {
-                        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                            _allow_exec_host_cmd: false,
-                            location: RunPluginLocation::Remote(String::from(
-                                "https://example.com/plugin.wasm",
-                            )),
-                            configuration: Default::default(),
-                            ..Default::default()
-                        }))),
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            },
-            vec![],
-        )),
-        ..Default::default()
-    };
-    assert_eq!(layout, expected_layout);
+fn run_plugin_location_parsing_accepts_native_names_and_aliases() {
+    let layout = Layout::from_kdl(r#"layout { pane { plugin location="zellij:bars"; }; pane { plugin location="filepicker"; }; }"#, None, None, None).unwrap();
+    let children = &layout.template.as_ref().unwrap().0.children;
+    assert!(
+        matches!(children[0].run.as_ref(), Some(Run::Plugin(RunPluginOrAlias::RunPlugin(run))) if run.location.display() == "zellij:bars")
+    );
+    assert!(
+        matches!(children[1].run.as_ref(), Some(Run::Plugin(RunPluginOrAlias::Alias(alias))) if alias.name == "filepicker")
+    );
+}
+
+#[test]
+fn layouts_reject_external_executable_component_locations() {
+    for location in ["file:/tmp/component", "https://example.org/component"] {
+        let input = format!("layout {{ pane {{ plugin location=\"{}\"; }}; }}", location);
+        assert!(Layout::from_kdl(&input, None, None, None).is_err());
+    }
 }
 
 #[cfg(unix)]
@@ -2460,7 +2344,7 @@ fn layout_node_with_hide_floating_panes() {
 
     let layout = Layout::from_kdl(kdl_layout, Some("layout_file_name".into()), None, None).unwrap();
 
-    assert_eq!(layout.tabs[0].1.hide_floating_panes, true);
+    assert!(layout.tabs[0].1.hide_floating_panes);
 }
 
 #[test]
@@ -2474,7 +2358,7 @@ fn layout_node_with_cwd() {
     let layout = Layout::from_kdl(kdl_layout, Some("layout_file_name".into()), None, None).unwrap();
 
     // Verify cwd was applied - check the first pane's run property
-    assert!(layout.tabs.len() > 0);
+    assert!(!layout.tabs.is_empty());
     // The cwd should be propagated to children
     if let Some(Run::Cwd(path)) = &layout.tabs[0].1.children[0].run {
         assert_eq!(path.to_str(), Some("/tmp"));
@@ -2499,7 +2383,7 @@ fn layout_node_with_multiple_tab_properties() {
         layout.tabs[0].1.children_split_direction,
         SplitDirection::Vertical
     );
-    assert_eq!(layout.tabs[0].1.hide_floating_panes, true);
+    assert!(layout.tabs[0].1.hide_floating_panes);
 }
 
 #[test]
@@ -2761,4 +2645,23 @@ fn plugin_aliases_with_different_names_are_not_equivalent() {
         &[("ignore_case", "true"), ("caller_cwd", "/some/folder")],
     );
     assert!(!requested.is_equivalent_to_run(&running));
+}
+#[test]
+fn sidebar_layouts_are_builtin_and_keep_the_sidebar_in_new_tabs() {
+    for name in ["sidebar", "sidebar-with-bars"] {
+        let resolved = Layout::stringified_from_default_assets(&std::path::PathBuf::from(name));
+        assert!(
+            resolved.is_ok(),
+            "{name} must be a bundled layout: {resolved:?}"
+        );
+        let (_, text, _) = resolved.unwrap();
+        let layout = Layout::from_kdl(&text, Some(name.into()), None, None).unwrap();
+        let (new_tab, _) = layout.new_tab();
+        assert!(
+            new_tab.pane_count() >= 2,
+            "new tabs must contain sidebar and content"
+        );
+        assert!(text.contains("default_tab_template"));
+        assert!(text.contains("size=22"));
+    }
 }

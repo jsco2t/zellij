@@ -9,7 +9,7 @@ use std::time::Duration;
 pub const APP_REQUEST_TIMEOUT: Duration = Duration::from_millis(2000);
 const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 const UNKNOWN_REQUEST: &str =
-    "The running Zellij app does not know this request; it is probably older than this command. Restart the app to update it.";
+    "The running Tessera app does not know this request; it is probably older than this command. Restart the app to update it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PopupView {
@@ -52,7 +52,7 @@ impl OpenWindowRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppRequest {
-    OpenWindow(OpenWindowRequest),
+    OpenWindow(Box<OpenWindowRequest>),
     ToggleTrayIcon,
     ShowPopup(PopupView),
     TogglePanel {
@@ -322,7 +322,7 @@ impl From<&AppRequest> for proto::AppControlRequest {
     fn from(request: &AppRequest) -> Self {
         use proto::app_control_request::Request;
         let request = match request {
-            AppRequest::OpenWindow(open) => Request::OpenWindow(open.into()),
+            AppRequest::OpenWindow(open) => Request::OpenWindow(Box::new(open.as_ref().into())),
             AppRequest::ToggleTrayIcon => {
                 Request::ToggleTrayIcon(proto::AppToggleTrayIconRequest {})
             },
@@ -350,7 +350,7 @@ impl TryFrom<proto::AppControlRequest> for AppRequest {
     fn try_from(message: proto::AppControlRequest) -> Result<Self, ReadError> {
         use proto::app_control_request::Request;
         match message.request.ok_or(ReadError::Unknown)? {
-            Request::OpenWindow(open) => Ok(AppRequest::OpenWindow(open.try_into()?)),
+            Request::OpenWindow(open) => Ok(AppRequest::OpenWindow(Box::new((*open).try_into()?))),
             Request::ToggleTrayIcon(_) => Ok(AppRequest::ToggleTrayIcon),
             Request::ShowPopup(show) => popup_view(show.view)
                 .map(AppRequest::ShowPopup)
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn requests_and_replies_survive_the_wire() {
         let requests = vec![
-            AppRequest::OpenWindow(OpenWindowRequest {
+            AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                 session: Some("api".to_owned()),
                 create: false,
                 pane_id: Some((3, false)),
@@ -469,12 +469,12 @@ mod tests {
                 insecure: true,
                 env: BTreeMap::from([("PROJECT".to_owned(), "api".to_owned())]),
                 configured_attach: Some(false),
-            }),
-            AppRequest::OpenWindow(OpenWindowRequest {
+            })),
+            AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                 configured_attach: Some(true),
                 ..Default::default()
-            }),
-            AppRequest::OpenWindow(OpenWindowRequest::default()),
+            })),
+            AppRequest::OpenWindow(Box::default()),
             AppRequest::ToggleTrayIcon,
             AppRequest::ShowPopup(PopupView::Sessions),
             AppRequest::TogglePanel {
@@ -584,7 +584,9 @@ mod tests {
         let mut open: proto::AppOpenWindowRequest = (&OpenWindowRequest::default()).into();
         open.startup_mode = 42;
         let request = proto::AppControlRequest {
-            request: Some(proto::app_control_request::Request::OpenWindow(open)),
+            request: Some(proto::app_control_request::Request::OpenWindow(Box::new(
+                open,
+            ))),
         };
         match AppRequest::try_from(request).unwrap() {
             AppRequest::OpenWindow(open) => assert_eq!(open.startup_mode, None),

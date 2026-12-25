@@ -5,8 +5,8 @@ use zellij_tile::graphemes;
 use zellij_tile::prelude::*;
 
 thread_local! {
-    static OVERLAYS: RefCell<Vec<Rect>> = RefCell::new(vec![]);
-    static CONFIRM_REMOVALS: Cell<bool> = Cell::new(true);
+    static OVERLAYS: RefCell<Vec<Rect>> = const { RefCell::new(vec![]) };
+    static CONFIRM_REMOVALS: Cell<bool> = const { Cell::new(true) };
 }
 
 pub const SHORT_LABEL_WIDTH: usize = 8;
@@ -489,18 +489,23 @@ impl ColumnLayout {
         width: usize,
         look: RowLook,
     ) {
-        self.print_styled(columns, marker, x, y, width, look, &[]);
+        self.print_styled(
+            columns,
+            marker,
+            crate::page::RowBounds { x, y, width },
+            look,
+            &[],
+        );
     }
     pub fn print_styled(
         &self,
         columns: &[String],
         marker: &str,
-        x: usize,
-        y: usize,
-        width: usize,
+        bounds: RowBounds,
         look: RowLook,
         styles: &[ColumnStyle],
     ) {
+        let RowBounds { x, y, width } = bounds;
         let (line, marker_start) = self.line(columns, marker);
         let line = pad(&line, width);
         let mut rendered = Text::from(&line);
@@ -757,6 +762,12 @@ pub fn is_click(mouse: &Mouse) -> Option<(isize, usize)> {
     }
 }
 
+pub struct RowBounds {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -767,7 +778,7 @@ mod tests {
 
     #[test]
     fn columns_take_the_width_of_their_longest_entry() {
-        let rows = vec![
+        let rows = [
             (
                 strings(&["New pane", "Alt n", "NewPane"]),
                 "○ default".to_owned(),
@@ -796,7 +807,7 @@ mod tests {
 
     #[test]
     fn a_narrow_list_shrinks_the_last_columns_first() {
-        let rows = vec![(
+        let rows = [(
             strings(&["name", "a very long value that does not fit"]),
             String::new(),
         )];
@@ -807,7 +818,7 @@ mod tests {
 
     #[test]
     fn wide_and_combined_text_is_measured_by_display_width() {
-        let rows = vec![
+        let rows = [
             (strings(&["日本語", "x"]), "○ default".to_owned()),
             (strings(&["ab", "y"]), "● unsaved".to_owned()),
         ];
@@ -837,15 +848,15 @@ mod tests {
 
     #[test]
     fn an_empty_column_takes_no_space() {
-        let rows = vec![(strings(&["A", ""]), String::new())];
+        let rows = [(strings(&["A", ""]), String::new())];
         let layout = ColumnLayout::new(rows.iter().map(|(c, m)| (c.as_slice(), m.as_str())), 80);
         assert_eq!(layout.line(&rows[0].0, "").0, "  A");
     }
 
     #[test]
     fn markers_of_different_lists_can_share_one_column() {
-        let first = vec![(strings(&["a", "1"]), "○ default".to_owned())];
-        let second = vec![(strings(&["longer name", "2"]), "● unsaved".to_owned())];
+        let first = [(strings(&["a", "1"]), "○ default".to_owned())];
+        let second = [(strings(&["longer name", "2"]), "● unsaved".to_owned())];
         let mut layouts = vec![
             ColumnLayout::new(first.iter().map(|(c, m)| (c.as_slice(), m.as_str())), 80),
             ColumnLayout::new(second.iter().map(|(c, m)| (c.as_slice(), m.as_str())), 80),
@@ -874,7 +885,7 @@ mod tests {
 
     #[test]
     fn a_fitted_layout_shrinks_the_columns_in_the_given_order() {
-        let rows = vec![(
+        let rows = [(
             strings(&["Label of the item", "SomeVeryLongActionName", "Ctrl p"]),
             String::new(),
         )];

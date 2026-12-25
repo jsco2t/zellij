@@ -1,4 +1,4 @@
-use crate::output::{CharacterChunk, KittyImageChunk, SixelImageChunk};
+use crate::output::CharacterChunk;
 use crate::panes::PaneId;
 use crate::tab::Pane;
 use crate::ui::pane_boundaries_frame::FrameParams;
@@ -71,17 +71,7 @@ impl Pane for FailingRenderPane {
     fn set_selectable(&mut self, selectable: bool) {
         self.inner.set_selectable(selectable)
     }
-    fn render(
-        &mut self,
-        client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    fn render(&mut self, client_id: Option<ClientId>) -> Result<Option<crate::output::PaneRender>> {
         self.inner.render(client_id)
     }
     fn render_frame(
@@ -99,8 +89,8 @@ impl Pane for FailingRenderPane {
     ) -> Option<crate::output::CharacterChunk> {
         self.inner.render_fake_cursor(cursor_color, text_color)
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
-        self.inner.render_terminal_title(_input_mode)
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
+        self.inner.render_terminal_title(_input_mode, _hostname)
     }
     fn update_name(&mut self, name: &str) {
         self.inner.update_name(name)
@@ -277,17 +267,7 @@ impl Pane for FocusReportingPane {
     fn set_selectable(&mut self, selectable: bool) {
         self.inner.set_selectable(selectable)
     }
-    fn render(
-        &mut self,
-        client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    fn render(&mut self, client_id: Option<ClientId>) -> Result<Option<crate::output::PaneRender>> {
         self.inner.render(client_id)
     }
     fn render_frame(
@@ -305,8 +285,8 @@ impl Pane for FocusReportingPane {
     ) -> Option<crate::output::CharacterChunk> {
         self.inner.render_fake_cursor(cursor_color, text_color)
     }
-    fn render_terminal_title(&mut self, _input_mode: InputMode) -> String {
-        self.inner.render_terminal_title(_input_mode)
+    fn render_terminal_title(&mut self, _input_mode: InputMode, _hostname: Option<&str>) -> String {
+        self.inner.render_terminal_title(_input_mode, _hostname)
     }
     fn update_name(&mut self, name: &str) {
         self.inner.update_name(name)

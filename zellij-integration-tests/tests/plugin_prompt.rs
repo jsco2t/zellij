@@ -5,10 +5,6 @@ use zellij_integration_tests::{
 };
 use zellij_utils::cli::CliAction;
 
-const FIXTURE_PLUGIN_PATH: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../zellij-utils/assets/plugins/fixture-plugin-for-tests.wasm"
-);
 const PERMISSION_PROMPT: &str = "Allow? (y/n)";
 const PROMPT_MARKER: &str = "<Esc> - cancel";
 const DOWN: &[u8] = b"\x1b[B";
@@ -16,7 +12,7 @@ const RIGHT: &[u8] = b"\x1b[C";
 const FIRST_CLIENT: &str = "1";
 
 fn fixture_plugin_url() -> String {
-    format!("file:{}", FIXTURE_PLUGIN_PATH)
+    "zellij:fixture-plugin-for-tests".to_owned()
 }
 
 fn start_with_the_fixture_plugin() -> TestSession {
@@ -42,10 +38,6 @@ fn start_with_the_fixture_plugin() -> TestSession {
         .start();
     let terminal = zellij.expect_pty_spawn();
     terminal.output(b"$ ");
-    zellij.wait_until("the fixture plugin asks for permissions", |grid_snapshot| {
-        grid_snapshot.contains(PERMISSION_PROMPT)
-    });
-    zellij.send_stdin(b"y");
     zellij.wait_until("the fixture plugin is running", |grid_snapshot| {
         !grid_snapshot.contains(PERMISSION_PROMPT)
             && grid_snapshot.contains("Rows:")

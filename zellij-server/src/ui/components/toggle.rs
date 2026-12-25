@@ -17,7 +17,7 @@ pub fn toggle(
     let disabled = state.flag("d");
     let hovered = state.flag("h");
     let on = state.flag("on");
-    let label = decode_styled(fields.get(0));
+    let label = decode_styled(fields.first());
     let label_width = label_width(state, &label.text);
     let width = coordinates
         .width

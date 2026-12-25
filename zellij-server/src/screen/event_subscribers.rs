@@ -201,7 +201,6 @@ pub(crate) fn diff_snapshots(prev: &SessionSnapshot, next: &SessionSnapshot) -> 
         if previous.is_none() {
             events.push(CliEvent::ClientAttached {
                 client_id: client.client_id,
-                is_web_client: client.is_web_client,
             });
         }
         let previous_tab_id = previous.and_then(|c| c.tab_id);
@@ -292,10 +291,10 @@ impl Screen {
         let mut clients: Vec<CliClientState> = self
             .connected_clients
             .borrow()
-            .iter()
-            .map(|(client_id, is_web_client)| CliClientState {
+            .keys()
+            .map(|client_id| CliClientState {
                 client_id: *client_id,
-                is_web_client: *is_web_client,
+
                 tab_id: self.active_tab_ids.get(client_id).copied(),
                 pane_id: self.get_active_pane_id(client_id).map(|p| p.into()),
                 mode: Some(input_mode_name(self.current_mode_for_client(*client_id).0)),

@@ -1,7 +1,7 @@
 //! Composite pipelines for the build system.
 //!
 //! Defines multiple "pipelines" that run specific individual steps in sequence.
-use crate::{build, format, metadata, test};
+use crate::{build, format, test};
 use crate::{flags, WorkspaceMember};
 use anyhow::Context;
 use xshell::{cmd, Shell};
@@ -30,7 +30,7 @@ pub fn make(sh: &Shell, flags: flags::Make) -> anyhow::Result<()> {
                     release: flags.release,
                     no_plugins: false,
                     plugins_only: false,
-                    no_web: flags.no_web,
+
                     args: vec![],
                 },
             )
@@ -40,7 +40,7 @@ pub fn make(sh: &Shell, flags: flags::Make) -> anyhow::Result<()> {
                 sh,
                 flags::Test {
                     args: vec![],
-                    no_web: flags.no_web,
+
                     no_terminal: false,
                 },
             )
@@ -65,7 +65,7 @@ pub fn install(sh: &Shell, flags: flags::Install) -> anyhow::Result<()> {
             release: true,
             no_plugins: false,
             plugins_only: true,
-            no_web: flags.no_web,
+
             args: vec![],
         },
     )
@@ -77,7 +77,7 @@ pub fn install(sh: &Shell, flags: flags::Install) -> anyhow::Result<()> {
                 release: true,
                 no_plugins: true,
                 plugins_only: false,
-                no_web: flags.no_web,
+
                 args: flags.args.clone(),
             },
         )
@@ -94,13 +94,13 @@ pub fn install(sh: &Shell, flags: flags::Install) -> anyhow::Result<()> {
     };
     sh.change_dir(crate::project_root());
     sh.copy_file(
-        crate::target_dir().join("release").join("zellij"),
+        crate::target_dir().join("release").join("tessera"),
         &destination,
     )
     .with_context(err_context)
 }
 
-/// Run zellij debug build.
+/// Run tessera debug build.
 pub fn run(sh: &Shell, mut flags: flags::Run) -> anyhow::Result<()> {
     let err_context =
         |flags: &flags::Run| format!("failed to run pipeline 'run' with args {:?}", flags);
@@ -121,20 +121,11 @@ pub fn run(sh: &Shell, mut flags: flags::Run) -> anyhow::Result<()> {
 
     if let Some(ref data_dir) = flags.data_dir {
         let data_dir = sh.current_dir().join(data_dir);
-        let features = if flags.no_web {
-            "disable_automatic_asset_installation"
-        } else {
-            "disable_automatic_asset_installation web_server_capability"
-        };
-
-        build::ensure_plugin_assets(sh).with_context(|| err_context(&flags))?;
-
         crate::cargo()
             .and_then(|cargo| {
                 cmd!(sh, "{cargo} run")
-                    .args(["--package", "zellij"])
+                    .args(["--package", "tessera"])
                     .arg("--no-default-features")
-                    .args(["--features", features])
                     .args(["--profile", profile])
                     .args(["--", "--data-dir", &format!("{}", data_dir.display())])
                     .args(&flags.args)
@@ -149,48 +140,18 @@ pub fn run(sh: &Shell, mut flags: flags::Run) -> anyhow::Result<()> {
                 release: false,
                 no_plugins: false,
                 plugins_only: true,
-                no_web: flags.no_web,
+
                 args: vec![],
             },
         )
         .and_then(|_| crate::cargo())
         .and_then(|cargo| {
-            if flags.no_web {
-                // Use dynamic metadata approach to get the correct features
-                match metadata::get_no_web_features(sh, ".")
-                    .context("Failed to check web features for main crate")?
-                {
-                    Some(features) => {
-                        let mut cmd = cmd!(sh, "{cargo} run").args(["--no-default-features"]);
-
-                        if !features.is_empty() {
-                            cmd = cmd.args(["--features", &features]);
-                        }
-
-                        cmd.args(["--profile", profile])
-                            .args(["--"])
-                            .args(&flags.args)
-                            .run()
-                            .map_err(anyhow::Error::new)
-                    },
-                    None => {
-                        // Main crate doesn't have web_server_capability, run normally
-                        cmd!(sh, "{cargo} run")
-                            .args(["--profile", profile])
-                            .args(["--"])
-                            .args(&flags.args)
-                            .run()
-                            .map_err(anyhow::Error::new)
-                    },
-                }
-            } else {
-                cmd!(sh, "{cargo} run")
-                    .args(["--profile", profile])
-                    .args(["--"])
-                    .args(&flags.args)
-                    .run()
-                    .map_err(anyhow::Error::new)
-            }
+            cmd!(sh, "{cargo} run")
+                .args(["--profile", profile])
+                .args(["--"])
+                .args(&flags.args)
+                .run()
+                .map_err(anyhow::Error::new)
         })
         .with_context(|| err_context(&flags))
     }
@@ -203,9 +164,9 @@ enum UserAction {
     Ignore,
 }
 
-/// Make a zellij release and publish all crates.
+/// Make a tessera release and publish all crates.
 pub fn publish(sh: &Shell, flags: flags::Publish) -> anyhow::Result<()> {
-    let err_context = "failed to publish zellij";
+    let err_context = "failed to publish tessera";
 
     // Process flags
     let dry_run = if flags.dry_run {
@@ -294,7 +255,7 @@ pub fn publish(sh: &Shell, flags: flags::Publish) -> anyhow::Result<()> {
                 release: true,
                 no_plugins: false,
                 plugins_only: true,
-                no_web: false,
+
                 args: vec![],
             },
         )
@@ -353,7 +314,7 @@ pub fn publish(sh: &Shell, flags: flags::Publish) -> anyhow::Result<()> {
                 println!("{}", msg);
 
                 let more_args = match *crate_name {
-                    // This is needed for zellij to pick up the plugins from the assets included in
+                    // This is needed for tessera to pick up the plugins from the assets included in
                     // the released zellij-utils binary
                     "." => Some("--no-default-features"),
                     _ => None,
@@ -416,7 +377,7 @@ pub fn publish(sh: &Shell, flags: flags::Publish) -> anyhow::Result<()> {
 
         println!();
         println!(" +-----------------------------------------------+");
-        println!(" | PRAISE THE DEVS, WE HAVE A NEW ZELLIJ RELEASE |");
+        println!(" | PRAISE THE DEVS, WE HAVE A NEW TESSERA RELEASE |");
         println!(" +-----------------------------------------------+");
         Ok(())
     };

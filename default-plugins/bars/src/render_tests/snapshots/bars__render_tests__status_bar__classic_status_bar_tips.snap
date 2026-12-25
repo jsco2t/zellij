@@ -375,7 +375,7 @@ h: fg=text_unselected.e2 bold
 == width 100
  0 │ Ctrl + g  p  t  n  h  s  o  q                                                     │
    │aaaaaaabcdddecdddecdddecdddecdddecdddecdddecdddeffffffffffffffffffffffffffffffffffffffffffffffffffff│
- 1 │ Tip: Shift + <mouse-click> bypasses Zellij and sends the mouse click directly to the terminal.     │
+ 1 │ Tip: Shift + <mouse-click> bypasses Tessera and sends the mouse click directly to the terminal.    │
    │......ggggg....hhhhhhhhhhh..........................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -390,7 +390,7 @@ h: fg=text_unselected.e2 bold
 == width 120
  0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT           │
    │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggg│
- 1 │ Tip: Shift + <mouse-click> bypasses Zellij and sends the mouse click directly to the terminal.                         │
+ 1 │ Tip: Shift + <mouse-click> bypasses Tessera and sends the mouse click directly to the terminal.                        │
    │......hhhhh....iiiiiiiiiii..............................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
@@ -440,7 +440,7 @@ f: fg=text_unselected.e2 bold
 == width 100
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q                                                    │
    │aaaaaaaabcaaabcaaabcaaabcaaabcaaabcaaabcaaaaaaaabddddddddddddddddddddddddddddddddddddddddddddddddddd│
- 1 │ Tip: Shift + <mouse-click> bypasses Zellij and sends the mouse click directly to the terminal.     │
+ 1 │ Tip: Shift + <mouse-click> bypasses Tessera and sends the mouse click directly to the terminal.    │
    │......eeeee....fffffffffff..........................................................................│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -453,7 +453,7 @@ f: fg=text_unselected.e2 bold
 == width 110
  0 │ <^C g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <^C q> QUIT    │
    │aabbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbddaaaaaceee│
- 1 │ Tip: Shift + <mouse-click> bypasses Zellij and sends the mouse click directly to the terminal.               │
+ 1 │ Tip: Shift + <mouse-click> bypasses Tessera and sends the mouse click directly to the terminal.              │
    │......fffff....ggggggggggg....................................................................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -467,7 +467,7 @@ g: fg=text_unselected.e2 bold
 == width 120
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT          │
    │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeee│
- 1 │ Tip: Shift + <mouse-click> bypasses Zellij and sends the mouse click directly to the terminal.                         │
+ 1 │ Tip: Shift + <mouse-click> bypasses Tessera and sends the mouse click directly to the terminal.                        │
    │......fffff....ggggggggggg..............................................................................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -650,19 +650,11 @@ f: bold
  1 │          │
    │..........│
 
-== width 40
- 0 │                                        │
-   │........................................│
- 1 │ Run zellij setup --check to find issues│
-   │.....aaaaaaaaaaaaaaaaaaaa...............│
-
-a: fg=text_unselected.e0 bold
-
 == width 50
  0 │ Ctrl + g  p  t  n  h  s  o  q   │
    │aaaaaaabcdddecdddecdddecdddecdddecdddecdddecdddeff│
- 1 │ Tip: Run zellij setup --check to find issues     │
-   │..........gggggggggggggggggggg....................│
+ 1 │ Tip: Run tessera setup --check to find issues    │
+   │..........ggggggggggggggggggggg...................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -675,8 +667,8 @@ g: fg=text_unselected.e0 bold
 == width 70
  0 │ Ctrl + g  p  t  n  h  s  o  q                       │
    │aaaaaaabcdddecdddecdddecdddecdddecdddecdddecdddeffffffffffffffffffffff│
- 1 │ Tip: Having issues with Zellij? Try running zellij setup --check     │
-   │.............................................gggggggggggggggggggg.....│
+ 1 │ Tip: Having issues with Tessera? Try running tessera setup --check   │
+   │..............................................ggggggggggggggggggggg...│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -689,8 +681,8 @@ g: fg=text_unselected.e0 bold
 == width 120
  0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT           │
    │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggg│
- 1 │ Tip: Having issues with Zellij? Try running zellij setup --check                                                       │
-   │.............................................hhhhhhhhhhhhhhhhhhhh.......................................................│
+ 1 │ Tip: Having issues with Tessera? Try running tessera setup --check                                                     │
+   │..............................................hhhhhhhhhhhhhhhhhhhhh.....................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -709,27 +701,19 @@ h: fg=text_unselected.e0 bold
  1 │          │
    │..........│
 
-== width 40
- 0 │                                        │
-   │........................................│
- 1 │ Run zellij setup --check to find issues│
-   │.....aaaaaaaaaaaaaaaaaaaa...............│
-
-a: fg=text_unselected.e0 bold
-
 == width 50
  0 │                                                  │
    │..................................................│
- 1 │ Tip: Run zellij setup --check to find issues     │
-   │..........aaaaaaaaaaaaaaaaaaaa....................│
+ 1 │ Tip: Run tessera setup --check to find issues    │
+   │..........aaaaaaaaaaaaaaaaaaaaa...................│
 
 a: fg=text_unselected.e0 bold
 
 == width 60
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q            │
    │aaaaaaaabcaaabcaaabcaaabcaaabcaaabcaaabcaaaaaaaabddddddddddd│
- 1 │ Tip: Run zellij setup --check to find issues               │
-   │..........eeeeeeeeeeeeeeeeeeee..............................│
+ 1 │ Tip: Run tessera setup --check to find issues              │
+   │..........eeeeeeeeeeeeeeeeeeeee.............................│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -740,8 +724,8 @@ e: fg=text_unselected.e0 bold
 == width 70
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q                      │
    │aaaaaaaabcaaabcaaabcaaabcaaabcaaabcaaabcaaaaaaaabddddddddddddddddddddd│
- 1 │ Tip: Having issues with Zellij? Try running zellij setup --check     │
-   │.............................................eeeeeeeeeeeeeeeeeeee.....│
+ 1 │ Tip: Having issues with Tessera? Try running tessera setup --check   │
+   │..............................................eeeeeeeeeeeeeeeeeeeee...│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -752,8 +736,8 @@ e: fg=text_unselected.e0 bold
 == width 110
  0 │ <^C g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <^C q> QUIT    │
    │aabbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbddaaaaaceee│
- 1 │ Tip: Having issues with Zellij? Try running zellij setup --check                                             │
-   │.............................................ffffffffffffffffffff.............................................│
+ 1 │ Tip: Having issues with Tessera? Try running tessera setup --check                                           │
+   │..............................................fffffffffffffffffffff...........................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -765,8 +749,8 @@ f: fg=text_unselected.e0 bold
 == width 120
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT          │
    │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeee│
- 1 │ Tip: Having issues with Zellij? Try running zellij setup --check                                                       │
-   │.............................................ffffffffffffffffffff.......................................................│
+ 1 │ Tip: Having issues with Tessera? Try running tessera setup --check                                                     │
+   │..............................................fffffffffffffffffffff.....................................................│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -1220,8 +1204,8 @@ f: bg=text_unselected.bg
 == width 90
  0 │ Ctrl + g  p  t  n  h  s  o  q                                           │
    │aaaaaaabcdddecdddecdddecdddecdddecdddecdddecdddeffffffffffffffffffffffffffffffffffffffffff│
- 1 │ Save screen space, start with: zellij -l compact or remove frames with Ctrl + <p>, <z>   │
-   │................................ggggggggggggggggg.......................gggghhhhih..hih...│
+ 1 │ Save screen space, start with: tessera -l compact or remove frames with Ctrl + <p>, <z>  │
+   │................................gggggggggggggggggg.......................gggghhhhih..hih..│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1236,8 +1220,8 @@ i: fg=text_unselected.e2 bold
 == width 110
  0 │ Ctrl + g  p  t  n  h  s  o  q                                                               │
    │aaaaaaabcdddecdddecdddecdddecdddecdddecdddecdddeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
- 1 │ Tip: To save screen space, start Zellij with zellij -l compact or remove frames with Ctrl + <p>, <z>         │
-   │..............................................ggggggggggggggggg.......................gggghhhhih..hih.........│
+ 1 │ Tip: To save screen space, start Tessera with tessera -l compact or remove frames with Ctrl + <p>, <z>       │
+   │...............................................gggggggggggggggggg.......................gggghhhhih..hih.......│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1252,8 +1236,8 @@ i: fg=text_unselected.e2 bold
 == width 120
  0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT           │
    │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggg│
- 1 │ Tip: UI taking up too much space? Start Zellij with zellij -l compact or remove pane frames with Ctrl + <p>, <z>       │
-   │.....................................................hhhhhhhhhhhhhhhhh............................hhhhiiiiji..iji.......│
+ 1 │ Tip: UI taking up too much space? Start Tessera with tessera -l compact or remove pane frames with Ctrl + <p>, <z>     │
+   │......................................................hhhhhhhhhhhhhhhhhh............................hhhhiiiiji..iji.....│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -1288,8 +1272,8 @@ d: bg=text_unselected.bg
 == width 80
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q                                │
    │aaaaaaaabcaaabcaaabcaaabcaaabcaaabcaaabcaaaaaaaabddddddddddddddddddddddddddddddd│
- 1 │ Save screen space, start with: zellij -l compact or remove frames with UNBOUND │
-   │................................eeeeeeeeeeeeeeeee.......................fffffff.│
+ 1 │ Save screen space, start with: tessera -l compact or remove frames with UNBOUND│
+   │................................eeeeeeeeeeeeeeeeee.......................fffffff│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -1301,8 +1285,8 @@ f: bold
 == width 100
  0 │ Ctrl g  p  t  r  m  s  o  Ctrl q                                                    │
    │aaaaaaaabcaaabcaaabcaaabcaaabcaaabcaaabcaaaaaaaabddddddddddddddddddddddddddddddddddddddddddddddddddd│
- 1 │ Tip: To save screen space, start Zellij with zellij -l compact or remove frames with UNBOUND       │
-   │..............................................eeeeeeeeeeeeeeeee.......................fffffff.......│
+ 1 │ Tip: To save screen space, start Tessera with tessera -l compact or remove frames with UNBOUND     │
+   │...............................................eeeeeeeeeeeeeeeeee.......................fffffff.....│
 
 a: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
@@ -1314,8 +1298,8 @@ f: bold
 == width 110
  0 │ <^C g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <^C q> QUIT    │
    │aabbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbddaaaaaceee│
- 1 │ Tip: UI taking up too much space? Start Zellij with zellij -l compact or remove pane frames with UNBOUND     │
-   │.....................................................fffffffffffffffff............................ggggggg.....│
+ 1 │ Tip: UI taking up too much space? Start Tessera with tessera -l compact or remove pane frames with UNBOUND   │
+   │......................................................ffffffffffffffffff............................ggggggg...│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
@@ -1328,8 +1312,8 @@ g: bold
 == width 120
  0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT          │
    │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeee│
- 1 │ Tip: UI taking up too much space? Start Zellij with zellij -l compact or remove pane frames with UNBOUND               │
-   │.....................................................fffffffffffffffff............................ggggggg...............│
+ 1 │ Tip: UI taking up too much space? Start Tessera with tessera -l compact or remove pane frames with UNBOUND             │
+   │......................................................ffffffffffffffffff............................ggggggg.............│
 
 a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold

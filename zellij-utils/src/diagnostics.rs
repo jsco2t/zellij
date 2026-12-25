@@ -5,20 +5,20 @@
 //! when read, so several consumers can poll independently and compute rates
 //! from the difference between two reports.
 //!
-//! In JSON (`zellij action dump-diagnostics --json`), names are snake_case
-//! and pane ids read `terminal_1`, as in `zellij events` and on the command
+//! In JSON (`tessera action dump-diagnostics --json`), names are snake_case
+//! and pane ids read `terminal_1`, as in `tessera events` and on the command
 //! line.
 //!
 //! # Redaction
 //!
 //! While `redact_diagnostics` is on, as it is by default, reports and the
-//! plugin API trace hold no text that came from outside Zellij but the
+//! plugin API trace hold no text that came from outside Tessera but the
 //! names below. They keep:
 //!
-//! - Zellij's own words, and numbers: ids, sizes, counts and times;
+//! - Tessera's own words, and numbers: ids, sizes, counts and times;
 //! - the names of commands, events and permissions;
-//! - a plugin's kind and file name (`zellij:tab-bar`, `file:…/zjstatus.wasm`,
-//!   `https://…/plugin.wasm`), or its alias: see [`redacted_plugin_location`];
+//! - a plugin's kind and file name (`zellij:tab-bar`, `file:…/zjstatus.component`,
+//!   `https://…/plugin.component`), or its alias: see [`redacted_plugin_location`];
 //! - a program's name, with how many arguments it got (`git (+3 args)`);
 //! - the names a plugin gives its own workers and messages.
 //!
@@ -28,7 +28,7 @@
 //!
 //! They leave out command arguments, directories and paths, file names,
 //! URLs and hosts, pipe names, error details and panics' messages and
-//! locations. Zellij's log keeps those. DevTools, while it shows a
+//! locations. Tessera's log keeps those. DevTools, while it shows a
 //! redacted report, also leaves out pane titles and tab names, which can
 //! hold a command line, and the program a command pane runs.
 //!
@@ -46,7 +46,7 @@
 //! A change applies at once:
 //!
 //! - Every report made after it follows it, whichever client asks for it,
-//!   `zellij action dump-diagnostics` included. Error logs keep each
+//!   `tessera action dump-diagnostics` included. Error logs keep each
 //!   message in both forms, so a report made after redaction comes back on
 //!   leaves out the details of errors logged while it was off, and one
 //!   made after it goes off shows the details of errors logged while it
@@ -324,9 +324,9 @@ pub struct ApiTraceRecord {
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
     /// For a failure, what went wrong, on one line. While
-    /// `redact_diagnostics` is on, as it is by default, only Zellij's own
+    /// `redact_diagnostics` is on, as it is by default, only Tessera's own
     /// words: handlers write the command's arguments into the full message,
-    /// which goes to Zellij's log.
+    /// which goes to Tessera's log.
     pub message: Option<String>,
     /// How long the server took to handle the command. Work it handed to
     /// other threads isn't included.
@@ -370,9 +370,9 @@ pub enum PluginErrorKind {
     /// The server couldn't read the command, for example from a plugin built
     /// against a newer zellij-tile.
     Undecodable,
-    /// The plugin panicked or its wasm trapped.
+    /// The native component panicked.
     Crashed,
-    /// The plugin couldn't be loaded: not found, not valid wasm, or its
+    /// The component couldn't be loaded: not found, or its
     /// `load` failed.
     LoadFailed,
     /// A kind this build doesn't know, by its wire number.
@@ -391,7 +391,7 @@ pub struct PluginErrorRecord {
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
     /// What went wrong, on one line. While `redact_diagnostics` is on, as
-    /// it is by default, only Zellij's own words; otherwise the full
+    /// it is by default, only Tessera's own words; otherwise the full
     /// message, and for a panic its own message and where it happened.
     pub message: String,
     /// How many times in a row this same error happened. Redacted, errors
@@ -445,8 +445,6 @@ pub struct MemoryDiagnostics {
     pub kitty_image_bytes: u64,
     pub kitty_image_count: u64,
     pub kitty_image_quota_bytes: u64,
-    /// Linear memory of every plugin instance and worker.
-    pub plugin_linear_memory_bytes: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,7 +453,7 @@ pub struct PluginDiagnostics {
     /// into have ids of their own: `slot_ids`.
     pub plugin_id: u32,
     /// Where the plugin was loaded from, as a URL: `zellij:tab-bar`,
-    /// `file:/path/to/plugin.wasm` or `https://…`. Redacted, its kind and
+    /// `file:/path/to/plugin.component` or `https://…`. Redacted, its kind and
     /// file name: [`redacted_plugin_location`].
     pub location: String,
     pub is_shared: bool,
@@ -464,20 +462,8 @@ pub struct PluginDiagnostics {
     pub slot_ids: Vec<u32>,
     /// Instances of the plugin: one per client, or one if it is shared.
     pub instances: u32,
-    /// Workers, across all instances. Each has its own linear memory.
+    /// Workers, across all instances. Each has its own native state.
     pub workers: u32,
-    /// Linear memory of the instances and workers loaded now. Each one's
-    /// memory only grows, but the total drops when one goes away, such as
-    /// an instance whose client left.
-    pub linear_memory_bytes: u64,
-    /// The largest single wasm memory of any of its instances or workers.
-    /// The limit applies to each memory separately, so this is the one that
-    /// will hit it first.
-    pub largest_linear_memory_bytes: u64,
-    /// The size past which an instance or worker can't grow its memory: the
-    /// plugin traps. Zellij applies it to each wasm memory; a plugin built
-    /// with Rust has one per instance or worker.
-    pub linear_memory_limit_bytes: u64,
     /// The executor thread the plugin runs on.
     pub executor_thread: Option<u32>,
 }
@@ -487,17 +473,15 @@ pub struct PluginDiagnostics {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ClientKind {
-    /// A terminal running `zellij attach`.
+    /// A terminal running `tessera attach`.
     #[default]
     Terminal,
-    /// The `zellij terminal` desktop window.
+    /// The `tessera terminal` desktop window.
     DesktopWindow,
-    /// A browser, through the web server.
-    WebBrowser,
     /// A read-only watcher.
     Watcher,
-    /// A connection that never attaches, such as `zellij action` or
-    /// `zellij subscribe`.
+    /// A connection that never attaches, such as `tessera action` or
+    /// `tessera subscribe`.
     Cli,
     /// A kind this build doesn't know, by its wire number.
     Unknown(i32),
@@ -590,12 +574,12 @@ pub struct GridDiagnostics {
 /// A plugin's location as redacted diagnostics show it: its kind and file
 /// name, without the directories, host, user, query or fragment, which can
 /// name people, customers and credentials. `zellij:tab-bar` and an alias
-/// such as `filepicker` stay; `file:/home/me/plugins/zjstatus.wasm` is
-/// `file:…/zjstatus.wasm`, and `https://me:pw@host/a/b.wasm?t=1` is
-/// `https://…/b.wasm`. A location ending in a separator names a directory,
+/// such as `filepicker` stay; `file:/home/me/plugins/zjstatus.component` is
+/// `file:…/zjstatus.component`, and `https://me:pw@host/a/b.component?t=1` is
+/// `https://…/b.component`. A location ending in a separator names a directory,
 /// and shows no name: `file:…`, `https://…`.
 ///
-/// Takes any location a plugin can name, as Zellij reads it: Windows paths,
+/// Takes any location a plugin can name, as Tessera reads it: Windows paths,
 /// and URLs without `//`. Only a URL has a query and a fragment: in a path,
 /// `?` and `#` are part of a name.
 ///
@@ -725,43 +709,61 @@ mod tests {
         for (location, shown) in [
             ("zellij:tab-bar", "zellij:tab-bar"),
             ("zellij:tab-bar?anything=else", "zellij:tab-bar"),
-            ("file:/home/me/customer-x/notes.wasm", "file:…/notes.wasm"),
-            ("file:///home/me/customer-x/notes.wasm", "file:…/notes.wasm"),
-            ("file:notes.wasm", "file:notes.wasm"),
             (
-                r"file:C:\Users\me\customer-x\notes.wasm",
-                "file:…/notes.wasm",
+                "file:/home/me/customer-x/notes.component",
+                "file:…/notes.component",
+            ),
+            (
+                "file:///home/me/customer-x/notes.component",
+                "file:…/notes.component",
+            ),
+            ("file:notes.component", "file:notes.component"),
+            (
+                r"file:C:\Users\me\customer-x\notes.component",
+                "file:…/notes.component",
             ),
             ("https://me:secret@example.com", "https://…"),
             (
-                "https://registry.example.com/customer-x/tok_123/plugin.wasm?token=1",
-                "https://…/plugin.wasm",
+                "https://registry.example.com/customer-x/tok_123/plugin.component?token=1",
+                "https://…/plugin.component",
             ),
             (
-                "https:example.org/customer-x/plugin.wasm",
-                "https://…/plugin.wasm",
+                "https:example.org/customer-x/plugin.component",
+                "https://…/plugin.component",
             ),
             (
-                "HTTP://example.org/plugin.wasm#frag",
-                "http://…/plugin.wasm",
+                "HTTP://example.org/plugin.component#frag",
+                "http://…/plugin.component",
             ),
             ("session-manager", "session-manager"),
             ("user:secret@example.org", "(other location)"),
             ("me@example.org", "(unreadable name)"),
-            (r"C:\Users\me\customer-x\notes.wasm", "…/notes.wasm"),
+            (
+                r"C:\Users\me\customer-x\notes.component",
+                "…/notes.component",
+            ),
             // In a path, `#` and `?` are part of a name: a directory's
             // stays out, and the file's stays whole.
-            (r"D:\ExampleTeam#1\plugins\tool.wasm", "…/tool.wasm"),
             (
-                r"file:C:\ExampleTeam#1\plugins\tool.wasm",
-                "file:…/tool.wasm",
+                r"D:\ExampleTeam#1\plugins\tool.component",
+                "…/tool.component",
             ),
-            ("file:/plugins/ExampleTeam?/tool.wasm", "file:…/tool.wasm"),
-            ("file:/plugins/v2#beta.wasm", "file:…/v2#beta.wasm"),
+            (
+                r"file:C:\ExampleTeam#1\plugins\tool.component",
+                "file:…/tool.component",
+            ),
+            (
+                "file:/plugins/ExampleTeam?/tool.component",
+                "file:…/tool.component",
+            ),
+            (
+                "file:/plugins/v2#beta.component",
+                "file:…/v2#beta.component",
+            ),
             // A URL's query and fragment go before its path is read.
             (
-                "https://host/a/b.wasm?next=/c/d.wasm#/e",
-                "https://…/b.wasm",
+                "https://host/a/b.component?next=/c/d.component#/e",
+                "https://…/b.component",
             ),
             // Ending in a separator, a location names a directory.
             ("https://registry.example/ExampleDept/", "https://…"),
@@ -770,15 +772,15 @@ mod tests {
             (r"C:\Users\me\customer-x\", "…"),
             ("customer-x/", "…"),
             (
-                "c://me:secret@example.com/notes.wasm?token=1",
+                "c://me:secret@example.com/notes.component?token=1",
                 "(other location)",
             ),
-            ("../customer-x/notes.wasm", "…/notes.wasm"),
+            ("../customer-x/notes.component", "…/notes.component"),
             ("zellij:\u{1b}[2J", "zellij:(no name)"),
         ] {
             assert_eq!(redacted_plugin_location(location), shown, "{location}");
         }
-        let long = format!("file:/p/{}.wasm", "x".repeat(200));
+        let long = format!("file:/p/{}.component", "x".repeat(200));
         assert_eq!(
             redacted_plugin_location(&long).chars().count(),
             "file:…/".chars().count() + NAME_MAX_CHARS

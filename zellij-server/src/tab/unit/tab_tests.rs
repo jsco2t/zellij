@@ -11,11 +11,10 @@ use crate::screen::CopyOptions;
 use crate::screen::ScreenInstruction;
 use crate::ServerInstruction;
 use crate::{os_input_output::ServerOsApi, panes::PaneId, thread_bus::ThreadSenders, ClientId};
-use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use tokio::sync::oneshot;
 use zellij_utils::channels::{unbounded, ChannelWithContext, Receiver, SenderWithContext};
-use zellij_utils::data::{Direction, Event, NewPanePlacement, Resize, ResizeStrategy, WebSharing};
+use zellij_utils::data::{Direction, Event, NewPanePlacement, Resize, ResizeStrategy};
 use zellij_utils::errors::prelude::*;
 use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::layout::{SplitDirection, SplitSize, TiledPaneLayout};
@@ -184,7 +183,7 @@ fn create_new_tab_with_plugin_receiver(
     let mut connected_clients = HashMap::new();
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(stacked_resize));
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let terminal_emulator_colors = Rc::new(RefCell::new(Palette::default()));
     let copy_options = CopyOptions::default();
@@ -199,9 +198,6 @@ fn create_new_tab_with_plugin_receiver(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -235,8 +231,6 @@ fn create_new_tab_with_plugin_receiver(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_pane_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -245,15 +239,15 @@ fn create_new_tab_with_plugin_receiver(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -277,7 +271,7 @@ fn create_new_tab_with_layout(size: Size, layout: TiledPaneLayout) -> Tab {
     let mut connected_clients = HashMap::new();
     let character_cell_info = Rc::new(RefCell::new(None));
     let stacked_resize = Rc::new(RefCell::new(true));
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let terminal_emulator_colors = Rc::new(RefCell::new(Palette::default()));
     let copy_options = CopyOptions::default();
@@ -292,9 +286,6 @@ fn create_new_tab_with_layout(size: Size, layout: TiledPaneLayout) -> Tab {
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -328,8 +319,6 @@ fn create_new_tab_with_layout(size: Size, layout: TiledPaneLayout) -> Tab {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_pane_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -338,19 +327,19 @@ fn create_new_tab_with_layout(size: Size, layout: TiledPaneLayout) -> Tab {
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     let mut new_terminal_ids = vec![];
     for i in 0..layout.extract_run_instructions().len() {
         new_terminal_ids.push((i as u32, None));
     }
     tab.apply_layout(
-        layout,
-        vec![],
-        new_terminal_ids,
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout,
+            floating_panes_layout: vec![],
+            new_terminal_ids,
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -375,7 +364,7 @@ fn create_new_tab_with_cell_size(
     let client_id = 1;
     let session_is_mirrored = true;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let connected_clients = Rc::new(RefCell::new(connected_clients));
     let terminal_emulator_colors = Rc::new(RefCell::new(Palette::default()));
     let copy_options = CopyOptions::default();
@@ -391,9 +380,6 @@ fn create_new_tab_with_cell_size(
     let explicitly_disable_kitty_keyboard_protocol = false;
     let advanced_mouse_actions = true;
     let mouse_scroll_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let mut tab = Tab::new(
         index,
         position,
@@ -427,8 +413,6 @@ fn create_new_tab_with_cell_size(
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
         None,
-        false,
-        web_sharing,
         current_pane_group,
         currently_marking_pane_group,
         advanced_mouse_actions,
@@ -437,15 +421,15 @@ fn create_new_tab_with_cell_size(
         true,
         false, // focus_follows_mouse
         false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
     );
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         client_id,
         None,
     )
@@ -714,14 +698,16 @@ fn split_largest_pane() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -994,9 +980,12 @@ pub fn split_in_direction_without_a_connected_client_still_creates_the_pane() {
     let mut tab = create_new_tab(size, stacked_resize);
     tab.remove_client(1);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Tiled {
@@ -1004,7 +993,6 @@ pub fn split_in_direction_without_a_connected_client_still_creates_the_pane() {
             borderless: None,
             border_style: None,
         },
-        None,
         None,
     )
     .unwrap();
@@ -1035,9 +1023,12 @@ pub fn default_shell_started_in_a_folder_is_not_recorded_as_a_command() {
     };
     for (terminal_id, command) in [(2, "my_default_shell"), (3, "htop")] {
         tab.new_pane(
-            PaneId::Terminal(terminal_id),
-            None,
-            run(command),
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(terminal_id),
+                initial_pane_title: None,
+                invoked_with: run(command),
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Tiled {
@@ -1046,7 +1037,6 @@ pub fn default_shell_started_in_a_folder_is_not_recorded_as_a_command() {
                 border_style: None,
             },
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1072,9 +1062,12 @@ pub fn split_in_direction_without_a_connected_client_splits_the_existing_pane() 
     let mut tab = create_new_tab(size, stacked_resize);
     tab.remove_client(1);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Tiled {
@@ -1082,7 +1075,6 @@ pub fn split_in_direction_without_a_connected_client_splits_the_existing_pane() 
             borderless: None,
             border_style: None,
         },
-        None,
         None,
     )
     .unwrap();
@@ -1115,14 +1107,16 @@ pub fn cannot_split_largest_pane_when_there_is_no_room() {
     let stacked_resize = true;
     let mut tab = create_new_tab(size, stacked_resize);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
     assert_eq!(
@@ -1135,10 +1129,16 @@ pub fn cannot_split_largest_pane_when_there_is_no_room() {
 #[test]
 pub fn cannot_split_panes_vertically_when_active_pane_has_fixed_columns() {
     let size = Size { cols: 50, rows: 20 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(30));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(30)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![fixed_child, TiledPaneLayout::default()];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab.vertical_split(PaneId::Terminal(3), None, 1, None, None)
@@ -1149,10 +1149,16 @@ pub fn cannot_split_panes_vertically_when_active_pane_has_fixed_columns() {
 #[test]
 pub fn cannot_split_panes_horizontally_when_active_pane_has_fixed_rows() {
     let size = Size { cols: 50, rows: 20 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Horizontal;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(12));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(12)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![fixed_child, TiledPaneLayout::default()];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab.horizontal_split(PaneId::Terminal(3), None, 1, None, None)
@@ -1165,15 +1171,24 @@ fn create_tab_with_small_fixed_top_left_pane() -> Tab {
         cols: 120,
         rows: 40,
     };
-    let mut fixed_cols_child = TiledPaneLayout::default();
-    fixed_cols_child.split_size = Some(SplitSize::Fixed(24));
-    let mut top_row = TiledPaneLayout::default();
-    top_row.split_size = Some(SplitSize::Fixed(7));
-    top_row.children_split_direction = SplitDirection::Vertical;
-    top_row.children = vec![fixed_cols_child, TiledPaneLayout::default()];
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Horizontal;
-    initial_layout.children = vec![top_row, TiledPaneLayout::default()];
+    let fixed_cols_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(24)),
+        ..TiledPaneLayout::default()
+    };
+
+    let top_row = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(7)),
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![fixed_cols_child, TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![top_row, TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab.focus_pane_with_id(PaneId::Terminal(0), false, false, 1)
         .unwrap();
@@ -1193,14 +1208,16 @@ fn tiled_pane_is_stacked(tab: &Tab, pane_id: PaneId) -> bool {
 pub fn new_pane_next_to_small_fixed_pane_keeps_it_unstacked() {
     let mut tab = create_tab_with_small_fixed_top_left_pane();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
     assert!(
@@ -1223,9 +1240,12 @@ pub fn new_pane_next_to_small_fixed_pane_keeps_it_unstacked() {
 pub fn failed_stacked_pane_on_small_fixed_pane_keeps_it_unstacked() {
     let mut tab = create_tab_with_small_fixed_top_left_pane();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -1234,7 +1254,6 @@ pub fn failed_stacked_pane_on_small_fixed_pane_keeps_it_unstacked() {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     assert!(
@@ -1315,14 +1334,16 @@ pub fn closing_pane_next_to_stack_without_flexible_pane_removes_it() {
     tab.focus_pane_with_id(PaneId::Terminal(2), false, false, 1)
         .unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
     {
@@ -1350,14 +1371,16 @@ pub fn toggle_focused_pane_fullscreen() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1435,14 +1458,16 @@ pub fn toggle_focused_pane_fullscreen_with_stacked_resizes() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1522,14 +1547,16 @@ pub fn resize_whole_tab_while_fullscreen_preserves_fullscreen() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1586,14 +1613,16 @@ pub fn resize_while_fullscreen_updates_hidden_pane_geometry() {
     let mut tab = create_new_tab(initial_size, stacked_resize);
     for i in 2..6 {
         tab.new_pane(
-            PaneId::Terminal(i),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(i),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1653,14 +1682,16 @@ pub fn toggle_no_ui_fullscreen_covers_whole_display_and_restores() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1699,14 +1730,16 @@ pub fn regular_fullscreen_switches_to_no_ui_fullscreen() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1743,14 +1776,16 @@ pub fn no_ui_fullscreen_downgrades_to_regular_fullscreen() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1808,14 +1843,16 @@ pub fn resize_whole_tab_while_no_ui_fullscreen_preserves_no_ui() {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -1870,10 +1907,30 @@ fn create_tab_with_two_floating_panes() -> Tab {
     };
     let stacked_resize = false;
     let mut tab = create_new_tab(size, stacked_resize);
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
     tab
 }
 
@@ -2057,8 +2114,18 @@ pub fn floating_fullscreen_on_lone_floating_pane() {
     };
     let stacked_resize = false;
     let mut tab = create_new_tab(size, stacked_resize);
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
     let viewport = *tab.viewport.borrow();
 
     tab.toggle_active_pane_fullscreen(1);
@@ -2089,18 +2156,30 @@ pub fn floating_and_tiled_fullscreen_are_mutually_exclusive() {
     let stacked_resize = false;
     let mut tab = create_new_tab(size, stacked_resize);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
+    )
+    .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
         None,
     )
     .unwrap();
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
 
     tab.toggle_active_pane_fullscreen(1);
     assert_eq!(
@@ -2223,8 +2302,18 @@ pub fn adding_floating_pane_while_fullscreen_unsets_fullscreen() {
     tab.toggle_active_pane_fullscreen(1);
     assert!(tab.is_fullscreen_active(), "Fullscreen active before add");
 
-    tab.new_floating_pane(PaneId::Terminal(4), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(4),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     assert!(
         !tab.floating_panes.fullscreen_is_active(),
@@ -2390,14 +2479,16 @@ fn create_tab_with_four_panes() -> Tab {
     for i in 2..5 {
         let new_pane_id = PaneId::Terminal(i);
         tab.new_pane(
-            new_pane_id,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: new_pane_id,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     }
@@ -2414,14 +2505,16 @@ fn tiled_pane_geoms(tab: &Tab) -> Vec<(PaneId, PaneGeom)> {
 
 fn open_pane_five(tab: &mut Tab) {
     tab.new_pane(
-        PaneId::Terminal(5),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(5),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
 }
@@ -2584,14 +2677,16 @@ pub fn closing_fullscreen_scrollback_editor_restores_consistent_layout() {
     let mut tab = create_new_tab(size, stacked_resize);
     for i in 2..5 {
         tab.new_pane(
-            PaneId::Terminal(i),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(i),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -2689,14 +2784,16 @@ pub fn opening_scrollback_editor_on_fullscreen_pane_retargets_fullscreen() {
     let mut tab = create_new_tab(size, stacked_resize);
     for i in 2..5 {
         tab.new_pane(
-            PaneId::Terminal(i),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(i),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(client_id),
-            None,
         )
         .unwrap();
     }
@@ -2885,50 +2982,58 @@ fn switch_to_next_pane_fullscreen() {
 
     active_tab
         .new_pane(
-            PaneId::Terminal(1),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(1),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab.toggle_active_pane_fullscreen(1);
@@ -2962,50 +3067,58 @@ fn switch_to_prev_pane_fullscreen() {
 
     active_tab
         .new_pane(
-            PaneId::Terminal(1),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(1),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab.toggle_active_pane_fullscreen(1);
@@ -3038,50 +3151,58 @@ fn switch_to_last_pane_fullscreen() {
 
     active_tab
         .new_pane(
-            PaneId::Terminal(1),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(1),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     active_tab.toggle_active_pane_fullscreen(1);
@@ -8295,10 +8416,16 @@ pub fn cannot_resize_down_when_pane_has_fixed_rows() {
         rows: 20,
     };
 
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Horizontal;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(10));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(10)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![fixed_child, TiledPaneLayout::default()];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab_resize_down(&mut tab, 1);
@@ -8341,10 +8468,16 @@ pub fn cannot_resize_down_when_pane_below_has_fixed_rows() {
         rows: 20,
     };
 
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Horizontal;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(10));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(10)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![TiledPaneLayout::default(), fixed_child];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab_resize_down(&mut tab, 1);
@@ -8387,10 +8520,16 @@ pub fn cannot_resize_up_when_pane_below_has_fixed_rows() {
         rows: 20,
     };
 
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Horizontal;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(10));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(10)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![TiledPaneLayout::default(), fixed_child];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab_resize_up(&mut tab, 1);
@@ -13830,10 +13969,16 @@ pub fn cannot_resize_right_when_pane_has_fixed_columns() {
         rows: 20,
     };
 
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    let mut fixed_child = TiledPaneLayout::default();
-    fixed_child.split_size = Some(SplitSize::Fixed(60));
+    let mut initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        ..TiledPaneLayout::default()
+    };
+
+    let fixed_child = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(60)),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children = vec![fixed_child, TiledPaneLayout::default()];
     let mut tab = create_new_tab_with_layout(size, initial_layout);
     tab_resize_down(&mut tab, 1);
@@ -16930,14 +17075,16 @@ fn correctly_resize_frameless_panes_on_pane_close() {
     assert_eq!(content_size, (cols, rows));
 
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
     tab.close_pane(PaneId::Terminal(2), true, None);
@@ -16959,12 +17106,32 @@ fn floating_pane_z_index_is_tracked() {
     let _client_id = 1;
 
     // Create first floating pane (should_float = true means it will be a floating pane)
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Create second floating pane
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Verify z-indices exist and are different
     let z_index_pane2 = tab.floating_panes.get_pane_z_index(PaneId::Terminal(2));
@@ -16995,12 +17162,32 @@ fn pinned_floating_pane_has_higher_z_index() {
     let _client_id = 1;
 
     // Create first floating pane (will be unpinned)
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Create second floating pane and pin it
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
     tab.set_floating_pane_pinned(PaneId::Terminal(3), true);
 
     // Get z-indices
@@ -17032,12 +17219,32 @@ fn pinned_pane_z_index_higher_than_regular_floating_panes() {
     let _client_id = 1;
 
     // Create first floating pane
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Create second floating pane
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Pin the second pane so it's on top
     tab.set_floating_pane_pinned(PaneId::Terminal(3), true);
@@ -17081,8 +17288,18 @@ fn active_pane_z_index_retrieved_for_cursor_visibility() {
     );
 
     // Create a floating pane
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Active pane should now have a z-index
     let active_pane_id_floating = tab.get_active_pane_id(client_id).unwrap();
@@ -17104,10 +17321,30 @@ fn get_pane_z_index_returns_none_for_nonexistent_pane() {
     let _client_id = 1;
 
     // Create two floating panes
-    tab.new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
-    tab.new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
+    tab.new_floating_pane(
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
+        false,
+        true,
+        None,
+    )
+    .unwrap();
 
     // Query for a pane that doesn't exist
     let z_index_nonexistent = tab.floating_panes.get_pane_z_index(PaneId::Terminal(999));
@@ -18132,14 +18369,16 @@ fn tab_with_floating_plugin_pane(
     };
     let (mut tab, plugin_receiver) = create_new_tab_with_plugin_receiver(size, true);
     tab.new_pane(
-        PaneId::Plugin(plugin_pid),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(plugin_pid),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     (tab, plugin_receiver)
@@ -18224,9 +18463,12 @@ fn floating_plugin_panes_are_not_shown_again_when_their_tab_returns_with_the_sur
 
 fn add_tiled_plugin_pane(tab: &mut Tab, plugin_id: u32) {
     tab.new_pane(
-        PaneId::Plugin(plugin_id),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(plugin_id),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Tiled {
@@ -18235,7 +18477,6 @@ fn add_tiled_plugin_pane(tab: &mut Tab, plugin_id: u32) {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
 }
@@ -18262,14 +18503,16 @@ fn a_fullscreen_floating_pane_hides_the_other_floating_and_tiled_plugin_panes() 
     let (mut tab, _plugin_receiver) = tab_with_floating_plugin_pane(1);
     add_tiled_plugin_pane(&mut tab, 3);
     tab.new_pane(
-        PaneId::Plugin(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     assert!(plugin_is_shown(&tab, 1));
@@ -18338,11 +18581,13 @@ fn create_new_tab_with_receivers(
     let (mut tab, receivers) =
         create_tab_with_receivers_without_layout(size, stacked_pane_list, should_silently_fail);
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![],
-        vec![(1, None)],
-        vec![],
-        HashMap::new(),
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         1,
         None,
     )
@@ -18373,7 +18618,7 @@ fn create_tab_with_receivers_without_layout(
     };
     let client_id = 1;
     let mut connected_clients = HashMap::new();
-    connected_clients.insert(client_id, false);
+    connected_clients.insert(client_id, ());
     let tab = Tab::new(
         0,
         0,
@@ -18407,8 +18652,6 @@ fn create_tab_with_receivers_without_layout(
         true,
         false,
         None,
-        false,
-        WebSharing::Off,
         Rc::new(RefCell::new(PaneGroups::new(ThreadSenders::default()))),
         Rc::new(RefCell::new(HashMap::new())),
         true,
@@ -18417,8 +18660,6 @@ fn create_tab_with_receivers_without_layout(
         true,
         false,
         false,
-        IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-        8080,
     );
     (
         tab,
@@ -18488,14 +18729,16 @@ fn assert_reported_as_not_created(
 
 fn new_tiled_pane_in_tab(tab: &mut Tab, id: u32) {
     tab.new_pane(
-        PaneId::Terminal(id),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(id),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
 }
@@ -18545,9 +18788,12 @@ pub fn hiding_a_focused_pane_in_a_stack_list_moves_absent_clients_to_the_visible
     );
     tab.remove_client(1);
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         false,
         NewPanePlacement::Stacked {
@@ -18555,7 +18801,6 @@ pub fn hiding_a_focused_pane_in_a_stack_list_moves_absent_clients_to_the_visible
             borderless: None,
             border_style: None,
         },
-        None,
         None,
     )
     .unwrap();
@@ -18616,14 +18861,16 @@ pub fn focus_commands_do_not_crash_when_only_floating_panes_are_selectable() {
     };
     let mut tab = create_new_tab(size, false);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     tab.hide_floating_panes();
@@ -18800,9 +19047,12 @@ pub fn stacked_moves_when_resize_messages_cannot_be_sent_do_not_crash() {
     };
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, false);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -18811,7 +19061,6 @@ pub fn stacked_moves_when_resize_messages_cannot_be_sent_do_not_crash() {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     let TabReceivers {
@@ -18868,14 +19117,16 @@ pub fn new_pane_without_room_is_closed_and_reported_as_failed() {
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(1),
-        Some(completion),
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -18898,14 +19149,16 @@ pub fn new_floating_pane_without_room_is_closed() {
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        Some(completion),
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -18933,14 +19186,16 @@ pub fn split_while_floating_panes_are_visible_is_closed() {
     };
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     let (completion, completion_receiver) = completion_and_receiver();
@@ -19033,9 +19288,12 @@ pub fn stacked_pane_without_a_target_is_closed() {
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -19044,7 +19302,6 @@ pub fn stacked_pane_without_a_target_is_closed() {
             border_style: None,
         },
         None,
-        Some(completion),
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -19061,9 +19318,12 @@ pub fn stacked_pane_without_room_is_closed() {
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -19072,7 +19332,6 @@ pub fn stacked_pane_without_room_is_closed() {
             border_style: None,
         },
         Some(1),
-        Some(completion),
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -19080,9 +19339,12 @@ pub fn stacked_pane_without_room_is_closed() {
     assert_reported_as_not_created(completion_receiver, PaneNotCreatedReason::NoRoom);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -19091,7 +19353,6 @@ pub fn stacked_pane_without_room_is_closed() {
             border_style: None,
         },
         Some(1),
-        Some(completion),
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(3)));
@@ -19152,14 +19413,16 @@ pub fn tiled_panes_hand_back_panes_they_could_not_place() {
 
 fn new_suppressed_pane_in_tab(tab: &mut Tab, id: u32) {
     tab.new_pane(
-        PaneId::Terminal(id),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(id),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         true,
         false,
         NewPanePlacement::default(),
         Some(1),
-        None,
     )
     .unwrap();
 }
@@ -19213,9 +19476,12 @@ pub fn stacking_onto_a_full_stack_keeps_the_panes() {
     let size = Size { cols: 121, rows: 9 };
     let mut tab = create_new_tab(size, true);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -19224,7 +19490,6 @@ pub fn stacking_onto_a_full_stack_keeps_the_panes() {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     for id in 3..12 {
@@ -19277,14 +19542,16 @@ pub fn replacing_a_floating_pane_keeps_its_stacking_order() {
     };
     let mut tab = create_new_tab(size, false);
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     let removed = tab
@@ -19434,14 +19701,16 @@ pub fn closing_an_editor_restores_the_tiled_pane_while_floating_panes_are_visibl
         .unwrap();
     assert!(tab.tiled_panes.panes_contain(&PaneId::Terminal(5)));
     tab.new_pane(
-        PaneId::Terminal(2),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(2),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     assert!(tab.are_floating_panes_visible());
@@ -19485,14 +19754,16 @@ pub fn closing_a_self_suppressed_pane_removes_it() {
 
 fn new_floating_pane_in_tab(tab: &mut Tab, id: u32) {
     tab.new_pane(
-        PaneId::Terminal(id),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(id),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
 }
@@ -19546,12 +19817,14 @@ pub fn a_pane_that_fails_to_render_does_not_fail_the_tab_render() {
         .render(
             &mut tiled_output,
             floating_panes_are_visible,
-            &HashMap::new(),
-            HashMap::new(),
+            crate::panes::TiledRenderInput {
+                mouse_hover_pane_id: &HashMap::new(),
+                current_pane_group: HashMap::new(),
+                help_text_visible: &HashMap::new(),
+                mouse_scroll_resize: false,
+                mouse_hover_tips: false
+            },
             None,
-            &HashMap::new(),
-            false,
-            false,
         )
         .is_ok());
     let mut floating_output = crate::output::Output::default();
@@ -19865,14 +20138,16 @@ pub fn floating_pane_positions_do_not_underflow_on_tiny_viewports() {
         let size = Size { cols, rows };
         let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
         tab.new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(None),
             Some(1),
-            None,
         )
         .unwrap();
         assert!(!tab.floating_panes.panes_contain(&PaneId::Terminal(2)));
@@ -19964,14 +20239,16 @@ pub fn new_plugin_pane_without_a_plugin_thread_is_closed() {
     ] {
         let (completion, completion_receiver) = completion_and_receiver();
         tab.new_pane(
-            PaneId::Plugin(id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Plugin(id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: Some(completion),
+            },
             false,
             true,
             placement,
             Some(1),
-            Some(completion),
         )
         .unwrap();
         assert!(!tab.has_pane_with_pid(&PaneId::Plugin(id)));
@@ -20109,7 +20386,7 @@ impl ServerOsApi for RecordingOsApi {
 
 fn plugin_run() -> zellij_utils::input::layout::RunPluginOrAlias {
     zellij_utils::input::layout::RunPluginOrAlias::from_url(
-        "file:/path/to/fake/plugin",
+        "zellij:fixture-plugin-for-tests",
         &None,
         None,
         None,
@@ -20137,13 +20414,22 @@ pub fn max_panes_limits_tiled_panes_without_crashing() {
 #[test]
 pub fn resizing_to_a_tiny_size_with_fixed_bars_keeps_all_panes() {
     let size = Size { cols: 50, rows: 20 };
-    let mut top_bar = TiledPaneLayout::default();
-    top_bar.split_size = Some(SplitSize::Fixed(1));
-    let mut bottom_bar = TiledPaneLayout::default();
-    bottom_bar.split_size = Some(SplitSize::Fixed(2));
-    let mut layout = TiledPaneLayout::default();
-    layout.children_split_direction = SplitDirection::Horizontal;
-    layout.children = vec![top_bar, TiledPaneLayout::default(), bottom_bar];
+    let top_bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(1)),
+        ..TiledPaneLayout::default()
+    };
+
+    let bottom_bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(2)),
+        ..TiledPaneLayout::default()
+    };
+
+    let layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![top_bar, TiledPaneLayout::default(), bottom_bar],
+        ..TiledPaneLayout::default()
+    };
+
     let mut tab = create_new_tab_with_layout(size, layout);
     assert_eq!(tab.tiled_panes.panes.len(), 3);
     for rows in [3, 2, 1, 20] {
@@ -20161,13 +20447,15 @@ pub fn in_place_pane_without_a_target_is_closed_and_reported_as_failed() {
     let (mut tab, receivers) = create_new_tab_with_receivers(size, false, true);
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_in_place_pane(
-        PaneId::Terminal(5),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(5),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         None,
         false,
         None,
-        Some(completion),
         None,
     )
     .unwrap();
@@ -20180,13 +20468,15 @@ pub fn in_place_pane_without_a_target_is_closed_and_reported_as_failed() {
     tab.tiled_panes.clear_active_panes();
     let (completion, completion_receiver) = completion_and_receiver();
     tab.new_in_place_pane(
-        PaneId::Terminal(6),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(6),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: Some(completion),
+        },
         None,
         false,
         Some(1),
-        Some(completion),
         None,
     )
     .unwrap();
@@ -20241,9 +20531,12 @@ pub fn broken_stack_list_is_dissolved_and_its_members_are_kept() {
     let (mut tab, _receivers) = create_new_tab_with_receivers(size, true, true);
     new_tiled_pane_in_tab(&mut tab, 2);
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -20252,7 +20545,6 @@ pub fn broken_stack_list_is_dissolved_and_its_members_are_kept() {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     assert!(tab.has_stack_lists());
@@ -20376,7 +20668,7 @@ pub fn focus_events_are_sent_once_per_pane_and_only_for_connected_clients() {
     let os_api = RecordingOsApi::default();
     let writes = os_api.writes.clone();
     let boxed_os_api: Box<dyn ServerOsApi> = Box::new(os_api);
-    let mut active_panes = crate::panes::ActivePanes::new(&boxed_os_api);
+    let mut active_panes = crate::panes::ActivePanes::new((boxed_os_api).as_ref());
     let mut panes: std::collections::BTreeMap<PaneId, Box<dyn Pane>> =
         std::collections::BTreeMap::new();
     for id in [2, 3] {
@@ -20581,23 +20873,24 @@ pub fn layout_whose_floating_panes_are_not_created_opens_no_shell_and_unloads_un
         rows: 40,
     };
     let (mut tab, receivers) = create_tab_with_receivers_without_layout(size, false, true);
-    let mut floating_layout = zellij_utils::input::layout::FloatingPaneLayout::default();
-    floating_layout.run = Some(zellij_utils::input::layout::Run::Plugin(plugin_run()));
+    let floating_layout = zellij_utils::input::layout::FloatingPaneLayout {
+        run: Some(zellij_utils::input::layout::Run::Plugin(plugin_run())),
+        ..zellij_utils::input::layout::FloatingPaneLayout::default()
+    };
+
     let mut new_plugin_ids = HashMap::new();
-    let other_plugin = zellij_utils::input::layout::RunPluginOrAlias::from_url(
-        "file:/path/to/other/plugin",
-        &None,
-        None,
-        None,
-    )
-    .unwrap();
+    let other_plugin =
+        zellij_utils::input::layout::RunPluginOrAlias::from_url("zellij:about", &None, None, None)
+            .unwrap();
     new_plugin_ids.insert(other_plugin, vec![9]);
     tab.apply_layout(
-        TiledPaneLayout::default(),
-        vec![floating_layout],
-        vec![(1, None)],
-        vec![],
-        new_plugin_ids,
+        crate::tab::LayoutApplication {
+            layout: TiledPaneLayout::default(),
+            floating_panes_layout: vec![floating_layout],
+            new_terminal_ids: vec![(1, None)],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids,
+        },
         1,
         None,
     )
@@ -20627,22 +20920,32 @@ pub fn failed_layout_override_does_not_leave_the_tab_pending() {
         rows: 20,
     };
     let mut tab = create_new_tab(size, false);
-    let mut too_big = TiledPaneLayout::default();
-    too_big.split_size = Some(SplitSize::Fixed(500));
-    let mut layout = TiledPaneLayout::default();
-    layout.children_split_direction = SplitDirection::Horizontal;
-    layout.children = vec![too_big.clone(), too_big];
+    let too_big = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(500)),
+        ..TiledPaneLayout::default()
+    };
+
+    let layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![too_big.clone(), too_big],
+        ..TiledPaneLayout::default()
+    };
+
     tab.is_pending = true;
     tab.override_layout(
-        layout,
-        vec![],
+        crate::tab::LayoutApplication {
+            layout,
+            floating_panes_layout: vec![],
+            new_terminal_ids: vec![],
+            new_floating_terminal_ids: vec![],
+            new_plugin_ids: HashMap::new(),
+        },
         None,
         None,
-        vec![],
-        vec![],
-        HashMap::new(),
-        true,
-        true,
+        crate::tab::RetainPanes {
+            terminal: true,
+            plugin: true,
+        },
         1,
         None,
     )
@@ -20714,9 +21017,12 @@ pub fn recovering_a_broken_stack_list_keeps_an_editor_paired_with_the_pane_it_ed
     let (mut tab, _receivers) = create_new_tab_with_receivers(size, true, true);
     new_tiled_pane_in_tab(&mut tab, 2);
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Stacked {
@@ -20725,7 +21031,6 @@ pub fn recovering_a_broken_stack_list_keeps_an_editor_paired_with_the_pane_it_ed
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     tab.replace_pane_with_editor_pane(PaneId::Terminal(5), PaneId::Terminal(3))
@@ -20880,7 +21185,7 @@ fn closing_a_collapsed_pane_forgets_that_it_was_collapsed() {
 
     assert!(
         !tab.tiled_panes.pane_is_collapsed(&PaneId::Terminal(2)),
-        "a pane id Zellij hands out again must not arrive already invisible"
+        "a pane id Tessera hands out again must not arrive already invisible"
     );
 }
 
@@ -20907,10 +21212,16 @@ fn collapsing_a_pane_that_is_not_in_the_tab_does_nothing() {
 /// The shape a bar plugin actually has: a full-width pane with a one-row pane pinned
 /// under it, the way `pane size=1 borderless` in a layout arrives.
 fn tab_with_a_one_row_bar_under_a_pane(size: Size) -> Tab {
-    let mut layout = TiledPaneLayout::default();
-    layout.children_split_direction = SplitDirection::Horizontal;
-    let mut bar = TiledPaneLayout::default();
-    bar.split_size = Some(SplitSize::Fixed(1));
+    let mut layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(1)),
+        ..TiledPaneLayout::default()
+    };
+
     layout.children = vec![TiledPaneLayout::default(), bar];
     create_new_tab_with_layout(size, layout)
 }
@@ -21037,17 +21348,26 @@ fn a_collapsed_pane_between_two_panes_is_serialized_as_if_it_were_expanded() {
 
 #[test]
 fn a_collapsed_bar_under_a_stack_is_serialized_as_if_it_were_expanded() {
-    let mut layout = TiledPaneLayout::default();
-    layout.children_split_direction = SplitDirection::Horizontal;
-    let mut stack = TiledPaneLayout::default();
-    stack.children_are_stacked = true;
-    stack.children = vec![
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-    ];
-    let mut bar = TiledPaneLayout::default();
-    bar.split_size = Some(SplitSize::Fixed(1));
+    let mut layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let stack = TiledPaneLayout {
+        children_are_stacked: true,
+        children: vec![
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+        ],
+        ..TiledPaneLayout::default()
+    };
+
+    let bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(1)),
+        ..TiledPaneLayout::default()
+    };
+
     layout.children = vec![stack, bar];
     let mut tab = create_new_tab_with_layout(
         Size {
@@ -21622,12 +21942,21 @@ fn terminal_panes_are_never_taken_for_bars() {
 
 #[test]
 fn showing_bars_above_and_below_split_panes_restores_the_layout() {
-    let mut layout = TiledPaneLayout::default();
-    layout.children_split_direction = SplitDirection::Horizontal;
-    let mut top_bar = TiledPaneLayout::default();
-    top_bar.split_size = Some(SplitSize::Fixed(1));
-    let mut bottom_bar = TiledPaneLayout::default();
-    bottom_bar.split_size = Some(SplitSize::Fixed(1));
+    let mut layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        ..TiledPaneLayout::default()
+    };
+
+    let top_bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(1)),
+        ..TiledPaneLayout::default()
+    };
+
+    let bottom_bar = TiledPaneLayout {
+        split_size: Some(SplitSize::Fixed(1)),
+        ..TiledPaneLayout::default()
+    };
+
     layout.children = vec![top_bar, TiledPaneLayout::default(), bottom_bar];
     let mut tab = create_new_tab_with_layout(
         Size {

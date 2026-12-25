@@ -90,13 +90,13 @@ impl ShellMark {
         if self.protocol == other.protocol {
             return false;
         }
-        match (&self.kind, &other.kind) {
+        matches!(
+            (&self.kind, &other.kind),
             (MarkKind::PromptStart { .. }, MarkKind::PromptStart { .. })
-            | (MarkKind::InputStart, MarkKind::InputStart)
-            | (MarkKind::CommandStart { .. }, MarkKind::CommandStart { .. })
-            | (MarkKind::CommandEnd { .. }, MarkKind::CommandEnd { .. }) => true,
-            _ => false,
-        }
+                | (MarkKind::InputStart, MarkKind::InputStart)
+                | (MarkKind::CommandStart { .. }, MarkKind::CommandStart { .. })
+                | (MarkKind::CommandEnd { .. }, MarkKind::CommandEnd { .. })
+        )
     }
 }
 

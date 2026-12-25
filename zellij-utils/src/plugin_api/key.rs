@@ -14,7 +14,7 @@ impl TryFrom<ProtobufMainKey> for BareKey {
     type Error = &'static str;
     fn try_from(protobuf_main_key: ProtobufMainKey) -> Result<Self, &'static str> {
         match protobuf_main_key {
-            ProtobufMainKey::Char(character) => Ok(BareKey::Char(char_index_to_char(character))),
+            ProtobufMainKey::Char(character) => char_index_to_char(character).map(BareKey::Char),
             ProtobufMainKey::Key(key_index) => {
                 let key = ProtobufNamedKey::try_from(key_index)
                     .ok()
@@ -144,8 +144,11 @@ fn fn_index_to_main_key(index: u8) -> Result<ProtobufMainKey, &'static str> {
     }
 }
 
-fn char_index_to_char(char_index: i32) -> char {
-    char_index as u8 as char
+fn char_index_to_char(char_index: i32) -> Result<char, &'static str> {
+    u32::try_from(char_index)
+        .ok()
+        .and_then(char::from_u32)
+        .ok_or("invalid_character")
 }
 
 fn named_key_to_bare_key(named_key: ProtobufNamedKey) -> BareKey {
@@ -182,5 +185,45 @@ fn named_key_to_bare_key(named_key: ProtobufNamedKey) -> BareKey {
         ProtobufNamedKey::Menu => BareKey::Menu,
         ProtobufNamedKey::NumLock => BareKey::NumLock,
         ProtobufNamedKey::Enter => BareKey::Enter,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unicode_key_scalars_round_trip_without_truncation() {
+        use prost::Message;
+        for character in [
+            'a',
+            '\0',
+            'é',
+            '編',
+            '集',
+            '中',
+            '😀',
+            '\u{301}',
+            '\u{10ffff}',
+        ] {
+            let key = KeyWithModifier::new(BareKey::Char(character));
+            let encoded: ProtobufKey = key.clone().try_into().unwrap();
+            let decoded = ProtobufKey::decode(encoded.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(
+                KeyWithModifier::try_from(decoded).unwrap(),
+                key,
+                "Unicode scalar {character:?} must reach the plugin unchanged"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_unicode_key_scalars_are_rejected() {
+        for scalar in [-1, i32::MIN, 0xd800, 0xdfff, 0x110000, i32::MAX] {
+            assert!(
+                BareKey::try_from(ProtobufMainKey::Char(scalar)).is_err(),
+                "invalid scalar {scalar} must not turn into an unrelated character"
+            );
+        }
     }
 }

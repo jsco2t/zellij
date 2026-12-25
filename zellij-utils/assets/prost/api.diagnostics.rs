@@ -146,8 +146,6 @@ pub struct MemoryDiagnostics {
     pub kitty_image_count: u64,
     #[prost(uint64, tag = "8")]
     pub kitty_image_quota_bytes: u64,
-    #[prost(uint64, tag = "9")]
-    pub plugin_linear_memory_bytes: u64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginDiagnostics {
@@ -161,12 +159,6 @@ pub struct PluginDiagnostics {
     pub instances: u32,
     #[prost(uint32, tag = "5")]
     pub workers: u32,
-    #[prost(uint64, tag = "6")]
-    pub linear_memory_bytes: u64,
-    #[prost(uint64, tag = "7")]
-    pub largest_linear_memory_bytes: u64,
-    #[prost(uint64, tag = "8")]
-    pub linear_memory_limit_bytes: u64,
     #[prost(uint32, optional, tag = "9")]
     pub executor_thread: ::core::option::Option<u32>,
     #[prost(uint32, repeated, tag = "10")]
@@ -329,7 +321,6 @@ impl PluginErrorKind {
 pub enum ClientKind {
     Terminal = 0,
     DesktopWindow = 1,
-    WebBrowser = 2,
     Watcher = 3,
     Cli = 4,
 }
@@ -342,7 +333,6 @@ impl ClientKind {
         match self {
             Self::Terminal => "Terminal",
             Self::DesktopWindow => "DesktopWindow",
-            Self::WebBrowser => "WebBrowser",
             Self::Watcher => "Watcher",
             Self::Cli => "Cli",
         }
@@ -352,7 +342,6 @@ impl ClientKind {
         match value {
             "Terminal" => Some(Self::Terminal),
             "DesktopWindow" => Some(Self::DesktopWindow),
-            "WebBrowser" => Some(Self::WebBrowser),
             "Watcher" => Some(Self::Watcher),
             "Cli" => Some(Self::Cli),
             _ => None,

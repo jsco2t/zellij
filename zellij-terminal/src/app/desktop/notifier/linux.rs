@@ -164,7 +164,7 @@ pub fn notify_call(replaces: u32, title: &str, body: &str, actions: &[&str]) -> 
         SERVICE,
         "Notify",
         vec![
-            Value::str("Zellij"),
+            Value::str("Tessera"),
             Value::U32(replaces),
             Value::str(crate::window::application_id()),
             Value::str(title),

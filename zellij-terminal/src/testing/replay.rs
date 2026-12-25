@@ -31,7 +31,7 @@ pub fn replay(fixture: &Fixture) -> ReplayOutcome {
         match &message.msg {
             ServerToClientMsg::RenderFrame { frame } => match state.apply_frame(frame) {
                 Ok(_) => applied_renders += 1,
-                Err(e) => eprintln!("zellij-terminal: unusable frame in fixture: {}", e),
+                Err(e) => eprintln!("tessera-terminal: unusable frame in fixture: {}", e),
             },
             ServerToClientMsg::Render { .. } => discarded_ansi += 1,
             ServerToClientMsg::Exit { .. } => {

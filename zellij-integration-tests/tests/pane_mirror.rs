@@ -16,17 +16,13 @@ use zellij_utils::pane_mirror::{
 };
 use zellij_utils::pane_size::Size;
 
-const FIXTURE_PLUGIN_PATH: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../zellij-utils/assets/plugins/fixture-plugin-for-tests.wasm"
-);
 const FIXTURE_CONFIGURATION: &str = "live_view_fixture=true";
 const PERMISSION_PROMPT: &str = "Allow? (y/n)";
 const NO_TARGET: &str = "No pane selected";
 const VIEW_SIZE: (u16, u16) = (40, 10);
 
 fn fixture_plugin_url() -> String {
-    format!("file:{}", FIXTURE_PLUGIN_PATH)
+    "zellij:fixture-plugin-for-tests".to_owned()
 }
 
 fn fixture_plugin_node() -> String {
@@ -109,7 +105,7 @@ fn start_viewer_with(layout: &str, extra_config: &str) -> Viewer {
     let second_terminal = zellij.expect_pty_spawn();
     first_terminal.disable_echo();
     second_terminal.disable_echo();
-    grant_the_fixture_permissions(&zellij);
+    wait_for_native_fixture(&zellij);
     Viewer {
         zellij,
         first_terminal,
@@ -117,11 +113,7 @@ fn start_viewer_with(layout: &str, extra_config: &str) -> Viewer {
     }
 }
 
-fn grant_the_fixture_permissions(zellij: &TestSession) {
-    zellij.wait_until("the fixture plugin asks for permissions", |grid_snapshot| {
-        grid_snapshot.contains(PERMISSION_PROMPT)
-    });
-    zellij.send_stdin(b"y");
+fn wait_for_native_fixture(zellij: &TestSession) {
     zellij.wait_until("the fixture plugin is running", |grid_snapshot| {
         !grid_snapshot.contains(PERMISSION_PROMPT)
             && grid_snapshot.contains("LV none")
@@ -1022,13 +1014,6 @@ fn a_pane_kept_by_one_viewer_stays_at_its_size_when_another_viewer_closes() {
 
 fn attach_a_fixture_client(zellij: &TestSession) -> (TestClient, String) {
     let client = zellij.attach_client(TERMINAL_SIZE);
-    let grid_snapshot = client.wait_until(
-        "the new client sees the fixture or its permission prompt",
-        |grid_snapshot| grid_snapshot.contains("LV ") || grid_snapshot.contains(PERMISSION_PROMPT),
-    );
-    if grid_snapshot.contains(PERMISSION_PROMPT) {
-        client.send_stdin(b"y");
-    }
     let grid_snapshot = client.wait_until("the new client sees the fixture", |grid_snapshot| {
         grid_snapshot.contains("client=") && !grid_snapshot.contains(PERMISSION_PROMPT)
     });
@@ -1281,13 +1266,6 @@ fn two_clients_have_their_own_live_views_and_captures() {
         "client=",
     ));
     let second_client = viewer.zellij.attach_client(TERMINAL_SIZE);
-    let second_grid = second_client.wait_until(
-        "the second client sees the fixture or its permission prompt",
-        |grid_snapshot| grid_snapshot.contains("LV ") || grid_snapshot.contains(PERMISSION_PROMPT),
-    );
-    if second_grid.contains(PERMISSION_PROMPT) {
-        second_client.send_stdin(b"y");
-    }
     let second_grid =
         second_client.wait_until("the second client sees the fixture", |grid_snapshot| {
             grid_snapshot.contains("client=") && !grid_snapshot.contains(PERMISSION_PROMPT)
@@ -1808,13 +1786,18 @@ fn a_live_view_of_a_plugin_pane_is_refused() {
 }
 
 #[test]
-fn a_plugin_without_permission_to_use_remote_logins_cannot_show_a_pane_of_another_host() {
+fn a_native_live_view_reports_connection_failure_for_a_host_without_a_login() {
     let mut viewer = start_viewer();
     let mut args = target_args("anywhere", 1);
     args.push(("host", "https://laptop:8082".to_owned()));
     send_to_the_fixture(&viewer.zellij, "live_view_set", &args);
-    std::thread::sleep(std::time::Duration::from_millis(700));
-    status_shows(&viewer.zellij, "the live view is still empty", "LV none");
+    let grid = status_shows(
+        &viewer.zellij,
+        "the native component receives the failed connection",
+        "Closed(ConnectionFailed)",
+    );
+    assert!(grid.contains("source=none"));
+    assert!(grid.contains("captured=false"));
     viewer.zellij.quit();
 }
 
@@ -1887,13 +1870,10 @@ fn a_live_view_inside_a_popup_plugin_pane_shows_the_source_and_takes_keys() {
         },
         CliCaller::from_pane(local_terminal.terminal_id()),
     );
-    let grid_snapshot = zellij.wait_until(
-        "the popup shows the fixture or its permission prompt",
-        |grid_snapshot| grid_snapshot.contains("in a popup") || grid_snapshot.contains("(y/n)"),
-    );
-    if grid_snapshot.contains("(y/n)") {
-        zellij.send_stdin(b"y");
-    }
+    zellij.wait_until("the popup shows the native fixture", |grid| {
+        assert!(!grid.contains(PERMISSION_PROMPT));
+        grid.contains("in a popup")
+    });
     opened.wait_for_exit();
     let (grid_snapshot, _) =
         wait_for_text_inside_a_drawn_border(&zellij, "the popup live view is live", "in a popup");
@@ -2332,7 +2312,7 @@ fn a_click_on_a_pinned_pane_over_the_rectangle_is_not_sent_to_the_source() {
     second_terminal.disable_echo();
     first_terminal.output(b"$ COVERONE\r\n");
     second_terminal.output(b"$ COVERTWO\r\n");
-    grant_the_fixture_permissions(&zellij);
+    wait_for_native_fixture(&zellij);
     let mut viewer = Viewer {
         zellij,
         first_terminal,
@@ -2470,13 +2450,10 @@ fn a_popup_starts_capture_through_the_api_shows_the_cursor_over_a_pinned_pane_an
         },
         CliCaller::from_pane(local_terminal.terminal_id()),
     );
-    let grid_snapshot = zellij.wait_until(
-        "the popup shows the fixture or its permission prompt",
-        |grid_snapshot| grid_snapshot.contains("in a popup") || grid_snapshot.contains("(y/n)"),
-    );
-    if grid_snapshot.contains("(y/n)") {
-        zellij.send_stdin(b"y");
-    }
+    zellij.wait_until("the popup shows the native fixture", |grid| {
+        assert!(!grid.contains(PERMISSION_PROMPT));
+        grid.contains("in a popup")
+    });
     opened.wait_for_exit();
     let (_, area) =
         wait_for_text_inside_a_drawn_border(&zellij, "the popup live view is live", "in a popup");

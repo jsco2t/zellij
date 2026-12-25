@@ -88,7 +88,7 @@ impl Line {
         self
     }
     fn print(&self, x: usize, y: usize) {
-        print!("\u{1b}[{};{}H{}\u{1b}[0m", y + 1, x + 1, self.text);
+        zellij_tile::component_print!("\u{1b}[{};{}H{}\u{1b}[0m", y + 1, x + 1, self.text);
     }
 }
 
@@ -493,12 +493,15 @@ fn search(
     dims: &[Dims],
     assignment: &mut Vec<usize>,
     heights: &mut Vec<usize>,
-    column_count: usize,
-    gap: usize,
-    stacked: [bool; GROUP_COUNT],
-    limits: Size,
+    options: SearchOptions,
     best: &mut Option<Layout>,
 ) {
+    let SearchOptions {
+        column_count,
+        gap,
+        stacked,
+        limits,
+    } = options;
     let next = assignment.len();
     if next == dims.len() {
         if heights.len() != column_count {
@@ -542,10 +545,12 @@ fn search(
             dims,
             assignment,
             heights,
-            column_count,
-            gap,
-            stacked,
-            limits,
+            SearchOptions {
+                column_count,
+                gap,
+                stacked,
+                limits,
+            },
             best,
         );
         assignment.pop();
@@ -572,10 +577,12 @@ fn arrange(dims: &[Dims], width: usize, rows: usize) -> Layout {
                 dims,
                 &mut vec![],
                 &mut vec![],
-                column_count,
-                gap,
-                stacked,
-                limits,
+                SearchOptions {
+                    column_count,
+                    gap,
+                    stacked,
+                    limits,
+                },
                 &mut best,
             );
             if let Some(layout) = best {
@@ -655,6 +662,13 @@ pub fn render_sample(
         }
         column_x += column.label_width + column.line_width + COLUMN_GAP;
     }
+}
+
+struct SearchOptions {
+    pub column_count: usize,
+    pub gap: usize,
+    pub stacked: [bool; GROUP_COUNT],
+    pub limits: Size,
 }
 
 #[cfg(test)]

@@ -29,23 +29,26 @@ fn create_test_output() -> Output {
     let styled_underlines = true;
     let osc8_hyperlinks = true;
     Output::new(
-        sixel_image_store,
-        character_cell_size,
-        styled_underlines,
-        osc8_hyperlinks,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
+        crate::output::OutputResources {
+            sixel_image_store,
+            character_cell_size,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+            kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+            sixel_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines,
+            osc8_hyperlinks,
+        },
     )
 }
 
 /// Helper to create a simple CharacterChunk with text
 fn create_character_chunk_from_str(text: &str, x: usize, y: usize) -> CharacterChunk {
-    let terminal_chars: Vec<TerminalCharacter> =
-        text.chars().map(|c| TerminalCharacter::new(c)).collect();
+    let terminal_chars: Vec<TerminalCharacter> = text.chars().map(TerminalCharacter::new).collect();
     CharacterChunk::new(terminal_chars, x, y)
 }
 
@@ -554,19 +557,23 @@ fn create_watcher_output(watcher_id: ClientId, watcher_size: Size) -> Output {
         state.reset_viewport(watcher_size);
     }
     Output::new(
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            height: 20,
-            width: 10,
-        }))),
-        true,
-        true,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        structured_render_clients,
+        crate::output::OutputResources {
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                height: 20,
+                width: 10,
+            }))),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+            kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+            sixel_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            structured_render_clients,
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
     )
 }
 
@@ -964,6 +971,47 @@ fn test_character_chunk_cut_middle_out() {
 }
 
 #[test]
+fn floating_cover_preserves_exact_visible_text_at_horizontal_boundaries() {
+    for (pane, expected) in [
+        (create_pane_geom(10, 5, 10, 1), vec![(5, "01234")]),
+        (create_pane_geom(14, 5, 3, 1), vec![(5, "012345678")]),
+        (create_pane_geom(15, 5, 3, 1), vec![(5, "0123456789")]),
+        (create_pane_geom(5, 5, 10, 1), vec![]),
+        (
+            create_pane_geom(9, 5, 2, 1),
+            vec![(5, "0123"), (11, "6789")],
+        ),
+        (create_pane_geom(10, 4, 10, 1), vec![(5, "0123456789")]),
+    ] {
+        let stack = FloatingPanesStack { layers: vec![pane] };
+        let mut visible = stack
+            .visible_character_chunks(
+                vec![create_character_chunk_from_str("0123456789", 5, 5)],
+                Some(0),
+            )
+            .unwrap()
+            .into_iter()
+            .map(|chunk| {
+                (
+                    chunk.x,
+                    chunk
+                        .terminal_characters
+                        .iter()
+                        .map(|cell| cell.character)
+                        .collect::<String>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        visible.sort_by_key(|(x, _)| *x);
+        let expected = expected
+            .into_iter()
+            .map(|(x, text)| (x, text.to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(visible, expected, "cover geometry: {:?}", pane);
+    }
+}
+
+#[test]
 fn test_visible_character_chunks_no_panes() {
     let stack = FloatingPanesStack { layers: vec![] };
     let chunks = vec![create_character_chunk_from_str("Test", 0, 0)];
@@ -1005,7 +1053,7 @@ fn test_visible_character_chunks_partially_covered_left() {
     let visible = stack.visible_character_chunks(chunks, Some(0)).unwrap();
 
     // Should retain the right part
-    assert!(visible.len() > 0, "Should have visible chunks");
+    assert!(!visible.is_empty(), "Should have visible chunks");
     if !visible.is_empty() {
         assert!(
             visible[0].x >= 10,
@@ -1027,7 +1075,7 @@ fn test_visible_character_chunks_partially_covered_right() {
     let visible = stack.visible_character_chunks(chunks, Some(0)).unwrap();
 
     // Should retain the left part
-    assert!(visible.len() > 0, "Should have visible chunks");
+    assert!(!visible.is_empty(), "Should have visible chunks");
     if !visible.is_empty() {
         assert_eq!(visible[0].x, 5, "Visible chunk should start at original x");
         assert!(
@@ -1051,7 +1099,7 @@ fn test_visible_character_chunks_middle_covered() {
 
     // Should return two chunks (left and right parts)
     assert!(
-        visible.len() >= 1,
+        !visible.is_empty(),
         "Should have at least one visible chunk when middle is covered"
     );
 }
@@ -1244,8 +1292,7 @@ fn test_output_buffer_serialize() {
     let buffer = OutputBuffer::default();
 
     // Create a simple viewport with Row data
-    let mut columns = Vec::new();
-    columns.push(TerminalCharacter::new('A'));
+    let columns = vec![TerminalCharacter::new('A')];
     let row = Row::from_columns(columns);
     let viewport = vec![row];
 
@@ -1263,8 +1310,7 @@ fn test_output_buffer_serialize() {
 fn test_output_buffer_changed_chunks_in_viewport_when_all_dirty() {
     let buffer = OutputBuffer::default();
 
-    let mut columns = Vec::new();
-    columns.push(TerminalCharacter::new('A'));
+    let columns = vec![TerminalCharacter::new('A')];
     let row = Row::from_columns(columns);
     let viewport = vec![row];
 
@@ -1289,8 +1335,7 @@ fn test_output_buffer_changed_chunks_in_viewport_partial() {
 
     let rows: Vec<Row> = (0..10)
         .map(|_| {
-            let mut columns = Vec::new();
-            columns.push(TerminalCharacter::new('A'));
+            let columns = vec![TerminalCharacter::new('A')];
             Row::from_columns(columns)
         })
         .collect();
@@ -1419,16 +1464,20 @@ fn create_test_kitty_output(parts: &KittyTestParts) -> Output {
         width: 10,
     })));
     Output::new(
-        sixel_image_store,
-        character_cell_size,
-        true,
-        true,
-        parts.0.clone(),
-        parts.1.clone(),
-        parts.3.clone(),
-        parts.2.clone(),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
+        crate::output::OutputResources {
+            sixel_image_store,
+            character_cell_size,
+            kitty_image_store: parts.0.clone(),
+            kitty_host_capabilities: parts.1.clone(),
+            kitty_local_media: parts.3.clone(),
+            kitty_host_state: parts.2.clone(),
+            sixel_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            structured_render_clients: Rc::new(RefCell::new(HashMap::new())),
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
     )
 }
 
@@ -2030,7 +2079,7 @@ fn kitty_occlusion_crops_exclude_covered_quarter() {
             .collect();
     assert_eq!(crop_set, expected_crop_set);
     let image_area = 40 * 80;
-    let covered_area = (4 - 2) * 10 * ((2 - 0) * 20);
+    let covered_area = (4 - 2) * 10 * (2 * 20);
     let union_area: usize = crops.iter().map(|(_, _, _, _, w, h)| w * h).sum();
     assert_eq!(union_area, image_area - covered_area);
     let covered_x_range = 20..40;
@@ -2148,7 +2197,7 @@ fn kitty_emitted_bytes_roundtrip_through_our_parser() {
     chunk.cell_offset_x = 3;
     chunk.cell_offset_y = 4;
     chunk.z_index = -1;
-    let output = run_kitty_frame(&parts, vec![chunk.clone()], None);
+    let output = run_kitty_frame(&parts, vec![chunk], None);
     let commands = extract_kitty_commands(&output);
     assert!(
         !commands.is_empty(),
@@ -2426,19 +2475,23 @@ mod links_on_the_wire {
                 state.reset_viewport(size);
             }
             let mut output = Output::new(
-                Rc::new(RefCell::new(SixelImageStore::default())),
-                Rc::new(RefCell::new(Some(SizeInPixels {
-                    height: 20,
-                    width: 10,
-                }))),
-                true,
-                true,
-                Rc::new(RefCell::new(KittyImageStore::default())),
-                Rc::new(RefCell::new(HashMap::new())),
-                Rc::new(RefCell::new(HashMap::new())),
-                Rc::new(RefCell::new(HashMap::new())),
-                Rc::new(RefCell::new(HashMap::new())),
-                clients.clone(),
+                crate::output::OutputResources {
+                    sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+                    character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                        height: 20,
+                        width: 10,
+                    }))),
+                    kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+                    kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+                    kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+                    kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+                    sixel_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+                    structured_render_clients: clients.clone(),
+                },
+                crate::output::OutputCapabilities {
+                    styled_underlines: true,
+                    osc8_hyperlinks: true,
+                },
             );
             let links = Rc::new(RefCell::new(LinkHandler::new()));
             output.add_clients(&HashSet::from([CLIENT]), links.clone(), None);
@@ -2664,10 +2717,7 @@ mod links_on_the_wire {
                 Some(harness.anchor("", &format!("https://example.com/{}", index))),
             ));
         }
-        let runs: Vec<(&str, Option<RcCharacterStyles>)> = runs
-            .into_iter()
-            .map(|(text, styles)| (text, styles))
-            .collect();
+        let runs: Vec<(&str, Option<RcCharacterStyles>)> = runs.into_iter().collect();
         let chunk = harness.chunk(0, 0, &runs);
         let frame = harness.frame(vec![chunk]);
 
@@ -2891,8 +2941,19 @@ fn family_cells() -> Vec<TerminalCharacter> {
 }
 
 fn ansi_for(chunk: CharacterChunk, max_size: Option<Size>) -> String {
-    super::super::serialize_chunks(vec![chunk], None, None, None, true, true, max_size, None)
-        .unwrap()
+    super::super::serialize_chunks(
+        vec![chunk],
+        None,
+        None,
+        None,
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
+        max_size,
+        None,
+    )
+    .unwrap()
 }
 
 fn grouped_chunk(cells: Vec<TerminalCharacter>, x: usize, y: usize) -> CharacterChunk {
@@ -3143,9 +3204,9 @@ fn a_watcher_frame_carries_cluster_texts_and_group_continuations() {
     assert_eq!(row[8].width, 3);
     assert_eq!(row[11].text(&clusters), "z");
     let screen = watcher_text(&frame, watcher_size.cols, watcher_size.rows);
-    assert!(screen[0].starts_with(&format!(
-        "\u{1F468}\u{200D} \u{1F469}\u{200D} \u{1F467} \u{26A0}e\u{0301}\u{17D8}  z"
-    )));
+    assert!(screen[0].starts_with(
+        &"\u{1F468}\u{200D} \u{1F469}\u{200D} \u{1F467} \u{26A0}e\u{0301}\u{17D8}  z".to_string()
+    ));
 }
 
 #[test]

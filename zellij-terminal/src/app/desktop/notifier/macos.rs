@@ -19,7 +19,7 @@ pub struct DelegateIvars {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "ZellijNotificationDelegate"]
+    #[name = "TesseraNotificationDelegate"]
     #[ivars = DelegateIvars]
     struct Delegate;
 
@@ -76,7 +76,7 @@ impl UserNotifications {
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let answered = RcBlock::new(|granted: Bool, _error: *mut NSError| {
             if !granted.as_bool() {
-                report!("macOS did not allow Zellij to show notifications");
+                report!("macOS did not allow Tessera to show notifications");
             }
         });
         center.requestAuthorizationWithOptions_completionHandler(
@@ -122,6 +122,6 @@ impl Sink for UserNotifications {
             title: title.to_owned(),
             body: body.to_owned(),
         };
-        self.deliver("notice", "zellij", &content);
+        self.deliver("notice", "tessera", &content);
     }
 }

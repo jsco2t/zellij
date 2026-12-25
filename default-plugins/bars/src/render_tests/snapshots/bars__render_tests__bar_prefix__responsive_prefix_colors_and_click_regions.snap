@@ -1,0 +1,653 @@
+---
+source: default-plugins/bars/src/render_tests/bar_prefix.rs
+expression: report.finish()
+---
+== tab-bar, Rgb, Normal, 80
+ 0 │ NORMAL  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, Rgb, Normal, 28
+ 0 │ NORM  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, Rgb, Normal, 16
+ 0 │N work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, Rgb, Locked, 80
+ 0 │ LOCKED  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, Rgb, Locked, 28
+ 0 │ LOCK  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, Rgb, Locked, 16
+ 0 │L work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, Rgb, Tmux, 80
+ 0 │ TMUX  work  logs  shell  +                                                     │
+   │aaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │......0000001111112222222+++....................................................│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, Rgb, Tmux, 28
+ 0 │ TMUX  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, Rgb, Tmux, 16
+ 0 │C work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, Rgb, Resize, 80
+ 0 │ RESIZE  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, Rgb, Resize, 28
+ 0 │ RSZ  work  logs  shell  +  │
+   │aaaaabbbbbbccccccdddddddccce│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooo0000001111112222222oooe│
+regions       │.....0000001111112222222+++.│
+segments      5..11=0 11..17=1 17..24=2
+session indicator None
+
+== tab-bar, Rgb, Resize, 16
+ 0 │R work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, EightBit, Normal, 80
+ 0 │ NORMAL  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, EightBit, Normal, 28
+ 0 │ NORM  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, EightBit, Normal, 16
+ 0 │N work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, EightBit, Locked, 80
+ 0 │ LOCKED  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, EightBit, Locked, 28
+ 0 │ LOCK  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, EightBit, Locked, 16
+ 0 │L work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, EightBit, Tmux, 80
+ 0 │ TMUX  work  logs  shell  +                                                     │
+   │aaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │......0000001111112222222+++....................................................│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, EightBit, Tmux, 28
+ 0 │ TMUX  work  logs  shell  + │
+   │aaaaaabbbbbbccccccdddddddccc│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+click targets │oooooo0000001111112222222ooo│
+regions       │......0000001111112222222+++│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== tab-bar, EightBit, Tmux, 16
+ 0 │C work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== tab-bar, EightBit, Resize, 80
+ 0 │ RESIZE  work  logs  shell  +                                                   │
+   │aaaaaaaabbbbbbccccccdddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │oooooooo0000001111112222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........0000001111112222222+++..................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== tab-bar, EightBit, Resize, 28
+ 0 │ RSZ  work  logs  shell  +  │
+   │aaaaabbbbbbccccccdddddddccce│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooo0000001111112222222oooe│
+regions       │.....0000001111112222222+++.│
+segments      5..11=0 11..17=1 17..24=2
+session indicator None
+
+== tab-bar, EightBit, Resize, 16
+ 0 │R work  +2 →  + │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+click targets │o000000111111ooo│
+regions       │.000000>>>>>>+++│
+segments      1..7=0
+session indicator None
+
+== compact-bar, Rgb, Normal, 80
+ 0 │ NORMAL  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, Rgb, Normal, 28
+ 0 │ NORM  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, Rgb, Normal, 16
+ 0 │N work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, Rgb, Locked, 80
+ 0 │ LOCKED  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, Rgb, Locked, 28
+ 0 │ LOCK  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, Rgb, Locked, 16
+ 0 │L work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, Rgb, Tmux, 80
+ 0 │ TMUX  work  logs  shell                                                        │
+   │aaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmm0000001111112222222.......................................................│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, Rgb, Tmux, 28
+ 0 │ TMUX  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, Rgb, Tmux, 16
+ 0 │C work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, Rgb, Resize, 80
+ 0 │ RESIZE  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, Rgb, Resize, 28
+ 0 │ RSZ  work  logs  shell     │
+   │aaaaabbbbbbccccccdddddddeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │ooooo0000001111112222222eeee│
+regions       │mmmmm0000001111112222222....│
+segments      5..11=0 11..17=1 17..24=2
+session indicator None
+
+== compact-bar, Rgb, Resize, 16
+ 0 │R work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, EightBit, Normal, 80
+ 0 │ NORMAL  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, EightBit, Normal, 28
+ 0 │ NORM  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, EightBit, Normal, 16
+ 0 │N work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e2 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, EightBit, Locked, 80
+ 0 │ LOCKED  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, EightBit, Locked, 28
+ 0 │ LOCK  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, EightBit, Locked, 16
+ 0 │L work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, EightBit, Tmux, 80
+ 0 │ TMUX  work  logs  shell                                                        │
+   │aaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmm0000001111112222222.......................................................│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, EightBit, Tmux, 28
+ 0 │ TMUX  work  logs  shell    │
+   │aaaaaabbbbbbccccccdddddddeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooo0000001111112222222eee│
+regions       │mmmmmm0000001111112222222...│
+segments      6..12=0 12..18=1 18..25=2
+session indicator None
+
+== compact-bar, EightBit, Tmux, 16
+ 0 │C work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None
+
+== compact-bar, EightBit, Resize, 80
+ 0 │ RESIZE  work  logs  shell                                                      │
+   │aaaaaaaabbbbbbccccccdddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │oooooooo0000001111112222222eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │mmmmmmmm0000001111112222222.....................................................│
+segments      8..14=0 14..20=1 20..27=2
+session indicator None
+
+== compact-bar, EightBit, Resize, 28
+ 0 │ RSZ  work  logs  shell     │
+   │aaaaabbbbbbccccccdddddddeeee│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+click targets │ooooo0000001111112222222eeee│
+regions       │mmmmm0000001111112222222....│
+segments      5..11=0 11..17=1 17..24=2
+session indicator None
+
+== compact-bar, EightBit, Resize, 16
+ 0 │R work  +2 →    │
+   │abbbbbbccccccddd│
+
+a: fg=text_unselected.e0 bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+click targets │o000000111111eee│
+regions       │m000000>>>>>>...│
+segments      1..7=0
+session indicator None

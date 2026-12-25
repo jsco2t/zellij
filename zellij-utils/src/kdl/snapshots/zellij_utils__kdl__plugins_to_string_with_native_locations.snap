@@ -1,0 +1,13 @@
+---
+source: zellij-utils/src/kdl/mod.rs
+expression: serialized.to_string()
+---
+
+// Plugin aliases - can be used to change the implementation of Tessera
+// changing these requires a restart to take effect
+plugins {
+    filepicker location="zellij:strider" {
+        cwd "/"
+    }
+    tab-bar location="zellij:bars"
+}

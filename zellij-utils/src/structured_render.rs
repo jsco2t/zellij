@@ -1241,7 +1241,7 @@ impl Display for DecodeError {
 impl std::error::Error for DecodeError {}
 
 fn align_up(value: usize, alignment: usize) -> usize {
-    (value + alignment - 1) / alignment * alignment
+    value.div_ceil(alignment) * alignment
 }
 
 pub struct FrameBuilder {
@@ -1515,7 +1515,7 @@ pub fn decode(buffer: &[u8]) -> Result<FrameView<'_>, DecodeError> {
     if cells_offset < records_end || cells_end > buffer.len() {
         return Err(DecodeError::BadSection);
     }
-    if cells_len % CELL_LEN != 0 {
+    if !cells_len.is_multiple_of(CELL_LEN) {
         return Err(DecodeError::CellCountMismatch);
     }
 

@@ -59,7 +59,7 @@ impl App {
                 }
                 self.stranded(anyhow!(
                     "The session sent a screen update this window cannot read ({}). The session \
-                     may be running a different version of zellij.",
+                     may be running a different version of tessera.",
                     e
                 ));
                 return;
@@ -275,7 +275,7 @@ impl App {
 
     pub(in crate::window) fn session_ended(&mut self, ending: Ending) -> bool {
         if let Ending::Switched(to) = ending {
-            return self.follow(Some(to), None) == Followed::Ended;
+            return self.follow(Some(*to), None) == Followed::Ended;
         }
         if !self.leaving {
             if let Some(way_back) = self.way_back.take() {

@@ -5,18 +5,17 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The Zellij terminal, a native client for Zellij sessions"
+description = "The Tessera terminal, a native client for Tessera sessions"
 exclude = ["fixtures/", "assets/fonts/NotoColorEmoji.ttf", "assets/fonts/LICENSE-NotoColorEmoji.md"]
 
 [dependencies]
-zellij-client = { path = "../zellij-client/", version = "0.47.0" }
+zellij-client = { path = "../zellij-client/", version = "0.1.0" }
 zellij-utils = { workspace = true }
 anyhow = { workspace = true }
 interprocess = { workspace = true }
 arboard = { workspace = true }
 chrono = { workspace = true }
 base64 = { version = "0.22", default-features = false, features = ["std"] }
-clap = { workspace = true }
 glow = { workspace = true }
 glutin = { workspace = true }
 glutin-winit = { workspace = true }
@@ -31,21 +30,15 @@ sixel-tokenizer = { version = "0.1.0", default-features = false }
 swash = { workspace = true }
 unicode-width = { workspace = true }
 winit = { workspace = true }
-futures-util = { version = "0.3", optional = true }
-tokio = { workspace = true, optional = true }
-tokio-tungstenite = { version = "0.28", optional = true }
-url = { workspace = true, optional = true }
+futures-util = { version = "0.3" }
+tokio = { workspace = true }
+tokio-tungstenite = { version = "0.28" }
+url = { workspace = true }
 
 [features]
 test-support = []
 system_fonts = []
-web_server_capability = [
-    "dep:futures-util",
-    "dep:tokio",
-    "dep:tokio-tungstenite",
-    "dep:url",
-    "zellij-client/web_server_capability",
-]
+
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

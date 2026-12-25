@@ -263,7 +263,7 @@ impl NumberStepper {
         )
     }
     pub fn render(&mut self, x: usize, y: usize) {
-        print!("{}", self.serialize(x, y));
+        crate::component_print!("{}", self.serialize(x, y));
     }
     fn arrow_at(&self, column: usize) -> Option<bool> {
         if column == self.field_x {

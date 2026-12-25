@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 use zellij_utils::attention::{AttentionItem, SessionAttention};
 use zellij_utils::data::{ConnectToSession, Event};
 use zellij_utils::remote::{
-    clean_remote_text, host_part, IncomingToken, LocalWebServer, NewToken, PendingTrust,
-    RemoteAttentionAction, RemoteAttentionResponse, RemoteCommand, RemoteConnections, RemoteHost,
-    RemoteOutcome, RemoteServerInfo, RemoteServerStatus, RemoteSessionListResponse, Secret,
-    MAX_REMOTE_ITEMS_PER_SESSION, MAX_REMOTE_SESSIONS,
+    clean_remote_text, host_part, PendingTrust, RemoteAttentionAction, RemoteAttentionResponse,
+    RemoteCommand, RemoteConnections, RemoteHost, RemoteOutcome, RemoteServerInfo,
+    RemoteServerStatus, RemoteSessionListResponse, Secret, MAX_REMOTE_ITEMS_PER_SESSION,
+    MAX_REMOTE_SESSIONS,
 };
 use zellij_utils::remote_http::{self, RemoteError};
 use zellij_utils::remote_servers::{self, PreparedServer, SavedRemoteServer};
@@ -49,10 +49,6 @@ enum ServiceMessage {
     Polled(Vec<PolledServer>),
     Notice(String),
     Tested(RemoteOutcome),
-    LocalState {
-        local_server: LocalWebServer,
-        shared_sessions: BTreeMap<String, bool>,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -111,9 +107,6 @@ struct RemoteService {
     polling: bool,
     polled: Vec<PolledServer>,
     notice: Option<String>,
-    new_token: Option<NewToken>,
-    incoming: Vec<IncomingToken>,
-    web_server_running: bool,
     last_published: Option<RemoteConnections>,
     last_attention: Option<Vec<(RemoteHost, String, SessionAttention)>>,
     busy: Option<String>,
@@ -121,8 +114,6 @@ struct RemoteService {
     outcome: Option<RemoteOutcome>,
     next_outcome_id: u64,
     test_result: Option<RemoteOutcome>,
-    local_server: LocalWebServer,
-    shared_sessions: BTreeMap<String, bool>,
     last_problems: Option<Vec<String>>,
 }
 
@@ -136,9 +127,6 @@ impl RemoteService {
             polling: false,
             polled: vec![],
             notice: None,
-            new_token: None,
-            incoming: vec![],
-            web_server_running: false,
             last_published: None,
             last_attention: None,
             busy: None,
@@ -146,8 +134,6 @@ impl RemoteService {
             outcome: None,
             next_outcome_id: 0,
             test_result: None,
-            local_server: LocalWebServer::default(),
-            shared_sessions: BTreeMap::new(),
             last_problems: None,
         }
     }
@@ -205,7 +191,6 @@ impl RemoteService {
             ServiceMessage::Polled(polled) => {
                 self.polling = false;
                 self.polled = polled;
-                self.refresh_incoming();
                 self.publish();
                 if self.clients > 0 {
                     self.schedule_poll(REMOTE_POLL_INTERVAL);
@@ -217,14 +202,6 @@ impl RemoteService {
             },
             ServiceMessage::Tested(result) => {
                 self.test_result = Some(result);
-                self.publish();
-            },
-            ServiceMessage::LocalState {
-                local_server,
-                shared_sessions,
-            } => {
-                self.local_server = local_server;
-                self.shared_sessions = shared_sessions;
                 self.publish();
             },
         }
@@ -258,37 +235,10 @@ impl RemoteService {
             .spawn(move || {
                 let servers = remote_servers::list_servers().unwrap_or_default();
                 let _ = sender.send(ServiceMessage::Polled(poll_servers(servers)));
-                let _ = sender.send(local_state());
             });
         if spawned.is_err() {
             self.polling = false;
         }
-    }
-
-    fn refresh_incoming(&mut self) {
-        let sockets =
-            zellij_utils::web_server_commands::discover_webserver_sockets().unwrap_or_default();
-        let connections = if sockets.is_empty() {
-            vec![]
-        } else {
-            zellij_utils::web_server_commands::list_incoming_connections()
-        };
-        self.web_server_running = !sockets.is_empty();
-        let tokens = zellij_utils::web_authentication_tokens::list_tokens().unwrap_or_default();
-        self.incoming = tokens
-            .into_iter()
-            .map(|token| IncomingToken {
-                connections: connections
-                    .iter()
-                    .filter(|c| c.token_name == token.name)
-                    .cloned()
-                    .collect(),
-                name: token.name,
-                read_only: token.read_only,
-                created_at: token.created_at,
-                last_seen: token.last_used_at,
-            })
-            .collect();
     }
 
     fn connections(&self) -> RemoteConnections {
@@ -307,10 +257,7 @@ impl RemoteService {
                     sessions: polled.sessions.clone(),
                 })
                 .collect(),
-            incoming: self.incoming.clone(),
-            web_server_running: self.web_server_running,
             notice: self.notice.clone(),
-            new_token: self.new_token.clone(),
             busy: self.busy.clone(),
             pending_trust: self.pending.as_ref().map(|pending| PendingTrust {
                 url: pending.prepared.url.clone(),
@@ -319,8 +266,6 @@ impl RemoteService {
                 expected: pending.login.expected_fingerprint.clone(),
             }),
             outcome: self.outcome.clone(),
-            local_server: self.local_server.clone(),
-            shared_sessions: self.shared_sessions.clone(),
             test_result: self.test_result.clone(),
         }
     }
@@ -382,13 +327,6 @@ impl RemoteService {
     fn command(&mut self, client_id: ClientId, command: RemoteCommand) {
         match command {
             RemoteCommand::Refresh => {
-                self.refresh_incoming();
-                let sender = self.own_sender.clone();
-                let _ = thread::Builder::new()
-                    .name("remote_servers_local".to_owned())
-                    .spawn(move || {
-                        let _ = sender.send(local_state());
-                    });
                 let connections = self.connections();
                 self.last_published = Some(connections.clone());
                 self.send_connections(connections);
@@ -479,69 +417,7 @@ impl RemoteService {
                 self.publish();
                 self.schedule_poll(Duration::ZERO);
             },
-            RemoteCommand::BlockToken { name } => self.block(&name),
             RemoteCommand::TestServer { url } => self.test(url),
-            RemoteCommand::StartWebServer => {
-                let _ = self
-                    .senders
-                    .send_to_server(ServerInstruction::StartWebServer);
-                self.notice = Some("Starting the web server".to_owned());
-                self.publish();
-                self.refresh_local_soon();
-            },
-            RemoteCommand::StopWebServer => {
-                let _ = zellij_utils::web_server_commands::shutdown_all_webserver_instances();
-                self.notice = Some("Stopped the web server".to_owned());
-                self.publish();
-                self.refresh_local_soon();
-            },
-            RemoteCommand::SetSharing { session, share } => {
-                let sender = self.own_sender.clone();
-                let _ = thread::Builder::new()
-                    .name("remote_servers_share".to_owned())
-                    .spawn(move || {
-                        let notice =
-                            match zellij_utils::session_link::set_web_sharing(&session, share) {
-                                Ok(()) if share => format!("Sharing {} on the web", session),
-                                Ok(()) => format!("Stopped sharing {} on the web", session),
-                                Err(e) => format!("Could not change sharing of {}: {}", session, e),
-                            };
-                        let _ = sender.send(ServiceMessage::Notice(notice));
-                        thread::sleep(Duration::from_millis(1200));
-                        let _ = sender.send(local_state());
-                    });
-            },
-            RemoteCommand::DisconnectConnection { id } => {
-                let closed = zellij_utils::web_server_commands::disconnect_everywhere(
-                    zellij_utils::web_server_commands::InstructionForWebServer::DisconnectConnection(id),
-                );
-                self.notice = Some(if closed > 0 {
-                    "Disconnected".to_owned()
-                } else {
-                    "That connection was already closed".to_owned()
-                });
-                self.refresh_incoming();
-                self.publish();
-            },
-            RemoteCommand::CreateToken { name, read_only } => {
-                match zellij_utils::web_authentication_tokens::create_token(name, read_only) {
-                    Ok((token, name)) => {
-                        self.new_token = Some(NewToken {
-                            name,
-                            token,
-                            read_only,
-                        });
-                        self.notice = None;
-                    },
-                    Err(e) => self.notice = Some(e.to_string()),
-                }
-                self.refresh_incoming();
-                self.publish();
-            },
-            RemoteCommand::DismissNewToken => {
-                self.new_token = None;
-                self.publish();
-            },
             RemoteCommand::Attention { url, action } => self.attention_action(url, action),
             RemoteCommand::Switch {
                 url,
@@ -549,18 +425,6 @@ impl RemoteService {
                 pane_id,
             } => self.switch(client_id, url, session, pane_id),
         }
-    }
-
-    fn refresh_local_soon(&mut self) {
-        let sender = self.own_sender.clone();
-        let _ = thread::Builder::new()
-            .name("remote_servers_local".to_owned())
-            .spawn(move || {
-                for _ in 0..6 {
-                    thread::sleep(Duration::from_millis(500));
-                    let _ = sender.send(local_state());
-                }
-            });
     }
 
     fn test(&mut self, url: String) {
@@ -683,25 +547,6 @@ impl RemoteService {
             });
     }
 
-    fn block(&mut self, token_name: &str) {
-        let revoked = zellij_utils::web_authentication_tokens::revoke_token(token_name);
-        let closed = zellij_utils::web_server_commands::disconnect_everywhere(
-            zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(
-                token_name.to_owned(),
-            ),
-        );
-        self.notice = Some(match revoked {
-            Ok(true) => format!(
-                "Revoked '{}': it no longer works and {} connection(s) were closed",
-                token_name, closed
-            ),
-            Ok(false) => format!("No token named '{}'", token_name),
-            Err(e) => e.to_string(),
-        });
-        self.refresh_incoming();
-        self.publish();
-    }
-
     fn attention_action(&mut self, url: String, action: RemoteAttentionAction) {
         let sender = self.own_sender.clone();
         let _ = thread::Builder::new()
@@ -762,22 +607,11 @@ impl RemoteService {
     }
 }
 
-fn local_state() -> ServiceMessage {
-    let shared_sessions = zellij_utils::sessions::read_live_session_states_default_dirs("")
-        .into_values()
-        .map(|info| (info.name, info.web_clients_allowed))
-        .collect();
-    ServiceMessage::LocalState {
-        local_server: zellij_utils::web_server_commands::local_web_server(),
-        shared_sessions,
-    }
-}
-
 pub fn test_server(url: &str) -> Result<String, String> {
     let url = zellij_utils::remote::normalize_server_url(url)?;
     if zellij_utils::remote::is_plain_http(&url) && !zellij_utils::remote::is_loopback_url(&url) {
         return Err(
-            "Plain http is only allowed for this machine. Use https, or set a certificate on that web server."
+            "Plain http is only allowed for this machine. Use an HTTPS address supplied by the remote server administrator."
                 .to_owned(),
         );
     }
@@ -791,7 +625,7 @@ pub fn test_server(url: &str) -> Result<String, String> {
         ),
     };
     Ok(format!(
-        "Zellij {} answers at {}: {}",
+        "Tessera {} answers at {}: {}",
         report.version, url, certificate
     ))
 }
@@ -801,13 +635,12 @@ pub fn poll_servers(servers: Vec<SavedRemoteServer>) -> Vec<PolledServer> {
     let answers: Mutex<BTreeMap<usize, PolledServer>> = Mutex::new(BTreeMap::new());
     thread::scope(|scope| {
         for _ in 0..REMOTE_WORKERS {
-            scope.spawn(|| loop {
-                let Some((index, server)) = queue.lock().ok().and_then(|mut q| q.next()) else {
-                    break;
-                };
-                let polled = poll_server(server);
-                if let Ok(mut answers) = answers.lock() {
-                    answers.insert(index, polled);
+            scope.spawn(|| {
+                while let Some((index, server)) = queue.lock().ok().and_then(|mut q| q.next()) {
+                    let polled = poll_server(server);
+                    if let Ok(mut answers) = answers.lock() {
+                        answers.insert(index, polled);
+                    }
                 }
             });
         }

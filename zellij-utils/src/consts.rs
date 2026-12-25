@@ -1,4 +1,4 @@
-//! Zellij program-wide constants.
+//! Tessera program-wide constants.
 
 use crate::home::find_default_config_dir;
 use directories::ProjectDirs;
@@ -16,7 +16,7 @@ pub static SCROLL_BUFFER_SIZE: OnceLock<usize> = OnceLock::new();
 pub static DEBUG_MODE: OnceLock<bool> = OnceLock::new();
 
 /// System-wide configuration directory, named after the running distribution
-/// (`/etc/zellij`, `C:\ProgramData\Zellij`)
+/// (`/etc/tessera`, `C:\ProgramData\Tessera`)
 #[cfg(not(windows))]
 pub fn system_default_config_dir() -> PathBuf {
     PathBuf::from("/etc").join(crate::distribution::name())
@@ -58,17 +58,17 @@ pub fn session_info_folder_for_session(session_id: &str) -> PathBuf {
 pub const SESSION_ID_LENGTH: usize = 12;
 
 pub fn create_config_and_cache_folders() {
-    if let Err(e) = std::fs::create_dir_all(&ZELLIJ_CACHE_DIR.as_path()) {
+    if let Err(e) = std::fs::create_dir_all(ZELLIJ_CACHE_DIR.as_path()) {
         log::error!("Failed to create cache dir: {:?}", e);
     }
     if let Some(config_dir) = find_default_config_dir() {
-        if let Err(e) = std::fs::create_dir_all(&config_dir.as_path()) {
+        if let Err(e) = std::fs::create_dir_all(config_dir.as_path()) {
             log::error!("Failed to create config dir: {:?}", e);
         }
     }
     // while session_info is a child of cache currently, it won't necessarily always be this way,
     // and so it's explicitly created here
-    if let Err(e) = std::fs::create_dir_all(&ZELLIJ_SESSION_INFO_CACHE_DIR.as_path()) {
+    if let Err(e) = std::fs::create_dir_all(ZELLIJ_SESSION_INFO_CACHE_DIR.as_path()) {
         log::error!("Failed to create session_info cache dir: {:?}", e);
     }
     prune_empty_session_info_folders();
@@ -85,7 +85,7 @@ fn prune_empty_session_info_folders() {
         }
         let is_empty = std::fs::read_dir(&path)
             .ok()
-            .map_or(false, |mut iter| iter.next().is_none());
+            .is_some_and(|mut iter| iter.next().is_none());
         if is_empty {
             if let Err(e) = std::fs::remove_dir(&path) {
                 if e.kind() != std::io::ErrorKind::NotFound {
@@ -100,7 +100,7 @@ const fn system_default_data_dir() -> &'static str {
     if let Some(data_dir) = std::option_env!("PREFIX") {
         data_dir
     } else if cfg!(windows) {
-        "C:\\ProgramData\\Zellij"
+        "C:\\ProgramData\\Tessera"
     } else {
         "/usr"
     }
@@ -133,15 +133,11 @@ lazy_static! {
     pub static ref ZELLIJ_SESSION_INFO_CACHE_DIR: PathBuf = ZELLIJ_CACHE_DIR
         .join(CLIENT_SERVER_CONTRACT_DIR.clone())
         .join("session_info");
-    pub static ref ZELLIJ_PLUGIN_ARTIFACT_DIR: PathBuf = ZELLIJ_CACHE_DIR.join(VERSION);
     pub static ref ZELLIJ_SEEN_RELEASE_NOTES_CACHE_FILE: PathBuf =
         ZELLIJ_CACHE_DIR.join(VERSION).join("seen_release_notes");
 }
 
-pub const FEATURES: &[&str] = &[
-    #[cfg(feature = "disable_automatic_asset_installation")]
-    "disable_automatic_asset_installation",
-];
+pub const FEATURES: &[&str] = &[];
 
 #[cfg(unix)]
 pub fn is_ipc_socket(file_type: &std::fs::FileType) -> bool {
@@ -249,7 +245,7 @@ pub const APP_CONTROL_SOCKET_NAME: &str = "control";
 pub const APP_ATTENTION_SOCKET_NAME: &str = "attention";
 pub const APP_LOCK_FILE_NAME: &str = "lock";
 pub const APP_PANEL_SESSION: &str = ".zj-panel";
-pub const APP_QUIT_REQUEST: &str = ".zellij-app-quit";
+pub const APP_QUIT_REQUEST: &str = ".tessera-app-quit";
 
 pub fn is_app_socket_name(name: &str) -> bool {
     name.starts_with('.')
@@ -283,13 +279,11 @@ pub fn session_socket_path_in(sock_dir: &std::path::Path, session_name: &str) ->
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn session_socket_path(session_name: &str) -> PathBuf {
     crate::sessions::resolve_session_socket_path(session_name)
         .unwrap_or_else(|| session_socket_path_in(&ZELLIJ_SOCK_DIR, session_name))
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub fn new_session_socket_path_in(sock_dir: &std::path::Path, session_name: &str) -> PathBuf {
     if is_app_socket_name(session_name) {
         session_socket_path_in(sock_dir, session_name)
@@ -352,7 +346,6 @@ mod unix_only {
             ipc_dir.push(CLIENT_SERVER_CONTRACT_DIR.clone());
             ipc_dir
         };
-        pub static ref WEBSERVER_SOCKET_PATH: PathBuf = ZELLIJ_SOCK_DIR.join("web_server_bus");
     }
 }
 
@@ -380,7 +373,7 @@ mod not_unix {
     }
 
     // A pipe's whole name, `\\.\pipe\` + the socket path + `-reply`, must fit in MAX_PATH (260
-    // UTF-16 units with its NUL), since Zellij isn't long-path aware.
+    // UTF-16 units with its NUL), since Tessera isn't long-path aware.
     pub const ZELLIJ_SOCK_MAX_LENGTH: usize = 260 - r"\\.\pipe\".len() - "-reply".len();
 
     pub const SOCKET_PATH_LENGTH_UNIT: &str = "characters";
@@ -419,7 +412,6 @@ mod not_unix {
             ipc_dir.push(CLIENT_SERVER_CONTRACT_DIR.clone());
             ipc_dir
         };
-        pub static ref WEBSERVER_SOCKET_PATH: PathBuf = ZELLIJ_SOCK_DIR.join("web_server_bus");
     }
 }
 
@@ -454,7 +446,7 @@ mod app_dir_tests {
 
     #[test]
     fn the_desktop_app_files_and_its_panel_session_live_in_their_own_folder() {
-        let sock_dir = Path::new("/run/zellij/contract_version_1");
+        let sock_dir = Path::new("/run/tessera/contract_version_1");
         let app = sock_dir.join(APP_DIR_NAME);
         assert_eq!(app_dir_in(sock_dir), app);
         assert_eq!(

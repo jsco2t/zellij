@@ -320,12 +320,13 @@ impl SixelGrid {
         if !self.images_to_check_for_emptiness.is_empty() {
             let store = self.sixel_image_store.borrow();
             for image_id in self.images_to_check_for_emptiness.drain() {
-                let has_lit_pixels = store
-                    .sixel_images
-                    .get(&image_id)
-                    .map_or(false, |(sixel_image, _)| {
-                        sixel_image.pixels.iter().flatten().any(|pixel| pixel.on)
-                    });
+                let has_lit_pixels =
+                    store
+                        .sixel_images
+                        .get(&image_id)
+                        .is_some_and(|(sixel_image, _)| {
+                            sixel_image.pixels.iter().flatten().any(|pixel| pixel.on)
+                        });
                 if !has_lit_pixels {
                     self.sixel_image_locations.remove(&image_id);
                     self.image_ids_to_reap.push(image_id);
@@ -412,8 +413,8 @@ impl SixelGrid {
         match *self.character_cell_size.borrow() {
             Some(character_cell_size) => self
                 .sixel_image_locations
-                .iter()
-                .map(|(_image_id, pixel_rect)| {
+                .values()
+                .map(|pixel_rect| {
                     let scrollback_size_in_pixels = scrollback_height * character_cell_size.height;
                     let y_pixel_coordinates_in_viewport =
                         pixel_rect.y - scrollback_size_in_pixels as isize;
@@ -427,17 +428,19 @@ impl SixelGrid {
                     };
                     let image_height = image_height_in_pixels as usize / character_cell_size.height;
                     let image_width = pixel_rect.width / character_cell_size.width;
-                    let height_remainder =
-                        if image_height_in_pixels as usize % character_cell_size.height > 0 {
-                            1
-                        } else {
-                            0
-                        };
-                    let width_remainder = if pixel_rect.width % character_cell_size.width > 0 {
+                    let height_remainder = if !(image_height_in_pixels as usize)
+                        .is_multiple_of(character_cell_size.height)
+                    {
                         1
                     } else {
                         0
                     };
+                    let width_remainder =
+                        if !pixel_rect.width.is_multiple_of(character_cell_size.width) {
+                            1
+                        } else {
+                            0
+                        };
                     let image_top_edge = image_y;
                     let image_bottom_edge =
                         std::cmp::min(image_y + image_height + height_remainder, viewport_height);
@@ -504,8 +507,7 @@ impl SixelGrid {
                     let sixel_image_pixel_x = 0;
                     // if the image is above the rect top, this will be 0
                     let sixel_image_pixel_y = (changed_rect_top_edge as usize)
-                        .saturating_sub(sixel_image_top_edge as usize)
-                        as usize;
+                        .saturating_sub(sixel_image_top_edge as usize);
                     let sixel_image_pixel_height = std::cmp::min(
                         (std::cmp::min(changed_rect_bottom_edge, sixel_image_bottom_edge)
                             - std::cmp::max(changed_rect_top_edge, sixel_image_top_edge))

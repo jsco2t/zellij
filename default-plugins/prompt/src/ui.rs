@@ -1523,7 +1523,7 @@ impl NotifyScreen {
         }
         lines
     }
-    fn from_rows(&self) -> usize {
+    fn caller_rows(&self) -> usize {
         match self.name_lines().len() {
             0 => 0,
             count => count + 1,
@@ -1558,7 +1558,7 @@ impl NotifyScreen {
         let lines = Text::from(self.message.clone())
             .wrap(text_width_wanted)
             .len();
-        (text_width_wanted + 4, lines + self.from_rows() + 2)
+        (text_width_wanted + 4, lines + self.caller_rows() + 2)
     }
     pub fn close_mark_column(cols: usize) -> usize {
         cols.saturating_sub(3)
@@ -1614,7 +1614,7 @@ impl NotifyScreen {
         let text_width_available = cols.saturating_sub(4).max(1);
         let name_lines = self.name_lines();
         let body_rows = rows - 2;
-        let message_rows = body_rows.saturating_sub(self.from_rows());
+        let message_rows = body_rows.saturating_sub(self.caller_rows());
         let first_name_row = body_rows.saturating_sub(name_lines.len());
         let lines = Text::from(self.message.clone()).wrap(text_width_available);
         for row in 0..body_rows {
@@ -2187,7 +2187,7 @@ mod tests {
 
     #[test]
     fn a_confirm_grows_to_keep_a_long_path_on_one_line() {
-        let path = "/tmp/zellij-test/1234/data/applications/dev.zellij.Zellij.desktop";
+        let path = "/tmp/zellij-test/1234/data/applications/org.tessera.Tessera.desktop";
         let message = StyledText::plain(format!("Deletes:\n{}", path));
         let wide = ConfirmScreen::new("Remove".to_owned(), &message, "Yes", "No", None);
         let (width, _) = wide.desired_size();

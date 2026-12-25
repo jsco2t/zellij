@@ -27,7 +27,7 @@ fn split_focused_pane_down(zellij: &TestSession) -> FakePtyHandle {
     terminal.output(PROMPT);
     zellij.wait_until(
         "newly split lower pane focused below the middle pane",
-        |grid| grid.status_bar_appears() && grid.cursor.map_or(false, |cursor| cursor.y > 13),
+        |grid| grid.status_bar_appears() && grid.cursor.is_some_and(|cursor| cursor.y > 13),
     );
     terminal
 }
@@ -76,7 +76,7 @@ fn focus_last_pane_refills_after_cycling_focus() {
 
     zellij.send_stdin(&keys::alt('.'));
     zellij.wait_until("focus cycled away from the right pane", |grid| {
-        grid.status_bar_appears() && grid.cursor.map_or(false, |cursor| cursor.x < 60)
+        grid.status_bar_appears() && grid.cursor.is_some_and(|cursor| cursor.x < 60)
     });
 
     zellij.send_stdin(&keys::alt('m'));
@@ -111,7 +111,7 @@ fn open_floating_pane_below(
     terminal.output(PROMPT);
     let grid = zellij.wait_until("new floating pane focused below the previous one", |grid| {
         grid.cursor
-            .map_or(false, |cursor| cursor.y > previous_cursor_row)
+            .is_some_and(|cursor| cursor.y > previous_cursor_row)
             && cursor_follows_prompt(grid)
     });
     (terminal, grid.cursor.unwrap().y)
@@ -144,7 +144,7 @@ fn focus_last_floating_pane_returns_to_earlier_pane_after_closing_focused_pane()
         "closing the focused floating pane returns focus to the previous floating pane",
         |grid| {
             grid.cursor
-                .map_or(false, |cursor| cursor.y == second_floating_row)
+                .is_some_and(|cursor| cursor.y == second_floating_row)
         },
     );
 

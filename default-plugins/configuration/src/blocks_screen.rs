@@ -20,9 +20,9 @@ fn pairs_field(label: &'static str) -> FieldSpec {
 pub fn check_plugin_location(text: &str, allow_alias: bool) -> Result<String, String> {
     let text = text.trim();
     let error = if allow_alias {
-        "Use a plugin URL (https://…), zellij:name, file:/path, or an alias name"
+        "Use zellij:name or a configured alias name"
     } else {
-        "Use a plugin URL (https://…), zellij:name or file:/path"
+        "Use zellij:name"
     };
     if text.is_empty() || text.chars().any(|c| c.is_control()) {
         return Err(error.to_owned());
@@ -32,21 +32,6 @@ pub fn check_plugin_location(text: &str, allow_alias: bool) -> Result<String, St
             return Err(error.to_owned());
         }
         return Ok(text.to_owned());
-    }
-    if let Some(path) = text.strip_prefix("file:") {
-        if path.is_empty() {
-            return Err(error.to_owned());
-        }
-        return Ok(text.to_owned());
-    }
-    if text.starts_with("https://") || text.starts_with("http://") {
-        if text.len() <= "https://".len() || text.contains(char::is_whitespace) {
-            return Err(error.to_owned());
-        }
-        return Ok(text.to_owned());
-    }
-    if text.starts_with('/') || text.starts_with('~') {
-        return Ok(format!("file:{}", text));
     }
     if allow_alias
         && text
@@ -179,7 +164,7 @@ impl EntryKind for AliasKind {
     fn fields(&self) -> Vec<FieldSpec> {
         vec![
             text_field("Name", "my-plugin"),
-            text_field("Location", "zellij:name, file:/path or https://…"),
+            text_field("Location", "zellij:name"),
             text_field("Folder", "optional"),
             pairs_field("Config"),
         ]
@@ -192,7 +177,7 @@ impl EntryKind for AliasKind {
             FieldValue::Pairs(entry.plugin.configuration.clone()),
         ]
     }
-    fn from_values(&self, values: &[FieldValue]) -> Result<PluginAliasEntry, String> {
+    fn entry_from_values(&self, values: &[FieldValue]) -> Result<PluginAliasEntry, String> {
         Ok(PluginAliasEntry {
             name: check_name(&values[0].text(), "name")?,
             plugin: PluginEntry {
@@ -251,7 +236,7 @@ impl EntryKind for LoadPluginKind {
     }
     fn fields(&self) -> Vec<FieldSpec> {
         vec![
-            text_field("Plugin", "alias, zellij:name, file:/path or https://…"),
+            text_field("Plugin", "alias, zellij:name"),
             text_field("Folder", "optional"),
             pairs_field("Config"),
         ]
@@ -263,7 +248,7 @@ impl EntryKind for LoadPluginKind {
             FieldValue::Pairs(entry.configuration.clone()),
         ]
     }
-    fn from_values(&self, values: &[FieldValue]) -> Result<PluginEntry, String> {
+    fn entry_from_values(&self, values: &[FieldValue]) -> Result<PluginEntry, String> {
         Ok(PluginEntry {
             location: check_plugin_location(&values[0].text(), true)?,
             cwd: check_path(&values[1].text())?,
@@ -321,7 +306,7 @@ impl EntryKind for EnvKind {
             FieldValue::Text(entry.value.clone()),
         ]
     }
-    fn from_values(&self, values: &[FieldValue]) -> Result<EnvVarEntry, String> {
+    fn entry_from_values(&self, values: &[FieldValue]) -> Result<EnvVarEntry, String> {
         let value = match &values[1] {
             FieldValue::Text(text) => text.clone(),
             _ => String::new(),
@@ -446,7 +431,7 @@ impl EntryKind for MenuKind {
             FieldValue::Actions(entry.actions.clone()),
         ]
     }
-    fn from_values(&self, values: &[FieldValue]) -> Result<MenuItemEntry, String> {
+    fn entry_from_values(&self, values: &[FieldValue]) -> Result<MenuItemEntry, String> {
         if values[0].text() == SEPARATOR {
             return Ok(MenuItemEntry::separator());
         }
@@ -536,7 +521,7 @@ impl BlockPage {
             .map(|section| {
                 Box::new(
                     ListEditor::new(MenuKind {
-                        section: *section,
+                        section,
                         shortcuts: BTreeMap::new(),
                     })
                     .for_menu()
@@ -692,11 +677,9 @@ mod tests {
             check_plugin_location("zellij:tab-bar", false),
             Ok("zellij:tab-bar".to_owned())
         );
-        assert_eq!(
-            check_plugin_location("/tmp/p.wasm", false),
-            Ok("file:/tmp/p.wasm".to_owned())
-        );
-        assert!(check_plugin_location("https://example.com/p.wasm", false).is_ok());
+        assert!(check_plugin_location("file:/tmp/component", false).is_err());
+        assert!(check_plugin_location("https://example.com/component", false).is_err());
+        assert!(check_plugin_location("/tmp/component", false).is_err());
         assert!(check_plugin_location("my-alias", false).is_err());
         assert_eq!(
             check_plugin_location("my-alias", true),
@@ -719,16 +702,18 @@ mod tests {
             name: "tab-bar".to_owned(),
             plugin: PluginEntry::default(),
         };
-        assert!(AliasKind.can_delete(&alias, &[alias.clone()]).is_err());
+        assert!(AliasKind
+            .can_delete(&alias, std::slice::from_ref(&alias))
+            .is_err());
         assert!(AliasKind.can_delete(&alias, &[]).is_ok());
     }
 
     #[test]
     fn an_alias_form_writes_a_plugins_block_that_reads_back() {
         let entry = AliasKind
-            .from_values(&[
+            .entry_from_values(&[
                 FieldValue::Text("mine".to_owned()),
-                FieldValue::Text("/tmp/mine.wasm".to_owned()),
+                FieldValue::Text("zellij:about".to_owned()),
                 FieldValue::Text(String::new()),
                 FieldValue::Pairs(vec![("size".to_owned(), "3".to_owned())]),
             ])
@@ -737,16 +722,16 @@ mod tests {
         let mut config = zellij_utils::input::config::Config::default();
         zellij_utils::input::config_blocks::replace_config_blocks(&mut config, &kdl).unwrap();
         let alias = &config.plugins.aliases["mine"];
-        assert_eq!(alias.location.display(), "file:/tmp/mine.wasm");
+        assert_eq!(alias.location.display(), "zellij:about");
         assert_eq!(alias.configuration.inner()["size"], "3");
     }
 
     #[test]
     fn an_alias_form_keeps_spaces_in_config_values() {
         let entry = AliasKind
-            .from_values(&[
+            .entry_from_values(&[
                 FieldValue::Text("mine".to_owned()),
-                FieldValue::Text("/tmp/mine.wasm".to_owned()),
+                FieldValue::Text("zellij:about".to_owned()),
                 FieldValue::Text(String::new()),
                 FieldValue::Pairs(vec![
                     (" spacer ".to_owned(), " ".to_owned()),
@@ -779,12 +764,15 @@ mod tests {
         let separator = MenuItemEntry::separator();
         let mut values = kind.to_values(&separator);
         assert_eq!(values[0], FieldValue::Text("separator".to_owned()));
-        assert_eq!(kind.from_values(&values), Ok(MenuItemEntry::separator()));
+        assert_eq!(
+            kind.entry_from_values(&values),
+            Ok(MenuItemEntry::separator())
+        );
         values[0] = FieldValue::Text("item".to_owned());
-        assert!(kind.from_values(&values).is_err());
+        assert!(kind.entry_from_values(&values).is_err());
         values[1] = FieldValue::Text("Hello".to_owned());
         values[2] = FieldValue::Actions(vec!["NewTab".to_owned()]);
-        let item = kind.from_values(&values).unwrap();
+        let item = kind.entry_from_values(&values).unwrap();
         assert_eq!(item.label.as_deref(), Some("Hello"));
         let kdl = kind.block_kdl(&[item, separator]).unwrap();
         let mut config = zellij_utils::input::config::Config::default();

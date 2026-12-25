@@ -6,7 +6,7 @@ use std::io::prelude::*;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
 
-// This is a fixture plugin used only for tests in Zellij
+// This is a fixture plugin used only for tests in Tessera
 // it is not (and should not!) be included in the mainline executable
 // it's included here for convenience so that it will be built by the CI
 
@@ -26,7 +26,6 @@ struct State {
     live_view_input: Option<String>,
 }
 
-#[cfg(target_family = "wasm")]
 fn session_pane_command_for_key(character: char) -> &'static str {
     match character {
         'j' => "mark_seen",
@@ -41,7 +40,6 @@ fn session_pane_command_for_key(character: char) -> &'static str {
     }
 }
 
-#[cfg(target_family = "wasm")]
 fn run_session_pane_command(command: &str, session: &str, pane: PaneId) {
     match command {
         "mark_seen" => mark_session_pane_seen(session, pane),
@@ -57,7 +55,6 @@ fn run_session_pane_command(command: &str, session: &str, pane: PaneId) {
     }
 }
 
-#[cfg(target_family = "wasm")]
 impl State {
     fn target_session(&self) -> String {
         self.configuration
@@ -110,7 +107,6 @@ impl State {
     }
 }
 
-#[cfg(target_family = "wasm")]
 fn live_view_target_from_args(args: &BTreeMap<String, String>) -> PaneAddress {
     let session = args.get("session").cloned().unwrap_or_default();
     let pane = args
@@ -129,14 +125,12 @@ fn live_view_target_from_args(args: &BTreeMap<String, String>) -> PaneAddress {
     }
 }
 
-#[cfg(target_family = "wasm")]
 fn number_arg(args: &BTreeMap<String, String>, name: &str, default: usize) -> usize {
     args.get(name)
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)
 }
 
-#[cfg(target_family = "wasm")]
 impl State {
     fn live_view_fixture(&self) -> bool {
         self.configuration
@@ -259,14 +253,24 @@ impl State {
             let top = view.y.saturating_sub(1);
             let right = view.x + view.cols;
             let bottom = view.y + view.rows;
-            for y in top..=bottom {
-                for x in left..=right {
+            for (y, row) in grid
+                .iter_mut()
+                .enumerate()
+                .take(bottom.saturating_add(1))
+                .skip(top)
+            {
+                for (x, cell) in row
+                    .iter_mut()
+                    .enumerate()
+                    .take(right.saturating_add(1))
+                    .skip(left)
+                {
                     if y >= rows || x >= cols {
                         continue;
                     }
                     let on_edge_row = y == top || y == bottom;
                     let on_edge_column = x == left || x == right;
-                    grid[y][x] = match (on_edge_row, on_edge_column) {
+                    *cell = match (on_edge_row, on_edge_column) {
                         (true, true) => '+',
                         (true, false) => '-',
                         (false, true) => '|',
@@ -289,17 +293,17 @@ impl State {
             .into_iter()
             .map(|row| row.into_iter().collect())
             .collect();
-        print!("{}", lines.join("\n"));
+        zellij_tile::component_print!("{}", lines.join("\n"));
     }
 }
 
-#[allow(dead_code)] // used when compiled as wasm plugin, not in native test target
+#[allow(dead_code)]
 #[derive(Default, Serialize, Deserialize)]
 struct TestWorker {
     number_of_messages_received: usize,
 }
 
-impl<'de> ZellijWorker<'de> for TestWorker {
+impl ZellijWorker for TestWorker {
     fn on_message(&mut self, message: String, payload: String) {
         if message == "ping" {
             self.number_of_messages_received += 1;
@@ -315,17 +319,10 @@ impl<'de> ZellijWorker<'de> for TestWorker {
     }
 }
 
-#[cfg(target_family = "wasm")]
-register_plugin!(State);
-#[cfg(target_family = "wasm")]
+register_plugin!(State, workers = [TEST_WORKER]);
+
 register_worker!(TestWorker, test_worker, TEST_WORKER);
 
-#[cfg(not(target_family = "wasm"))]
-fn main() {
-    eprintln!("fixture-plugin-for-tests runs as a wasm plugin, not as a host binary");
-}
-
-#[cfg(target_family = "wasm")]
 impl ZellijPlugin for State {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         let attention_fixture = configuration
@@ -545,7 +542,7 @@ impl ZellijPlugin for State {
                     go_to_tab(tab_index)
                 },
                 BareKey::Char('f') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
-                    let plugin_url = "file:/path/to/my/plugin.wasm";
+                    let plugin_url = "zellij:about";
                     start_or_reload_plugin(plugin_url)
                 },
                 BareKey::Char('g') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
@@ -706,7 +703,10 @@ impl ZellijPlugin for State {
                     );
                 },
                 BareKey::Char('8') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
-                    let mut file = std::fs::File::create("/host/hi-from-plugin.txt").unwrap();
+                    let mut file = std::fs::File::create(
+                        zellij_tile::native::paths().cwd.join("hi-from-plugin.txt"),
+                    )
+                    .unwrap();
                     file.write_all(b"Hi there!").unwrap();
                 },
                 BareKey::Char('9') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
@@ -1003,9 +1003,9 @@ impl ZellijPlugin for State {
                     request_diagnostics(&[]);
                 },
                 BareKey::Char('v') if key.has_only_modifiers(&[KeyModifier::Super]) => {
-                    // This fixture never asks for StartWebServer, so the
+                    // This fixture never asks to manage remote connections, so the
                     // diagnostics tests expect this to be denied and logged.
-                    start_web_server();
+                    remote_connections(remote::RemoteCommand::Refresh);
                 },
                 BareKey::Char('w') if key.has_only_modifiers(&[KeyModifier::Super]) => {
                     // There's no such program, and the host swallows the
@@ -1025,9 +1025,9 @@ impl ZellijPlugin for State {
                 {
                     let name = generate_random_name();
                     if !name.is_empty() {
-                        self.explicit_string_to_render = Some(format!("Generated name"));
+                        self.explicit_string_to_render = Some("Generated name".to_string());
                     } else {
-                        self.explicit_string_to_render = Some(format!("Error: got empty name"));
+                        self.explicit_string_to_render = Some("Error: got empty name".to_string());
                     }
                 },
                 BareKey::Char('b')
@@ -1065,10 +1065,10 @@ impl ZellijPlugin for State {
                     // Test get_layout_dir()
                     let dir = get_layout_dir();
                     if !dir.is_empty() {
-                        self.explicit_string_to_render = Some(format!("Got layout folder"));
+                        self.explicit_string_to_render = Some("Got layout folder".to_string());
                     } else {
                         self.explicit_string_to_render =
-                            Some(format!("Error: Got empty layout folder!"));
+                            Some("Error: Got empty layout folder!".to_string());
                     }
                 },
                 BareKey::Char('e')
@@ -1077,7 +1077,11 @@ impl ZellijPlugin for State {
                     // Test get_focused_pane_info()
                     match get_focused_pane_info() {
                         Ok((tab_index, pane_id)) => {
-                            println!("Focused pane: tab={}, pane={:?}", tab_index, pane_id)
+                            zellij_tile::component_println!(
+                                "Focused pane: tab={}, pane={:?}",
+                                tab_index,
+                                pane_id
+                            )
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1129,10 +1133,10 @@ impl ZellijPlugin for State {
                     match parse_layout(valid_kdl) {
                         Ok(metadata) => {
                             if metadata.tabs.len() == 1 {
-                                self.explicit_string_to_render = Some(format!("Parse success"));
+                                self.explicit_string_to_render = Some("Parse success".to_string());
                             } else {
                                 self.explicit_string_to_render =
-                                    Some(format!("Parse failure: got wrong metadata"));
+                                    Some("Parse failure: got wrong metadata".to_string());
                             }
                         },
                         Err(e) => {
@@ -1163,7 +1167,8 @@ impl ZellijPlugin for State {
                         self.explicit_string_to_render =
                             Some(format!("Got environment variables: {:#?}", env_vars,));
                     } else {
-                        self.explicit_string_to_render = Some(format!("Error: Got empty env vars"));
+                        self.explicit_string_to_render =
+                            Some("Error: Got empty env vars".to_string());
                     }
                 },
                 BareKey::Char('a')
@@ -1172,7 +1177,7 @@ impl ZellijPlugin for State {
                     let test_kdl = "layout { tab { pane; }; }";
                     match save_layout("test_layout", test_kdl, false) {
                         Ok(_) => {
-                            self.explicit_string_to_render = Some(format!("Save layout success"))
+                            self.explicit_string_to_render = Some("Save layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1186,7 +1191,7 @@ impl ZellijPlugin for State {
                     let test_kdl = "layout { tab { pane; }; }";
                     match save_layout("test_layout", test_kdl, false) {
                         Ok(_) => {
-                            self.explicit_string_to_render = Some(format!("Save layout success"))
+                            self.explicit_string_to_render = Some("Save layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1201,7 +1206,7 @@ impl ZellijPlugin for State {
                     match save_layout("test_layout2", test_kdl, true) {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Save layout with overwrite success"))
+                                Some("Save layout with overwrite success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1217,7 +1222,7 @@ impl ZellijPlugin for State {
                     match save_layout("invalid_layout", invalid_kdl, false) {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Save invalid layout success"))
+                                Some("Save invalid layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1230,7 +1235,8 @@ impl ZellijPlugin for State {
                 {
                     match rename_layout("test_layout", "renamed_layout") {
                         Ok(_) => {
-                            self.explicit_string_to_render = Some(format!("Rename layout success"))
+                            self.explicit_string_to_render =
+                                Some("Rename layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1245,7 +1251,7 @@ impl ZellijPlugin for State {
                     match rename_layout("nonexistent_layout", "new_name") {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Rename nonexistent layout success"))
+                                Some("Rename nonexistent layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1259,7 +1265,8 @@ impl ZellijPlugin for State {
                     // Test delete_layout() - success case
                     match delete_layout("renamed_layout") {
                         Ok(_) => {
-                            self.explicit_string_to_render = Some(format!("Delete layout success"))
+                            self.explicit_string_to_render =
+                                Some("Delete layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1274,7 +1281,7 @@ impl ZellijPlugin for State {
                     match delete_layout("nonexistent_layout") {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Delete nonexistent layout success"))
+                                Some("Delete nonexistent layout success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1289,7 +1296,7 @@ impl ZellijPlugin for State {
                     match save_layout("../evil_layout", test_kdl, false) {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Path traversal save success"))
+                                Some("Path traversal save success".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1306,7 +1313,7 @@ impl ZellijPlugin for State {
                     match edit_layout("test_layout2", context) {
                         Ok(_) => {
                             self.explicit_string_to_render =
-                                Some(format!("Edit layout command sent"))
+                                Some("Edit layout command sent".to_string())
                         },
                         Err(e) => {
                             self.explicit_string_to_render =
@@ -1321,13 +1328,14 @@ impl ZellijPlugin for State {
                     let mut context = BTreeMap::new();
                     context.insert("override_test".to_owned(), "value".to_owned());
                     override_layout(
-                        &LayoutInfo::BuiltIn("compact".to_owned()),
+                        LayoutInfo::BuiltIn("compact".to_owned()),
                         false, // retain_existing_terminal_panes
                         false, // retain_existing_plugin_panes
                         false, // apply_only_to_active_tab
                         context,
                     );
-                    self.explicit_string_to_render = Some(format!("Override layout command sent"));
+                    self.explicit_string_to_render =
+                        Some("Override layout command sent".to_string());
                 },
                 BareKey::Char('l')
                     if key.has_only_modifiers(&[KeyModifier::Ctrl, KeyModifier::Alt]) =>
@@ -1391,10 +1399,8 @@ impl ZellijPlugin for State {
                     pane_id, reason
                 ));
             },
-            Event::CustomMessage(message, payload) => {
-                if message == "pong" {
-                    self.received_payload = Some(payload.clone());
-                }
+            Event::CustomMessage(message, payload) if message == "pong" => {
+                self.received_payload = Some(payload.clone());
             },
             Event::BeforeClose => {
                 // this is just to assert something to make sure this event was triggered
@@ -1421,7 +1427,7 @@ impl ZellijPlugin for State {
         let input_pipe_id = match &pipe_message.source {
             PipeSource::Cli(id) => id.clone(),
             PipeSource::Plugin(id) => format!("{}", id),
-            PipeSource::Keybind => format!("keybind"),
+            PipeSource::Keybind => "keybind".to_string(),
             PipeSource::PromptRequest { request_id, .. } => format!("prompt_{}", request_id),
         };
         let name = pipe_message.name;
@@ -1484,26 +1490,32 @@ impl ZellijPlugin for State {
         } else if name == "panic_while_handling_pipe" {
             panic!("intentional panic for the pipe-release-on-crash test");
         }
-        let should_render = true;
-        should_render
+
+        true
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
         if self.live_view_fixture() {
             self.render_live_view_fixture(rows, cols);
         } else if let Some(prompt_result) = self.prompt_result.as_ref() {
-            println!("{}", prompt_result);
+            zellij_tile::component_println!("{}", prompt_result);
         } else if let Some(payload) = self.received_payload.as_ref() {
-            println!("Payload from worker: {:?}", payload);
+            zellij_tile::component_println!("Payload from worker: {:?}", payload);
         } else if let Some(payload) = self.message_to_plugin_payload.take() {
-            println!("Payload from self: {:?}", payload);
+            zellij_tile::component_println!("Payload from self: {:?}", payload);
         } else if let Some(explicit_string_to_render) = self.explicit_string_to_render.take() {
-            println!("{}", explicit_string_to_render.trim());
+            zellij_tile::component_println!("{}", explicit_string_to_render.trim());
         } else {
-            println!(
+            zellij_tile::component_println!(
                 "Rows: {:?}, Cols: {:?}, Received events: {:?}",
-                rows, cols, self.received_events
+                rows,
+                cols,
+                self.received_events
             );
         }
     }
 }
+
+#[path = "bin/fixture-shared-plugin-for-tests.rs"]
+pub mod shared;
+pub use shared::component_descriptor as shared_component_descriptor;

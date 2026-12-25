@@ -342,7 +342,7 @@ fn alt_enter_stops_typing_whatever_the_release_key_and_reaches_nothing_when_not_
     assert!(!fixture.route_keybinding(alt_enter.clone()));
     fixture.capture();
     assert!(fixture.route_key(alt_enter.clone(), b"\x1b\r"));
-    assert!(fixture.inputs().is_empty(), "Alt Enter stays in Zellij");
+    assert!(fixture.inputs().is_empty(), "Alt Enter stays in Tessera");
     assert!(!fixture.live_views.is_captured(PLUGIN, CLIENT));
     fixture.configure("Esc Esc");
     fixture.capture();

@@ -1,5 +1,10 @@
+#[cfg(test)]
+type ExecutorDependencies = (
+    ThreadSenders,
+    Arc<Mutex<PluginMap>>,
+    Arc<Mutex<Vec<ClientId>>>,
+);
 use crate::plugins::plugin_map::PluginMap;
-use crate::plugins::wasm_bridge::PluginCache;
 use crate::ClientId;
 use crate::ThreadSenders;
 use std::collections::{HashMap, HashSet};
@@ -7,7 +12,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use wasmi::Engine;
 use zellij_utils::diagnostics::ExecutorThreadDiagnostics;
 
 /// A dynamic thread pool that pins jobs to specific threads based on plugin_id
@@ -32,8 +36,6 @@ pub struct PinnedExecutor {
     senders: ThreadSenders,
     plugin_map: Arc<Mutex<PluginMap>>,
     connected_clients: Arc<Mutex<Vec<ClientId>>>,
-    plugin_cache: PluginCache,
-    engine: Engine,
 }
 
 struct ExecutionThread {
@@ -42,18 +44,7 @@ struct ExecutionThread {
 }
 
 enum Job {
-    Work(
-        Box<
-            dyn FnOnce(
-                    ThreadSenders,
-                    Arc<Mutex<PluginMap>>,
-                    Arc<Mutex<Vec<ClientId>>>,
-                    PluginCache,
-                    Engine,
-                ) + Send
-                + 'static,
-        >,
-    ),
+    Work(PluginJob),
     Shutdown, // Signal to exit the worker loop
 }
 
@@ -65,8 +56,6 @@ impl PinnedExecutor {
         senders: &ThreadSenders,
         plugin_map: &Arc<Mutex<PluginMap>>,
         connected_clients: &Arc<Mutex<Vec<ClientId>>>,
-        plugin_cache: &PluginCache,
-        engine: &Engine,
     ) -> Self {
         let max_threads = max_threads.max(1); // At least 1
 
@@ -75,8 +64,6 @@ impl PinnedExecutor {
             senders.clone(),
             plugin_map.clone(),
             connected_clients.clone(),
-            plugin_cache.clone(),
-            engine.clone(),
         );
 
         PinnedExecutor {
@@ -88,8 +75,6 @@ impl PinnedExecutor {
             senders: senders.clone(),
             plugin_map: plugin_map.clone(),
             connected_clients: connected_clients.clone(),
-            plugin_cache: plugin_cache.clone(),
-            engine: engine.clone(),
         }
     }
 
@@ -98,8 +83,6 @@ impl PinnedExecutor {
         senders: ThreadSenders,
         plugin_map: Arc<Mutex<PluginMap>>,
         connected_clients: Arc<Mutex<Vec<ClientId>>>,
-        plugin_cache: PluginCache,
-        engine: Engine,
     ) -> ExecutionThread {
         let (sender, receiver) = channel::<Job>();
         let jobs_in_flight = Arc::new(AtomicUsize::new(0));
@@ -112,8 +95,6 @@ impl PinnedExecutor {
                     let senders = senders;
                     let plugin_map = plugin_map;
                     let connected_clients = connected_clients;
-                    let plugin_cache = plugin_cache;
-                    let engine = engine;
                     while let Ok(job) = receiver.recv() {
                         match job {
                             Job::Work(work) => {
@@ -121,8 +102,6 @@ impl PinnedExecutor {
                                     senders.clone(),
                                     plugin_map.clone(),
                                     connected_clients.clone(),
-                                    plugin_cache.clone(),
-                                    engine.clone(),
                                 );
                                 jobs_in_flight_clone.fetch_sub(1, Ordering::SeqCst);
                             },
@@ -142,7 +121,7 @@ impl PinnedExecutor {
     }
 
     /// Register a plugin and assign it to a thread
-    /// Called from wasm_bridge when loading a plugin
+    /// Called from native_bridge when loading a plugin
     pub fn register_plugin(&self, plugin_id: u32) -> usize {
         let mut assignments = self.plugin_assignments.lock().unwrap();
 
@@ -199,7 +178,7 @@ impl PinnedExecutor {
         assignments.insert(plugin_id, thread_idx);
         thread_plugins
             .entry(thread_idx)
-            .or_insert_with(HashSet::new)
+            .or_default()
             .insert(plugin_id);
 
         thread_idx
@@ -212,8 +191,6 @@ impl PinnedExecutor {
             self.senders.clone(),
             self.plugin_map.clone(),
             self.connected_clients.clone(),
-            self.plugin_cache.clone(),
-            self.engine.clone(),
         );
 
         // Extend vector if needed
@@ -226,14 +203,7 @@ impl PinnedExecutor {
     /// Execute job pinned to plugin's assigned thread
     pub fn execute_for_plugin<F>(&self, plugin_id: u32, f: F)
     where
-        F: FnOnce(
-                ThreadSenders,
-                Arc<Mutex<PluginMap>>,
-                Arc<Mutex<Vec<ClientId>>>,
-                PluginCache,
-                Engine,
-            ) + Send
-            + 'static,
+        F: FnOnce(ThreadSenders, Arc<Mutex<PluginMap>>, Arc<Mutex<Vec<ClientId>>>) + Send + 'static,
     {
         // Look up assigned thread
         let thread_idx = {
@@ -258,7 +228,7 @@ impl PinnedExecutor {
 
         // Send work
         let job = Job::Work(Box::new(f));
-        if let Err(_) = thread.sender.send(job) {
+        if thread.sender.send(job).is_err() {
             // Thread died unexpectedly - this is a critical error
             thread.jobs_in_flight.fetch_sub(1, Ordering::SeqCst);
             log::error!("Plugin executor thread {} has died", thread_idx);
@@ -269,14 +239,7 @@ impl PinnedExecutor {
     /// This combines registration + execution for plugin loading
     pub fn execute_plugin_load<F>(&self, plugin_id: u32, f: F)
     where
-        F: FnOnce(
-                ThreadSenders,
-                Arc<Mutex<PluginMap>>,
-                Arc<Mutex<Vec<ClientId>>>,
-                PluginCache,
-                Engine,
-            ) + Send
-            + 'static,
+        F: FnOnce(ThreadSenders, Arc<Mutex<PluginMap>>, Arc<Mutex<Vec<ClientId>>>) + Send + 'static,
     {
         // Register plugin and assign to a thread
         self.register_plugin(plugin_id);
@@ -291,30 +254,20 @@ impl PinnedExecutor {
     pub fn execute_plugin_unload(
         self: &Arc<Self>,
         plugin_id: u32,
-        f: impl FnOnce(
-                ThreadSenders,
-                Arc<Mutex<PluginMap>>,
-                Arc<Mutex<Vec<ClientId>>>,
-                PluginCache,
-                Engine,
-            ) + Send
-            + 'static,
+        f: impl FnOnce(ThreadSenders, Arc<Mutex<PluginMap>>, Arc<Mutex<Vec<ClientId>>>) + Send + 'static,
     ) {
         let executor = self.clone();
-        self.execute_for_plugin(
-            plugin_id,
-            move |senders, plugin_map, connected_clients, plugin_cache, engine| {
-                // Execute the cleanup work
-                f(senders, plugin_map, connected_clients, plugin_cache, engine);
+        self.execute_for_plugin(plugin_id, move |senders, plugin_map, connected_clients| {
+            // Execute the cleanup work
+            f(senders, plugin_map, connected_clients);
 
-                // Unregister plugin and potentially shrink the pool
-                executor.unregister_plugin(plugin_id);
-            },
-        );
+            // Unregister plugin and potentially shrink the pool
+            executor.unregister_plugin(plugin_id);
+        });
     }
 
     /// Unregister a plugin and potentially shrink the pool
-    /// Called from wasm_bridge after plugin cleanup is complete
+    /// Called from native_bridge after plugin cleanup is complete
     pub fn unregister_plugin(&self, plugin_id: u32) {
         let mut assignments = self.plugin_assignments.lock().unwrap();
         let mut thread_plugins = self.thread_plugins.lock().unwrap();
@@ -408,16 +361,21 @@ impl Drop for PinnedExecutor {
         let mut threads = self.execution_threads.lock().unwrap();
 
         // Send shutdown to all threads
-        for thread_opt in threads.iter_mut() {
-            if let Some(thread) = thread_opt {
-                let _ = thread.sender.send(Job::Shutdown);
-            }
+        for thread in threads.iter_mut().flatten() {
+            let _ = thread.sender.send(Job::Shutdown);
         }
     }
 }
 
+pub type PluginJob = Box<
+    dyn FnOnce(ThreadSenders, Arc<Mutex<PluginMap>>, Arc<Mutex<Vec<ClientId>>>) + Send + 'static,
+>;
+
 #[cfg(test)]
 mod tests {
+    type SharedPluginMap = Arc<Mutex<PluginMap>>;
+    type SharedClientIds = Arc<Mutex<Vec<ClientId>>>;
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{channel, Sender};
@@ -426,15 +384,7 @@ mod tests {
     use std::time::Duration;
 
     // Test fixtures
-    fn create_test_dependencies() -> (
-        ThreadSenders,
-        Arc<Mutex<PluginMap>>,
-        Arc<Mutex<Vec<ClientId>>>,
-        PluginCache,
-        Engine,
-    ) {
-        use std::path::PathBuf;
-        use wasmi::Module;
+    fn create_test_dependencies() -> ExecutorDependencies {
         use zellij_utils::channels::{self, SenderWithContext};
 
         let (send_to_pty, _receive_pty) = channels::bounded(1);
@@ -465,39 +415,24 @@ mod tests {
         let plugin_map = Arc::new(Mutex::new(PluginMap::default()));
         let connected_clients = Arc::new(Mutex::new(vec![]));
 
-        let plugin_cache = Arc::new(Mutex::new(
-            std::collections::HashMap::<PathBuf, Module>::new(),
-        ));
-
-        let engine = Engine::default();
-
-        (senders, plugin_map, connected_clients, plugin_cache, engine)
+        (senders, plugin_map, connected_clients)
     }
 
     fn create_test_executor(max_threads: usize) -> Arc<PinnedExecutor> {
-        let (senders, plugin_map, clients, cache, engine) = create_test_dependencies();
+        let (senders, plugin_map, clients) = create_test_dependencies();
         Arc::new(PinnedExecutor::new(
             max_threads,
             &senders,
             &plugin_map,
             &clients,
-            &cache,
-            &engine,
         ))
     }
 
     // Helper to create a job that signals completion via channel
     fn make_signaling_job(
         tx: Sender<()>,
-    ) -> impl FnOnce(
-        ThreadSenders,
-        Arc<Mutex<PluginMap>>,
-        Arc<Mutex<Vec<ClientId>>>,
-        PluginCache,
-        Engine,
-    ) + Send
-           + 'static {
-        move |_senders, _plugin_map, _clients, _cache, _engine| {
+    ) -> impl FnOnce(ThreadSenders, SharedPluginMap, SharedClientIds) + Send + 'static {
+        move |_senders, _plugin_map, _clients| {
             tx.send(()).unwrap();
         }
     }
@@ -505,7 +440,7 @@ mod tests {
     // Helper to verify thread assignment by capturing thread name in job
     fn get_thread_name_for_plugin(executor: &Arc<PinnedExecutor>, plugin_id: u32) -> String {
         let (tx, rx) = channel();
-        executor.execute_for_plugin(plugin_id, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(plugin_id, move |_s, _p, _c| {
             let name = thread::current().name().unwrap().to_string();
             tx.send(name).unwrap();
         });
@@ -520,7 +455,7 @@ mod tests {
         executor.register_plugin(3);
         let (started_tx, started_rx) = channel::<()>();
         let (release_tx, release_rx) = channel::<()>();
-        executor.execute_for_plugin(7, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(7, move |_s, _p, _c| {
             started_tx.send(()).unwrap();
             let _ = release_rx.recv_timeout(Duration::from_secs(5));
         });
@@ -582,7 +517,7 @@ mod tests {
         // Make thread 0 busy with a barrier
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
 
@@ -613,7 +548,7 @@ mod tests {
         // Make thread 0 busy
         let barrier1 = Arc::new(Barrier::new(2));
         let barrier1_clone = barrier1.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier1_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -624,7 +559,7 @@ mod tests {
         // Make thread 1 busy
         let barrier2 = Arc::new(Barrier::new(2));
         let barrier2_clone = barrier2.clone();
-        executor.execute_for_plugin(2, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(2, move |_s, _p, _c| {
             barrier2_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -665,7 +600,7 @@ mod tests {
         // Make thread 0 busy
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -697,7 +632,7 @@ mod tests {
         // Make thread 0 busy to force plugin 2 to thread 1
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -745,7 +680,7 @@ mod tests {
         for i in 1..=3 {
             let order_clone = order.clone();
             let tx_clone = tx.clone();
-            executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+            executor.execute_for_plugin(1, move |_s, _p, _c| {
                 order_clone.lock().unwrap().push(i);
                 tx_clone.send(()).unwrap();
             });
@@ -786,7 +721,7 @@ mod tests {
         // Make thread 0 busy to force plugin 2 to thread 1
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -804,13 +739,13 @@ mod tests {
         let (tx2, rx2) = channel();
 
         let barrier1 = sync_barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier1.wait();
             tx1.send(()).unwrap();
         });
 
         let barrier2 = sync_barrier.clone();
-        executor.execute_for_plugin(2, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(2, move |_s, _p, _c| {
             barrier2.wait();
             tx2.send(()).unwrap();
         });
@@ -855,7 +790,7 @@ mod tests {
         let counter_clone = counter.clone();
         let (tx_unload, rx_unload) = channel();
 
-        executor.execute_plugin_unload(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_plugin_unload(1, move |_s, _p, _c| {
             counter_clone.fetch_add(1, Ordering::SeqCst);
             tx_unload.send(()).unwrap();
         });
@@ -892,7 +827,7 @@ mod tests {
         let sequence_clone = sequence.clone();
         let (tx_unload, rx_unload) = channel();
 
-        executor.execute_plugin_unload(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_plugin_unload(1, move |_s, _p, _c| {
             sequence_clone.lock().unwrap().push("cleanup");
             tx_unload.send(()).unwrap();
         });
@@ -919,7 +854,7 @@ mod tests {
         // Make thread 0 busy to force plugin 2 to thread 1
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -996,7 +931,7 @@ mod tests {
         // Force plugin 2 to thread 1 by making thread 0 busy
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -1054,7 +989,7 @@ mod tests {
         // Force plugin 2 to thread 1
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -1098,7 +1033,7 @@ mod tests {
 
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
         thread::sleep(Duration::from_millis(50));
@@ -1123,7 +1058,7 @@ mod tests {
 
         let barrier = Arc::new(Barrier::new(2));
         let barrier_clone = barrier.clone();
-        executor.execute_for_plugin(1, move |_s, _p, _c, _ca, _e| {
+        executor.execute_for_plugin(1, move |_s, _p, _c| {
             barrier_clone.wait();
         });
 

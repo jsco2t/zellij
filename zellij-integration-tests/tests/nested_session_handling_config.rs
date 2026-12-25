@@ -3,7 +3,7 @@
 use zellij_integration_tests::{keys, GridSnapshot, NestedHarness, PROMPT, TERMINAL_SIZE};
 
 fn modal_visible(grid_snapshot: &GridSnapshot) -> bool {
-    grid_snapshot.contains("Nested Zellij session detected")
+    grid_snapshot.contains("Nested Tessera session detected")
 }
 
 fn descend_config() -> &'static str {

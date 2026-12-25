@@ -29,7 +29,7 @@ impl Default for Screen {
     }
 }
 
-/// Optimistic state updates to apply before Zellij confirms
+/// Optimistic state updates to apply before Tessera confirms
 #[derive(Clone, Debug)]
 pub enum OptimisticUpdate {
     Delete(String), // file_name

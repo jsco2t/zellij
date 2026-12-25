@@ -475,8 +475,8 @@ fn flatten_kitty_frame(kitty_input: KittyFrameInput, out: &mut Vec<GraphicsRecor
                 placement_id: host_placement_id as u64,
                 cell_x: chunk.cell_x as u32,
                 cell_y: chunk.cell_y as u32,
-                offset_x: chunk.cell_offset_x as u32,
-                offset_y: chunk.cell_offset_y as u32,
+                offset_x: chunk.cell_offset_x,
+                offset_y: chunk.cell_offset_y,
                 source_x: chunk.source_px_x as u32,
                 source_y: chunk.source_px_y as u32,
                 source_width: chunk.source_px_width as u32,
@@ -822,7 +822,7 @@ fn flatten_chunks(
         }
     }
 
-    if let Some(links) = links.as_deref_mut() {
+    if let Some(links) = links {
         builder.push_links(&links.table.take_fresh());
         links.table.reclaim();
     }
@@ -924,11 +924,14 @@ fn serialize_chunks(
     sixel_chunks: Option<&Vec<SixelImageChunk>>,
     link_handler: Option<&mut Rc<RefCell<LinkHandler>>>,
     sixel_image_store: Option<&mut SixelImageStore>,
-    styled_underlines: bool,
-    osc8_hyperlinks: bool,
+    capabilities: OutputCapabilities,
     max_size: Option<Size>,
     kitty_input: Option<KittyFrameInput>,
 ) -> Result<String> {
+    let OutputCapabilities {
+        styled_underlines,
+        osc8_hyperlinks,
+    } = capabilities;
     let err_context = || "failed to serialize input chunks".to_string();
 
     let mut vte_output = String::new();
@@ -1396,12 +1399,9 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                 Some(host_image_id) => *host_image_id,
                 None => {
                     let raster_dims = match variant {
-                        Some(key) => {
-                            match kitty_image_store.scaled_variant(chunk.internal_image_id, key) {
-                                Some(_) => Some(key.size),
-                                None => None,
-                            }
-                        },
+                        Some(key) => kitty_image_store
+                            .scaled_variant(chunk.internal_image_id, key)
+                            .map(|_| key.size),
                         None => kitty_image_store
                             .get(chunk.internal_image_id)
                             .map(|image| (image.width as usize, image.height as usize)),
@@ -1959,6 +1959,7 @@ fn append_sideband_instruction(sideband: &mut Vec<u8>, instruction: &str) {
 
 #[derive(Clone, Debug, Default)]
 pub struct Output {
+    pub(crate) window_title_hostname: Option<String>,
     pre_vte_instructions: HashMap<ClientId, Vec<String>>,
     post_vte_instructions: HashMap<ClientId, Vec<String>>,
     client_character_chunks: HashMap<ClientId, Vec<CharacterChunk>>,
@@ -1989,18 +1990,21 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn new(
-        sixel_image_store: Rc<RefCell<SixelImageStore>>,
-        character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
-        styled_underlines: bool,
-        osc8_hyperlinks: bool,
-        kitty_image_store: Rc<RefCell<KittyImageStore>>,
-        kitty_host_capabilities: Rc<RefCell<HashMap<ClientId, KittyHostCapability>>>,
-        kitty_local_media: Rc<RefCell<HashMap<ClientId, bool>>>,
-        kitty_host_state: Rc<RefCell<HashMap<ClientId, HostKittyState>>>,
-        sixel_host_capabilities: Rc<RefCell<HashMap<ClientId, bool>>>,
-        structured_render_clients: Rc<RefCell<HashMap<ClientId, StructuredClientState>>>,
-    ) -> Self {
+    pub fn new(resources: OutputResources, capabilities: OutputCapabilities) -> Self {
+        let OutputResources {
+            sixel_image_store,
+            character_cell_size,
+            kitty_image_store,
+            kitty_host_capabilities,
+            kitty_local_media,
+            kitty_host_state,
+            sixel_host_capabilities,
+            structured_render_clients,
+        } = resources;
+        let OutputCapabilities {
+            styled_underlines,
+            osc8_hyperlinks,
+        } = capabilities;
         Output {
             sixel_image_store,
             character_cell_size,
@@ -2116,10 +2120,7 @@ impl Output {
         vte_instruction: &str,
     ) {
         for client_id in client_ids {
-            let entry = self
-                .post_vte_instructions
-                .entry(client_id)
-                .or_insert_with(Vec::new);
+            let entry = self.post_vte_instructions.entry(client_id).or_default();
             entry.push(String::from(vte_instruction));
         }
     }
@@ -2129,10 +2130,7 @@ impl Output {
         vte_instruction: &str,
     ) {
         for client_id in client_ids {
-            let entry = self
-                .pre_vte_instructions
-                .entry(client_id)
-                .or_insert_with(Vec::new);
+            let entry = self.pre_vte_instructions.entry(client_id).or_default();
             entry.push(String::from(vte_instruction));
         }
     }
@@ -2152,10 +2150,7 @@ impl Output {
         client_id: ClientId,
         vte_instruction: &str,
     ) {
-        let entry = self
-            .post_vte_instructions
-            .entry(client_id)
-            .or_insert_with(Vec::new);
+        let entry = self.post_vte_instructions.entry(client_id).or_default();
         entry.push(String::from(vte_instruction));
     }
     pub fn add_pre_vte_instruction_to_client(
@@ -2163,10 +2158,7 @@ impl Output {
         client_id: ClientId,
         vte_instruction: &str,
     ) {
-        let entry = self
-            .pre_vte_instructions
-            .entry(client_id)
-            .or_insert_with(Vec::new);
+        let entry = self.pre_vte_instructions.entry(client_id).or_default();
         entry.push(String::from(vte_instruction));
     }
     pub fn add_sixel_image_chunks_to_client(
@@ -2192,7 +2184,7 @@ impl Output {
             } else {
                 sixel_image_chunks
             };
-            let entry = self.sixel_chunks.entry(client_id).or_insert_with(Vec::new);
+            let entry = self.sixel_chunks.entry(client_id).or_default();
             entry.append(&mut sixel_chunks);
         }
     }
@@ -2221,7 +2213,7 @@ impl Output {
                     ),
                     None => sixel_chunks.clone(),
                 };
-                let entry = self.sixel_chunks.entry(client_id).or_insert_with(Vec::new);
+                let entry = self.sixel_chunks.entry(client_id).or_default();
                 entry.append(&mut client_sixel_chunks);
             }
         }
@@ -2235,7 +2227,7 @@ impl Output {
     ) {
         self.client_rendered_kitty_panes
             .entry(client_id)
-            .or_insert_with(HashSet::new)
+            .or_default()
             .insert(pane_id);
         let kitty_chunks = match (
             *self.character_cell_size.borrow(),
@@ -2256,9 +2248,9 @@ impl Output {
         };
         self.client_kitty_chunks
             .entry(client_id)
-            .or_insert_with(HashMap::new)
+            .or_default()
             .entry(pane_id)
-            .or_insert_with(Vec::new)
+            .or_default()
             .append(&mut kitty_chunks);
     }
     pub fn add_kitty_image_chunks_to_multiple_clients(
@@ -2279,7 +2271,7 @@ impl Output {
         for client_id in client_ids {
             self.client_rendered_kitty_panes
                 .entry(client_id)
-                .or_insert_with(HashSet::new)
+                .or_default()
                 .insert(pane_id);
             let mut client_kitty_chunks = match (
                 *self.character_cell_size.borrow(),
@@ -2291,9 +2283,9 @@ impl Output {
             };
             self.client_kitty_chunks
                 .entry(client_id)
-                .or_insert_with(HashMap::new)
+                .or_default()
                 .entry(pane_id)
-                .or_insert_with(Vec::new)
+                .or_default()
                 .append(&mut client_kitty_chunks);
         }
     }
@@ -2379,7 +2371,7 @@ impl Output {
                     chunks_by_pane: kitty_chunks_by_pane.unwrap_or_default(),
                     rendered_panes: kitty_rendered_panes.unwrap_or_default(),
                     visible_panes: kitty_visible_panes.as_ref(),
-                    kitty_image_store: &mut *kitty_image_store,
+                    kitty_image_store: &mut kitty_image_store,
                     host_state: kitty_host_state_map.entry(client_id).or_default(),
                     host_display_cleared,
                     compressed: client_kitty_capability.zlib,
@@ -2434,7 +2426,6 @@ impl Output {
                     shifts_allowed.then_some(&panes[..]),
                 )
                 .with_context(err_context)?;
-                drop(links);
                 drop(structured_clients);
                 drop(link_handler);
                 if let Some(post_vte_instructions_for_client) =
@@ -2462,9 +2453,11 @@ impl Output {
                     sixel_chunks_for_client,
                     self.link_handler.as_mut(),
                     Some(&mut self.sixel_image_store.borrow_mut()),
-                    self.styled_underlines,
-                    self.osc8_hyperlinks,
-                    None, // No size constraints for regular rendering
+                    crate::output::OutputCapabilities {
+                        styled_underlines: self.styled_underlines,
+                        osc8_hyperlinks: self.osc8_hyperlinks,
+                    },
+                    None,
                     kitty_input,
                 )
                 .with_context(err_context)?,
@@ -2597,7 +2590,6 @@ impl Output {
             None,
         )
         .with_context(err_context)?;
-        drop(links);
         drop(structured_clients);
         drop(link_handler);
 
@@ -2696,8 +2688,10 @@ impl Output {
                     sixel_chunks_for_client,
                     self.link_handler.as_mut(),
                     Some(&mut self.sixel_image_store.borrow_mut()),
-                    self.styled_underlines,
-                    self.osc8_hyperlinks,
+                    crate::output::OutputCapabilities {
+                        styled_underlines: self.styled_underlines,
+                        osc8_hyperlinks: self.osc8_hyperlinks,
+                    },
                     max_size,
                     None,
                 )
@@ -2830,7 +2824,7 @@ impl FloatingPanesStack {
         };
 
         let z_index = z_index.unwrap_or(0);
-        let mut chunks_to_check: Vec<CharacterChunk> = character_chunks.drain(..).collect();
+        let mut chunks_to_check: Vec<CharacterChunk> = std::mem::take(&mut character_chunks);
         let mut visible_chunks = vec![];
         'chunk_loop: loop {
             match chunks_to_check.pop() {
@@ -2866,11 +2860,11 @@ impl FloatingPanesStack {
         character_cell_size: &SizeInPixels,
     ) -> Vec<SixelImageChunk> {
         let z_index = z_index.unwrap_or(0);
-        let mut chunks_to_check: Vec<SixelImageChunk> = sixel_image_chunks.drain(..).collect();
+        let mut chunks_to_check: Vec<SixelImageChunk> = std::mem::take(&mut sixel_image_chunks);
         let panes_to_check = self.layers.iter().skip(z_index);
         for pane_geom in panes_to_check {
             let chunks_to_check_against_this_pane: Vec<SixelImageChunk> =
-                chunks_to_check.drain(..).collect();
+                std::mem::take(&mut chunks_to_check);
             for s_chunk in chunks_to_check_against_this_pane {
                 let mut uncovered_chunks =
                     self.remove_covered_sixel_parts(pane_geom, &s_chunk, character_cell_size);
@@ -2886,11 +2880,11 @@ impl FloatingPanesStack {
         character_cell_size: &SizeInPixels,
     ) -> Vec<KittyImageChunk> {
         let z_index = z_index.unwrap_or(0);
-        let mut chunks_to_check: Vec<KittyImageChunk> = kitty_image_chunks.drain(..).collect();
+        let mut chunks_to_check: Vec<KittyImageChunk> = std::mem::take(&mut kitty_image_chunks);
         let panes_to_check = self.layers.iter().skip(z_index);
         for pane_geom in panes_to_check {
             let chunks_to_check_against_this_pane: Vec<KittyImageChunk> =
-                chunks_to_check.drain(..).collect();
+                std::mem::take(&mut chunks_to_check);
             for k_chunk in chunks_to_check_against_this_pane {
                 let mut uncovered_chunks =
                     self.remove_covered_kitty_parts(pane_geom, &k_chunk, character_cell_size);
@@ -2905,20 +2899,18 @@ impl FloatingPanesStack {
         k_chunk: &KittyImageChunk,
         character_cell_size: &SizeInPixels,
     ) -> Vec<KittyImageChunk> {
-        let rounded_kitty_image_pixel_height =
-            if k_chunk.source_px_height % character_cell_size.height > 0 {
-                let modulus = k_chunk.source_px_height % character_cell_size.height;
-                k_chunk.source_px_height + (character_cell_size.height - modulus)
-            } else {
-                k_chunk.source_px_height
-            };
-        let rounded_kitty_image_pixel_width =
-            if k_chunk.source_px_width % character_cell_size.width > 0 {
-                let modulus = k_chunk.source_px_width % character_cell_size.width;
-                k_chunk.source_px_width + (character_cell_size.width - modulus)
-            } else {
-                k_chunk.source_px_width
-            };
+        let modulus = k_chunk.source_px_height % character_cell_size.height;
+        let rounded_kitty_image_pixel_height = if modulus > 0 {
+            k_chunk.source_px_height + (character_cell_size.height - modulus)
+        } else {
+            k_chunk.source_px_height
+        };
+        let modulus = k_chunk.source_px_width % character_cell_size.width;
+        let rounded_kitty_image_pixel_width = if modulus > 0 {
+            k_chunk.source_px_width + (character_cell_size.width - modulus)
+        } else {
+            k_chunk.source_px_width
+        };
 
         let pane_top_edge = pane_geom.y * character_cell_size.height;
         let pane_left_edge = pane_geom.x * character_cell_size.width;
@@ -3086,10 +3078,7 @@ impl FloatingPanesStack {
                 // may have straddled that edge, so erase before drawing (see `serialize_chunks`).
                 c_chunk.erase_first = true;
                 return Ok(None);
-            } else if pane_left_edge >= c_chunk_left_side
-                && pane_left_edge >= c_chunk_left_side
-                && pane_right_edge >= c_chunk_right_side
-            {
+            } else if pane_left_edge >= c_chunk_left_side && pane_right_edge >= c_chunk_right_side {
                 // pane covers chunk partially to the right
                 c_chunk.retain_by_width(pane_left_edge - c_chunk_left_side);
                 return Ok(None);
@@ -3133,20 +3122,18 @@ impl FloatingPanesStack {
         character_cell_size: &SizeInPixels,
     ) -> Vec<SixelImageChunk> {
         // round these up to the nearest cell edge
-        let rounded_sixel_image_pixel_height =
-            if s_chunk.sixel_image_pixel_height % character_cell_size.height > 0 {
-                let modulus = s_chunk.sixel_image_pixel_height % character_cell_size.height;
-                s_chunk.sixel_image_pixel_height + (character_cell_size.height - modulus)
-            } else {
-                s_chunk.sixel_image_pixel_height
-            };
-        let rounded_sixel_image_pixel_width =
-            if s_chunk.sixel_image_pixel_width % character_cell_size.width > 0 {
-                let modulus = s_chunk.sixel_image_pixel_width % character_cell_size.width;
-                s_chunk.sixel_image_pixel_width + (character_cell_size.width - modulus)
-            } else {
-                s_chunk.sixel_image_pixel_width
-            };
+        let modulus = s_chunk.sixel_image_pixel_height % character_cell_size.height;
+        let rounded_sixel_image_pixel_height = if modulus > 0 {
+            s_chunk.sixel_image_pixel_height + (character_cell_size.height - modulus)
+        } else {
+            s_chunk.sixel_image_pixel_height
+        };
+        let modulus = s_chunk.sixel_image_pixel_width % character_cell_size.width;
+        let rounded_sixel_image_pixel_width = if modulus > 0 {
+            s_chunk.sixel_image_pixel_width + (character_cell_size.width - modulus)
+        } else {
+            s_chunk.sixel_image_pixel_width
+        };
 
         let pane_top_edge = pane_geom.y * character_cell_size.height;
         let pane_left_edge = pane_geom.x * character_cell_size.width;
@@ -3438,7 +3425,7 @@ impl CharacterChunk {
             }
             if right_blanks > 0 {
                 self.terminal_characters
-                    .splice(0..0, std::iter::repeat(blank).take(right_blanks));
+                    .splice(0..0, std::iter::repeat_n(blank, right_blanks));
             }
         }
         drained_part.into_iter()
@@ -3668,7 +3655,7 @@ impl OutputBuffer {
         row: &Row,
         viewport_width: usize,
     ) -> Vec<TerminalCharacter> {
-        let mut terminal_characters: Vec<TerminalCharacter> = row.columns.iter().cloned().collect();
+        let mut terminal_characters: Vec<TerminalCharacter> = row.columns.to_vec();
         // pad row
         let row_width = row.width();
         if row_width < viewport_width {
@@ -3691,9 +3678,8 @@ impl OutputBuffer {
                 truncate_position += 1;
             }
             terminal_characters.truncate(truncate_position);
-            for _ in kept_width..viewport_width {
-                terminal_characters.push(EMPTY_TERMINAL_CHARACTER);
-            }
+            terminal_characters
+                .extend((kept_width..viewport_width).map(|_| EMPTY_TERMINAL_CHARACTER));
         }
         terminal_characters
     }
@@ -3748,3 +3734,26 @@ impl OutputBuffer {
 
 #[cfg(test)]
 mod unit;
+
+pub type PaneRender = (
+    Vec<CharacterChunk>,
+    Option<String>,
+    Vec<SixelImageChunk>,
+    Vec<KittyImageChunk>,
+);
+
+pub struct OutputResources {
+    pub sixel_image_store: Rc<RefCell<SixelImageStore>>,
+    pub character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
+    pub kitty_image_store: Rc<RefCell<KittyImageStore>>,
+    pub kitty_host_capabilities: Rc<RefCell<HashMap<ClientId, KittyHostCapability>>>,
+    pub kitty_local_media: Rc<RefCell<HashMap<ClientId, bool>>>,
+    pub kitty_host_state: Rc<RefCell<HashMap<ClientId, HostKittyState>>>,
+    pub sixel_host_capabilities: Rc<RefCell<HashMap<ClientId, bool>>>,
+    pub structured_render_clients: Rc<RefCell<HashMap<ClientId, StructuredClientState>>>,
+}
+
+pub struct OutputCapabilities {
+    pub styled_underlines: bool,
+    pub osc8_hyperlinks: bool,
+}

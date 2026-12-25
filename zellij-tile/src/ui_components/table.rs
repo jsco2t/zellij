@@ -22,7 +22,7 @@ impl Table {
     pub fn serialize(&self) -> String {
         let columns = self
             .contents
-            .get(0)
+            .first()
             .map(|first_row| first_row.len())
             .unwrap_or(0);
         let rows = self.contents.len();
@@ -38,7 +38,7 @@ impl Table {
 }
 
 pub fn print_table(table: Table) {
-    print!("\u{1b}Pztable;{}", table.serialize())
+    crate::component_print!("\u{1b}Pztable;{}", table.serialize())
 }
 
 pub fn print_table_with_coordinates(
@@ -50,7 +50,7 @@ pub fn print_table_with_coordinates(
 ) {
     let width = width.map(|w| w.to_string()).unwrap_or_default();
     let height = height.map(|h| h.to_string()).unwrap_or_default();
-    print!(
+    crate::component_print!(
         "\u{1b}Pztable;{}/{}/{}/{};{}",
         x,
         y,

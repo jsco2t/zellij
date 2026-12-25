@@ -266,7 +266,7 @@ impl SharedPtys {
                 let registry_description = fake_pty_registry.describe_all();
                 drop(fake_pty_registry);
                 panic!(
-                    "timed out waiting for: {}\n{}\n{}\n=== zellij log tail ({}) ===\n{}",
+                    "timed out waiting for: {}\n{}\n{}\n=== tessera log tail ({}) ===\n{}",
                     what,
                     tripped,
                     registry_description,

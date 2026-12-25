@@ -7,6 +7,11 @@ use std::collections::{BTreeMap, VecDeque};
 use tab::get_clicked_line_part;
 use zellij_tile::prelude::*;
 
+use crate::bar_prefix::BarPrefix;
+pub(crate) use line::TabLineConfig;
+
+#[cfg(test)]
+use crate::bar_prefix::BRAND as PREFIX_TEXT;
 use crate::double_click::{
     apply_double_click_outcome, classify_click, double_click_outcome, ClickTarget,
     DoubleClickConfig,
@@ -18,7 +23,7 @@ use crate::tab_drag::{
     tab_parts_in_line, TabDrag, TabPart, TabSegment,
 };
 use crate::ClientSeed;
-use line::{tab_line, TabLineHover, PREFIX_TEXT};
+use line::{tab_line, TabLineHover};
 use tab::tab_style;
 
 #[derive(Debug, Default)]
@@ -93,6 +98,7 @@ pub(crate) fn line_regions(
 
 #[derive(Debug, Default)]
 struct SlotConfig {
+    prefix: BarPrefix,
     double_click: DoubleClickConfig,
 }
 
@@ -156,6 +162,7 @@ impl TabBar {
         self.slots.insert(
             slot.id,
             SlotConfig {
+                prefix: BarPrefix::from_configuration(&slot.configuration),
                 double_click: DoubleClickConfig::from_configuration(&slot.configuration),
             },
         );
@@ -309,11 +316,9 @@ impl TabBar {
             .unwrap_or(&empty_slot_client);
         let mut should_render = false;
         match event {
-            Event::SessionHistoryUpdate(history) => {
-                if client.home != history.home {
-                    client.home = history.home.clone();
-                    should_render = true;
-                }
+            Event::SessionHistoryUpdate(history) if client.home != history.home => {
+                client.home = history.home.clone();
+                should_render = true;
             },
             Event::InitialKeybinds(_) => {
                 should_render = true;
@@ -341,7 +346,7 @@ impl TabBar {
                         apply_release(switch_outcome(tabs, tab_id));
                     }
                 } else {
-                    eprintln!("Could not find active tab.");
+                    zellij_tile::component_eprintln!("Could not find active tab.");
                 }
             },
             Event::ActivePaneScroll(scroll) => {
@@ -364,11 +369,9 @@ impl TabBar {
                     should_render = true;
                 }
             },
-            Event::InputReceived => {
-                if client.hint_text.is_some() {
-                    client.hint_text = None;
-                    should_render = true;
-                }
+            Event::InputReceived if client.hint_text.is_some() => {
+                client.hint_text = None;
+                should_render = true;
             },
             event if is_tab_move_completion(event) => {
                 if let Some(drag) = client.drag.as_mut() {
@@ -569,6 +572,7 @@ impl TabBar {
     fn compose_line(
         &self,
         cols: usize,
+        slot_id: SlotId,
         client_id: ClientId,
         hovered: Option<TabBarRegion>,
     ) -> Option<ComposedLine> {
@@ -581,9 +585,26 @@ impl TabBar {
         let mut all_tabs: Vec<LinePart> = vec![];
         let mut active_tab_index = 0;
         let mut is_alternate_tab = false;
-        let max_tab_width = cols
-            .saturating_sub(1)
-            .saturating_sub(zellij_tile::graphemes::display_width(PREFIX_TEXT));
+        let prefix = self
+            .slots
+            .get(&slot_id)
+            .map(|s| s.prefix)
+            .unwrap_or_default();
+        let bar_cols = if prefix.is_customized() {
+            cols
+        } else {
+            cols.saturating_sub(1)
+        };
+        let indicator = self.session_indicator.for_client(client.home.clone());
+        let attention_width = prefix.attention_width(
+            &indicator,
+            client.mode_info.capabilities.arrow_fonts,
+            bar_cols,
+        );
+        let max_tab_width = bar_cols
+            .saturating_sub(prefix.minimum_width())
+            .saturating_sub(attention_width)
+            .max(1);
         for t in &client.tabs {
             let mut tabname = t.name.clone();
             if t.active && client.mode_info.mode == InputMode::RenameTab {
@@ -603,12 +624,14 @@ impl TabBar {
             let tab = tab_style(
                 tabname,
                 t,
-                is_alternate_tab,
-                is_hovered,
-                is_dragged,
+                crate::tab_ribbon::TabAppearance {
+                    is_alternate_tab,
+                    is_hovered,
+                    is_dragged,
+                    dimmed,
+                    max_width: max_tab_width,
+                },
                 client.mode_info.capabilities,
-                dimmed,
-                max_tab_width,
             );
             is_alternate_tab = !is_alternate_tab;
             all_tabs.push(tab);
@@ -629,22 +652,26 @@ impl TabBar {
         };
         let session_name = crate::displayed_session_name(&client.mode_info);
         let (line, new_tab_button_range, breadcrumb_range, session_indicator_range) = tab_line(
-            session_name.as_deref(),
             all_tabs,
             active_tab_index,
-            cols.saturating_sub(1),
-            client.mode_info.capabilities,
-            crate::session_name_hidden(&client.mode_info),
-            &self.session_indicator.for_client(client.home.clone()),
-            client.active_pane_scroll,
-            hint_text,
-            is_alternate_tab,
-            TabLineHover {
-                new_tab_button: hovered == Some(TabBarRegion::NewTabButton),
-                breadcrumb: hovered == Some(TabBarRegion::Breadcrumb),
+            bar_cols,
+            crate::tab_bar::TabLineConfig {
+                session_name: session_name.as_deref(),
+                capabilities: client.mode_info.capabilities,
+                hide_session_name: crate::session_name_hidden(&client.mode_info),
+                session_indicator: &self.session_indicator.for_client(client.home.clone()),
+                active_pane_scroll: client.active_pane_scroll,
+                hint: hint_text,
+                is_alternate_tab,
+                hover: TabLineHover {
+                    new_tab_button: hovered == Some(TabBarRegion::NewTabButton),
+                    breadcrumb: hovered == Some(TabBarRegion::Breadcrumb),
+                },
+                dimmed,
+                breadcrumb_ancestry: &breadcrumb_ancestry,
+                prefix_config: prefix,
+                mode: client.mode_info.mode,
             },
-            dimmed,
-            &breadcrumb_ancestry,
         );
         let (regions, segments) = line_regions(
             &line,
@@ -672,14 +699,14 @@ impl TabBar {
             .filter(|(hover_slot, _)| *hover_slot == slot_id)
             .map(|(_, col)| col);
         let mut hovered = hover_col.and(client.hovered);
-        let Some(mut composed) = self.compose_line(cols, client_id, hovered) else {
+        let Some(mut composed) = self.compose_line(cols, slot_id, client_id, hovered) else {
             return;
         };
         if let Some(col) = hover_col {
             let under_mouse = region_at(&composed.regions, col);
             if under_mouse != hovered {
                 hovered = under_mouse;
-                if let Some(recomposed) = self.compose_line(cols, client_id, hovered) {
+                if let Some(recomposed) = self.compose_line(cols, slot_id, client_id, hovered) {
                     composed = recomposed;
                 }
             }
@@ -732,7 +759,7 @@ mod tests {
             "TAB4".to_owned(),
         ];
         let line = vec![
-            part(" Zellij ", None),
+            part(" Brand! ", None),
             part("<+1", Some(0)),
             part("TAB1", Some(1)),
             part("TAB2", Some(2)),
@@ -852,6 +879,7 @@ mod tests {
 
     #[test]
     fn a_drag_only_moves_once_per_confirmed_layout() {
+        let _host = crate::test_host::bind();
         let mut bar = bar_with_line(client_with_tabs(&[10, 11, 12], 0));
         bar.update_client(&Event::Mouse(Mouse::LeftClick(0, 1)), 1, Some(0));
         bar.update_client(&Event::Mouse(Mouse::Hold(0, 5)), 1, Some(0));
@@ -873,6 +901,7 @@ mod tests {
 
     #[test]
     fn a_resting_mouse_is_found_again_after_the_tabs_change() {
+        let _host = crate::test_host::bind();
         let mut bar = bar_with_line(client_with_tabs(&[10, 11, 12], 0));
         bar.slots.insert(0, SlotConfig::default());
         bar.render_client(1, 100, 0, 1);
@@ -910,12 +939,14 @@ mod tests {
         tab_style(
             name.to_owned(),
             &tab,
-            false,
-            false,
-            false,
+            crate::tab_ribbon::TabAppearance {
+                is_alternate_tab: false,
+                is_hovered: false,
+                is_dragged: false,
+                dimmed: false,
+                max_width,
+            },
             PluginCapabilities::default(),
-            false,
-            max_width,
         )
     }
 
@@ -968,7 +999,7 @@ mod tests {
             1,
             client_with_named_tabs(&["one", long_name.as_str(), "three"], 1),
         );
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar.compose_line(40, 0, 1, None).unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert!(total <= 39);
         assert_eq!(total, rendered_width(&composed.line));
@@ -987,7 +1018,7 @@ mod tests {
         let names = ["日本語"; 6];
         let mut bar = TabBar::default();
         bar.clients.insert(1, client_with_named_tabs(&names, 0));
-        let composed = bar.compose_line(40, 1, None).unwrap();
+        let composed = bar.compose_line(40, 0, 1, None).unwrap();
         let total: usize = composed.line.iter().map(|part| part.len).sum();
         assert_eq!(total, rendered_width(&composed.line));
         let joined: String = composed

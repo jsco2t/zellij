@@ -204,7 +204,6 @@ impl From<ProtobufMemoryDiagnostics> for MemoryDiagnostics {
             kitty_image_bytes: memory.kitty_image_bytes,
             kitty_image_count: memory.kitty_image_count,
             kitty_image_quota_bytes: memory.kitty_image_quota_bytes,
-            plugin_linear_memory_bytes: memory.plugin_linear_memory_bytes,
         }
     }
 }
@@ -220,7 +219,6 @@ impl From<MemoryDiagnostics> for ProtobufMemoryDiagnostics {
             kitty_image_bytes: memory.kitty_image_bytes,
             kitty_image_count: memory.kitty_image_count,
             kitty_image_quota_bytes: memory.kitty_image_quota_bytes,
-            plugin_linear_memory_bytes: memory.plugin_linear_memory_bytes,
         }
     }
 }
@@ -234,9 +232,7 @@ impl From<ProtobufPluginDiagnostics> for PluginDiagnostics {
             slot_ids: plugin.slot_ids,
             instances: plugin.instances,
             workers: plugin.workers,
-            linear_memory_bytes: plugin.linear_memory_bytes,
-            largest_linear_memory_bytes: plugin.largest_linear_memory_bytes,
-            linear_memory_limit_bytes: plugin.linear_memory_limit_bytes,
+
             executor_thread: plugin.executor_thread,
         }
     }
@@ -251,9 +247,7 @@ impl From<PluginDiagnostics> for ProtobufPluginDiagnostics {
             slot_ids: plugin.slot_ids,
             instances: plugin.instances,
             workers: plugin.workers,
-            linear_memory_bytes: plugin.linear_memory_bytes,
-            largest_linear_memory_bytes: plugin.largest_linear_memory_bytes,
-            linear_memory_limit_bytes: plugin.linear_memory_limit_bytes,
+
             executor_thread: plugin.executor_thread,
         }
     }
@@ -263,7 +257,6 @@ fn decode_client_kind(value: i32) -> ClientKind {
     match ProtobufClientKind::try_from(value) {
         Ok(ProtobufClientKind::Terminal) => ClientKind::Terminal,
         Ok(ProtobufClientKind::DesktopWindow) => ClientKind::DesktopWindow,
-        Ok(ProtobufClientKind::WebBrowser) => ClientKind::WebBrowser,
         Ok(ProtobufClientKind::Watcher) => ClientKind::Watcher,
         Ok(ProtobufClientKind::Cli) => ClientKind::Cli,
         Err(_) => ClientKind::Unknown(value),
@@ -274,7 +267,6 @@ fn encode_client_kind(kind: ClientKind) -> i32 {
     match kind {
         ClientKind::Terminal => ProtobufClientKind::Terminal as i32,
         ClientKind::DesktopWindow => ProtobufClientKind::DesktopWindow as i32,
-        ClientKind::WebBrowser => ProtobufClientKind::WebBrowser as i32,
         ClientKind::Watcher => ProtobufClientKind::Watcher as i32,
         ClientKind::Cli => ProtobufClientKind::Cli as i32,
         ClientKind::Unknown(value) => value,
@@ -566,7 +558,6 @@ mod tests {
                 kitty_image_bytes: 18 * 1024 * 1024,
                 kitty_image_count: 3,
                 kitty_image_quota_bytes: 320 * 1024 * 1024,
-                plugin_linear_memory_bytes: 9 * 1024 * 1024,
             }),
             plugins: vec![
                 PluginDiagnostics {
@@ -576,21 +567,17 @@ mod tests {
                     slot_ids: vec![],
                     instances: 2,
                     workers: 1,
-                    linear_memory_bytes: 6 * 1024 * 1024,
-                    largest_linear_memory_bytes: 3 * 1024 * 1024,
-                    linear_memory_limit_bytes: 16 * 1024 * 1024,
+
                     executor_thread: Some(1),
                 },
                 PluginDiagnostics {
                     plugin_id: 7,
-                    location: "file:/plugins/bars.wasm".to_string(),
+                    location: "file:/plugins/bars.component".to_string(),
                     is_shared: true,
                     slot_ids: vec![8, 9],
                     instances: 1,
                     workers: 0,
-                    linear_memory_bytes: 3 * 1024 * 1024,
-                    largest_linear_memory_bytes: 3 * 1024 * 1024,
-                    linear_memory_limit_bytes: 16 * 1024 * 1024,
+
                     executor_thread: None,
                 },
             ],
@@ -686,7 +673,7 @@ mod tests {
                         kind: PluginErrorKind::Crashed,
                         command: None,
                         permission: None,
-                        message: "wasm trap: unreachable".to_string(),
+                        message: "native component panicked".to_string(),
                         repeats: 1,
                     },
                 ],

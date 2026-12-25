@@ -182,10 +182,10 @@ pub(super) fn downscale(
 
     for y in 0..height {
         let y0 = y * source_height / height;
-        let y1 = (((y + 1) * source_height + height - 1) / height).max(y0 + 1);
+        let y1 = ((y + 1) * source_height).div_ceil(height).max(y0 + 1);
         for x in 0..width {
             let x0 = x * source_width / width;
-            let x1 = (((x + 1) * source_width + width - 1) / width).max(x0 + 1);
+            let x1 = ((x + 1) * source_width).div_ceil(width).max(x0 + 1);
             for channel in 0..channels {
                 let mut total = 0u32;
                 let mut count = 0u32;
@@ -198,7 +198,7 @@ pub(super) fn downscale(
                     }
                 }
                 let offset = ((y * width + x) * channels + channel) as usize;
-                target[offset] = if count == 0 { 0 } else { (total / count) as u8 };
+                target[offset] = total.checked_div(count).unwrap_or(0) as u8;
             }
         }
     }

@@ -1,12 +1,33 @@
+type ScreenPluginFixture = (
+    SenderWithContext<PluginInstruction>,
+    Receiver<(ScreenInstruction, ErrorContext)>,
+    Box<dyn FnOnce()>,
+);
+type ServerPluginFixture = (
+    SenderWithContext<PluginInstruction>,
+    Receiver<(ServerInstruction, ErrorContext)>,
+    Receiver<(ScreenInstruction, ErrorContext)>,
+    Box<dyn FnOnce()>,
+);
+type PtyPluginFixture = (
+    SenderWithContext<PluginInstruction>,
+    Receiver<(PtyInstruction, ErrorContext)>,
+    Receiver<(ScreenInstruction, ErrorContext)>,
+    Box<dyn FnOnce()>,
+);
+type BackgroundPluginFixture = (
+    SenderWithContext<PluginInstruction>,
+    Receiver<(BackgroundJob, ErrorContext)>,
+    Receiver<(ScreenInstruction, ErrorContext)>,
+    Box<dyn FnOnce()>,
+);
 use super::plugin_thread_main;
 use crate::screen::ScreenInstruction;
 use crate::{channels::SenderWithContext, thread_bus::Bus, ServerInstruction};
 use insta::assert_snapshot;
-use lazy_static::lazy_static;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use tempfile::tempdir;
-use wasmi::Engine;
 use zellij_utils::data::{
     BareKey, Event, InputMode, KeyWithModifier, ModeInfo, PermissionStatus, PermissionType,
 };
@@ -14,7 +35,7 @@ use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::actions::Action;
 use zellij_utils::input::keybinds::Keybinds;
 use zellij_utils::input::layout::{
-    Layout, PluginAlias, PluginUserConfiguration, RunPlugin, RunPluginLocation, RunPluginOrAlias,
+    PluginAlias, PluginUserConfiguration, RunPlugin, RunPluginLocation, RunPluginOrAlias,
 };
 use zellij_utils::input::permission::PermissionCache;
 use zellij_utils::input::plugins::PluginAliases;
@@ -28,6 +49,37 @@ use std::sync::{Arc, Mutex};
 use crate::{plugins::PluginInstruction, pty::PtyInstruction};
 
 use zellij_utils::channels::{self, ChannelWithContext, Receiver};
+
+fn first_plugin_output(instruction: &ScreenInstruction) -> Option<String> {
+    match instruction {
+        ScreenInstruction::PluginBytes(assets) => assets
+            .first()
+            .map(|asset| String::from_utf8_lossy(&asset.bytes).into_owned()),
+        _ => None,
+    }
+}
+
+#[test]
+fn first_plugin_output_handles_empty_and_multiple_render_assets() {
+    use crate::plugins::PluginRenderAsset;
+
+    assert_eq!(first_plugin_output(&ScreenInstruction::Render), None);
+    assert_eq!(
+        first_plugin_output(&ScreenInstruction::PluginBytes(vec![])),
+        None
+    );
+    let instruction = ScreenInstruction::PluginBytes(vec![
+        PluginRenderAsset::new(1, 1, b"first".to_vec()),
+        PluginRenderAsset::new(2, 1, b"second".to_vec()),
+    ]);
+    assert_eq!(first_plugin_output(&instruction).as_deref(), Some("first"));
+    let instruction =
+        ScreenInstruction::PluginBytes(vec![PluginRenderAsset::new(1, 1, vec![b'x', 0xff])]);
+    assert_eq!(
+        first_plugin_output(&instruction).as_deref(),
+        Some("x\u{fffd}")
+    );
+}
 
 macro_rules! log_actions_in_thread {
     ( $arc_mutex_log:expr, $exit_event:path, $receiver:expr, $exit_after_count:expr ) => {
@@ -342,11 +394,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread_struct_variant {
 pub(super) fn create_plugin_thread(
     zellij_cwd: Option<PathBuf>,
     session_env_vars: Option<std::collections::BTreeMap<String, String>>,
-) -> (
-    SenderWithContext<PluginInstruction>,
-    Receiver<(ScreenInstruction, ErrorContext)>,
-    Box<dyn FnOnce()>,
-) {
+) -> ScreenPluginFixture {
     let zellij_cwd = zellij_cwd.unwrap_or_else(|| PathBuf::from("."));
     let session_env_vars = session_env_vars.unwrap_or_else(|| std::env::vars().collect());
     let initiating_client_id = 1;
@@ -372,19 +420,18 @@ pub(super) fn create_plugin_thread(
 
     let plugin_bus = Bus::new(
         vec![plugin_receiver],
-        Some(&to_screen),
-        Some(&to_pty),
-        Some(&to_plugin),
-        Some(&to_server),
-        Some(&to_pty_writer),
-        Some(&to_background_jobs),
+        crate::thread_bus::ThreadSenders {
+            to_screen: (Some(&to_screen)).cloned(),
+            to_pty: (Some(&to_pty)).cloned(),
+            to_plugin: (Some(&to_plugin)).cloned(),
+            to_server: (Some(&to_server)).cloned(),
+            to_pty_writer: (Some(&to_pty_writer)).cloned(),
+            to_background_jobs: (Some(&to_background_jobs)).cloned(),
+            ..Default::default()
+        },
         None,
     )
     .should_silently_fail();
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    let engine = Engine::new(&config);
     let data_dir = PathBuf::from(tempdir().unwrap().path());
     let layout_dir = PathBuf::from(tempdir().unwrap().path());
     let default_shell = PathBuf::from(".");
@@ -392,11 +439,7 @@ pub(super) fn create_plugin_thread(
     let mut plugin_aliases = PluginAliases::default();
     plugin_aliases.aliases.insert(
         "fixture_plugin_for_tests".to_owned(),
-        RunPlugin::from_url(&format!(
-            "file:{}",
-            e2e_plugin_path("fixture-plugin-for-tests").display()
-        ))
-        .unwrap(),
+        RunPlugin::from_url("zellij:fixture-plugin-for-tests").unwrap(),
     );
     let plugin_thread = std::thread::Builder::new()
         .name("plugin_thread".to_string())
@@ -404,20 +447,23 @@ pub(super) fn create_plugin_thread(
             set_var("ZELLIJ_SESSION_NAME", "zellij-test");
             plugin_thread_main(
                 plugin_bus,
-                engine,
                 data_dir,
-                Box::new(Layout::default()),
-                Some(layout_dir),
-                vec![],
-                vec![],
-                default_shell,
-                zellij_cwd,
-                session_env_vars,
-                default_shell_action,
-                plugin_aliases,
-                InputMode::Normal,
-                Default::default(),
-                Default::default(),
+                Box::default(),
+                crate::plugins::NativeBridgeSettings {
+                    path_to_default_shell: default_shell,
+                    zellij_cwd,
+                    session_env_vars,
+                    default_shell: default_shell_action,
+                    layout_dir: Some(layout_dir),
+                    available_layouts: vec![],
+                    available_layout_errors: vec![],
+                    default_mode: InputMode::Normal,
+                    default_keybinds: Default::default(),
+                },
+                crate::plugins::PluginStartup {
+                    plugin_aliases,
+                    background_plugins: Default::default(),
+                },
                 initiating_client_id,
                 true,
             )
@@ -441,12 +487,7 @@ pub(super) fn create_plugin_thread(
 fn create_plugin_thread_with_server_receiver(
     zellij_cwd: Option<PathBuf>,
     session_env_vars: Option<std::collections::BTreeMap<String, String>>,
-) -> (
-    SenderWithContext<PluginInstruction>,
-    Receiver<(ServerInstruction, ErrorContext)>,
-    Receiver<(ScreenInstruction, ErrorContext)>,
-    Box<dyn FnOnce()>,
-) {
+) -> ServerPluginFixture {
     let zellij_cwd = zellij_cwd.unwrap_or_else(|| PathBuf::from("."));
     let session_env_vars = session_env_vars.unwrap_or_else(|| std::env::vars().collect());
     let (to_server, server_receiver): ChannelWithContext<ServerInstruction> = channels::bounded(50);
@@ -470,19 +511,18 @@ fn create_plugin_thread_with_server_receiver(
 
     let plugin_bus = Bus::new(
         vec![plugin_receiver],
-        Some(&to_screen),
-        Some(&to_pty),
-        Some(&to_plugin),
-        Some(&to_server),
-        Some(&to_pty_writer),
-        Some(&to_background_jobs),
+        crate::thread_bus::ThreadSenders {
+            to_screen: (Some(&to_screen)).cloned(),
+            to_pty: (Some(&to_pty)).cloned(),
+            to_plugin: (Some(&to_plugin)).cloned(),
+            to_server: (Some(&to_server)).cloned(),
+            to_pty_writer: (Some(&to_pty_writer)).cloned(),
+            to_background_jobs: (Some(&to_background_jobs)).cloned(),
+            ..Default::default()
+        },
         None,
     )
     .should_silently_fail();
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    let engine = Engine::new(&config);
     let data_dir = PathBuf::from(tempdir().unwrap().path());
     let default_shell = PathBuf::from(".");
     let default_shell_action = None; // TODO: change me
@@ -493,20 +533,23 @@ fn create_plugin_thread_with_server_receiver(
             set_var("ZELLIJ_SESSION_NAME", "zellij-test");
             plugin_thread_main(
                 plugin_bus,
-                engine,
                 data_dir,
-                Box::new(Layout::default()),
-                None,
-                vec![],
-                vec![],
-                default_shell,
-                zellij_cwd,
-                session_env_vars,
-                default_shell_action,
-                PluginAliases::default(),
-                InputMode::Normal,
-                Default::default(),
-                Default::default(),
+                Box::default(),
+                crate::plugins::NativeBridgeSettings {
+                    path_to_default_shell: default_shell,
+                    zellij_cwd,
+                    session_env_vars,
+                    default_shell: default_shell_action,
+                    layout_dir: None,
+                    available_layouts: vec![],
+                    available_layout_errors: vec![],
+                    default_mode: InputMode::Normal,
+                    default_keybinds: Default::default(),
+                },
+                crate::plugins::PluginStartup {
+                    plugin_aliases: PluginAliases::default(),
+                    background_plugins: Default::default(),
+                },
                 initiating_client_id,
                 true,
             )
@@ -536,12 +579,7 @@ fn create_plugin_thread_with_pty_receiver(
     zellij_cwd: Option<PathBuf>,
     layout_dir: Option<PathBuf>,
     session_env_vars: Option<std::collections::BTreeMap<String, String>>,
-) -> (
-    SenderWithContext<PluginInstruction>,
-    Receiver<(PtyInstruction, ErrorContext)>,
-    Receiver<(ScreenInstruction, ErrorContext)>,
-    Box<dyn FnOnce()>,
-) {
+) -> PtyPluginFixture {
     let zellij_cwd = zellij_cwd.unwrap_or_else(|| PathBuf::from("."));
     let session_env_vars = session_env_vars.unwrap_or_else(|| std::env::vars().collect());
     let (to_server, _server_receiver): ChannelWithContext<ServerInstruction> =
@@ -566,19 +604,18 @@ fn create_plugin_thread_with_pty_receiver(
 
     let plugin_bus = Bus::new(
         vec![plugin_receiver],
-        Some(&to_screen),
-        Some(&to_pty),
-        Some(&to_plugin),
-        Some(&to_server),
-        Some(&to_pty_writer),
-        Some(&to_background_jobs),
+        crate::thread_bus::ThreadSenders {
+            to_screen: (Some(&to_screen)).cloned(),
+            to_pty: (Some(&to_pty)).cloned(),
+            to_plugin: (Some(&to_plugin)).cloned(),
+            to_server: (Some(&to_server)).cloned(),
+            to_pty_writer: (Some(&to_pty_writer)).cloned(),
+            to_background_jobs: (Some(&to_background_jobs)).cloned(),
+            ..Default::default()
+        },
         None,
     )
     .should_silently_fail();
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    let engine = Engine::new(&config);
     let data_dir = PathBuf::from(tempdir().unwrap().path());
     let layout_dir = layout_dir.unwrap_or_else(|| PathBuf::from(tempdir().unwrap().path()));
     let default_shell = PathBuf::from(".");
@@ -590,20 +627,23 @@ fn create_plugin_thread_with_pty_receiver(
             set_var("ZELLIJ_SESSION_NAME", "zellij-test");
             plugin_thread_main(
                 plugin_bus,
-                engine,
                 data_dir,
-                Box::new(Layout::default()),
-                Some(layout_dir),
-                vec![],
-                vec![],
-                default_shell,
-                zellij_cwd,
-                session_env_vars,
-                default_shell_action,
-                PluginAliases::default(),
-                InputMode::Normal,
-                Default::default(),
-                Default::default(),
+                Box::default(),
+                crate::plugins::NativeBridgeSettings {
+                    path_to_default_shell: default_shell,
+                    zellij_cwd,
+                    session_env_vars,
+                    default_shell: default_shell_action,
+                    layout_dir: Some(layout_dir),
+                    available_layouts: vec![],
+                    available_layout_errors: vec![],
+                    default_mode: InputMode::Normal,
+                    default_keybinds: Default::default(),
+                },
+                crate::plugins::PluginStartup {
+                    plugin_aliases: PluginAliases::default(),
+                    background_plugins: Default::default(),
+                },
                 initiating_client_id,
                 true,
             )
@@ -627,12 +667,7 @@ fn create_plugin_thread_with_pty_receiver(
 fn create_plugin_thread_with_background_jobs_receiver(
     zellij_cwd: Option<PathBuf>,
     session_env_vars: Option<std::collections::BTreeMap<String, String>>,
-) -> (
-    SenderWithContext<PluginInstruction>,
-    Receiver<(BackgroundJob, ErrorContext)>,
-    Receiver<(ScreenInstruction, ErrorContext)>,
-    Box<dyn FnOnce()>,
-) {
+) -> BackgroundPluginFixture {
     let zellij_cwd = zellij_cwd.unwrap_or_else(|| PathBuf::from("."));
     let session_env_vars = session_env_vars.unwrap_or_else(|| std::env::vars().collect());
     let (to_server, _server_receiver): ChannelWithContext<ServerInstruction> =
@@ -657,19 +692,18 @@ fn create_plugin_thread_with_background_jobs_receiver(
 
     let plugin_bus = Bus::new(
         vec![plugin_receiver],
-        Some(&to_screen),
-        Some(&to_pty),
-        Some(&to_plugin),
-        Some(&to_server),
-        Some(&to_pty_writer),
-        Some(&to_background_jobs),
+        crate::thread_bus::ThreadSenders {
+            to_screen: (Some(&to_screen)).cloned(),
+            to_pty: (Some(&to_pty)).cloned(),
+            to_plugin: (Some(&to_plugin)).cloned(),
+            to_server: (Some(&to_server)).cloned(),
+            to_pty_writer: (Some(&to_pty_writer)).cloned(),
+            to_background_jobs: (Some(&to_background_jobs)).cloned(),
+            ..Default::default()
+        },
         None,
     )
     .should_silently_fail();
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    let engine = Engine::new(&config);
     let data_dir = PathBuf::from(tempdir().unwrap().path());
     let default_shell = PathBuf::from(".");
     let default_shell_action = None; // TODO: change me
@@ -680,20 +714,23 @@ fn create_plugin_thread_with_background_jobs_receiver(
             set_var("ZELLIJ_SESSION_NAME", "zellij-test");
             plugin_thread_main(
                 plugin_bus,
-                engine,
                 data_dir,
-                Box::new(Layout::default()),
-                None,
-                vec![],
-                vec![],
-                default_shell,
-                zellij_cwd,
-                session_env_vars,
-                default_shell_action,
-                PluginAliases::default(),
-                InputMode::Normal,
-                Default::default(),
-                Default::default(),
+                Box::default(),
+                crate::plugins::NativeBridgeSettings {
+                    path_to_default_shell: default_shell,
+                    zellij_cwd,
+                    session_env_vars,
+                    default_shell: default_shell_action,
+                    layout_dir: None,
+                    available_layouts: vec![],
+                    available_layout_errors: vec![],
+                    default_mode: InputMode::Normal,
+                    default_keybinds: Default::default(),
+                },
+                crate::plugins::PluginStartup {
+                    plugin_aliases: PluginAliases::default(),
+                    background_plugins: Default::default(),
+                },
                 initiating_client_id,
                 true,
             )
@@ -720,24 +757,8 @@ fn create_plugin_thread_with_background_jobs_receiver(
     )
 }
 
-pub(crate) fn e2e_plugin_path(name: &str) -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .filter(|target_dir| !target_dir.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"))
-        .join("e2e-data/plugins")
-        .join(format!("{}.wasm", name))
-}
-
-lazy_static! {
-    static ref PLUGIN_FIXTURE: String = e2e_plugin_path("fixture-plugin-for-tests")
-        .display()
-        .to_string();
-}
-
 #[test]
-#[ignore]
-pub fn load_new_plugin_from_hd() {
+pub fn load_native_plugin() {
     // here we load our fixture plugin into the plugin thread, and then send it an update message
     // expecting tha thte plugin will log the received event and render it later after the update
     // message (this is what the fixture plugin does)
@@ -751,7 +772,9 @@ pub fn load_new_plugin_from_hd() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -817,11 +840,10 @@ pub fn load_new_plugin_from_hd() {
             }
             None
         });
-    assert_snapshot!(format!("{:#?}", plugin_bytes_event));
+    assert_snapshot!("load_native_plugin", format!("{:#?}", plugin_bytes_event));
 }
 
 #[test]
-#[ignore]
 pub fn load_new_plugin_with_plugin_alias() {
     // here we load our fixture plugin into the plugin thread, and then send it an update message
     // expecting tha thte plugin will log the received event and render it later after the update
@@ -906,7 +928,6 @@ pub fn load_new_plugin_with_plugin_alias() {
 }
 
 #[test]
-#[ignore]
 pub fn plugin_workers() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
@@ -917,7 +938,9 @@ pub fn plugin_workers() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -928,15 +951,20 @@ pub fn plugin_workers() {
         rows: 20,
     };
     let received_screen_instructions = Arc::new(Mutex::new(vec![]));
-    let screen_thread = grant_permissions_and_log_actions_in_thread!(
+    let screen_thread = grant_permissions_and_log_actions_until!(
         received_screen_instructions,
-        ScreenInstruction::PluginBytes,
         screen_receiver,
-        3,
         &PermissionType::ChangeApplicationState,
         cache_path,
         plugin_thread_sender,
-        client_id
+        client_id,
+        |event: &ScreenInstruction| match event {
+            ScreenInstruction::PluginBytes(assets) => assets.iter().any(|asset| {
+                String::from_utf8_lossy(&asset.bytes)
+                    .contains("gimme_back_my_payload, received 1 messages")
+            }),
+            _ => false,
+        }
     );
 
     let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
@@ -962,6 +990,16 @@ pub fn plugin_workers() {
     // will send a message to the worker and in turn back to the plugin to be rendered, so we know
     // that this cycle is working
     std::thread::sleep(std::time::Duration::from_millis(500));
+    // Unrelated renders must not stop the collector before the worker responds.
+    for _ in 0..6 {
+        plugin_thread_sender
+            .send(PluginInstruction::Update(vec![(
+                None,
+                Some(client_id),
+                Event::InputReceived,
+            )]))
+            .unwrap();
+    }
     let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
         None,
         Some(client_id),
@@ -991,7 +1029,6 @@ pub fn plugin_workers() {
 }
 
 #[test]
-#[ignore]
 pub fn plugin_workers_persist_state() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
@@ -1002,7 +1039,9 @@ pub fn plugin_workers_persist_state() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1013,15 +1052,20 @@ pub fn plugin_workers_persist_state() {
         rows: 20,
     };
     let received_screen_instructions = Arc::new(Mutex::new(vec![]));
-    let screen_thread = grant_permissions_and_log_actions_in_thread!(
+    let screen_thread = grant_permissions_and_log_actions_until!(
         received_screen_instructions,
-        ScreenInstruction::PluginBytes,
         screen_receiver,
-        5,
         &PermissionType::ChangeApplicationState,
         cache_path,
         plugin_thread_sender,
-        client_id
+        client_id,
+        |event: &ScreenInstruction| match event {
+            ScreenInstruction::PluginBytes(assets) => assets.iter().any(|asset| {
+                String::from_utf8_lossy(&asset.bytes)
+                    .contains("gimme_back_my_payload, received 2 messages")
+            }),
+            _ => false,
+        }
     );
 
     let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
@@ -1056,6 +1100,17 @@ pub fn plugin_workers_persist_state() {
         Event::SystemClipboardFailure,
     )]));
     std::thread::sleep(std::time::Duration::from_millis(500));
+    // Other subscribed events can render between worker replies, including filesystem
+    // notifications from the fixture's watcher. They must not end response collection.
+    for _ in 0..6 {
+        plugin_thread_sender
+            .send(PluginInstruction::Update(vec![(
+                None,
+                Some(client_id),
+                Event::InputReceived,
+            )]))
+            .unwrap();
+    }
     let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
         None,
         Some(client_id),
@@ -1097,7 +1152,9 @@ pub fn can_subscribe_to_hd_events() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1141,6 +1198,7 @@ pub fn can_subscribe_to_hd_events() {
     std::thread::sleep(std::time::Duration::from_millis(5000));
     std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(PathBuf::from(temp_folder.path()).join("test1"))
         .unwrap();
@@ -1168,7 +1226,6 @@ pub fn can_subscribe_to_hd_events() {
 }
 
 #[test]
-#[ignore]
 pub fn switch_to_mode_plugin_command() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
@@ -1180,7 +1237,9 @@ pub fn switch_to_mode_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1264,7 +1323,9 @@ pub fn switch_to_mode_plugin_command_permission_denied() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1341,7 +1402,9 @@ pub fn new_tabs_with_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1420,7 +1483,6 @@ pub fn new_tabs_with_layout_plugin_command() {
 }
 
 #[test]
-#[ignore]
 pub fn new_tab_plugin_command() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
@@ -1432,7 +1494,9 @@ pub fn new_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1509,7 +1573,9 @@ pub fn go_to_next_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1585,7 +1651,9 @@ pub fn go_to_previous_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1661,7 +1729,9 @@ pub fn resize_focused_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1737,7 +1807,9 @@ pub fn resize_focused_pane_with_direction_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1813,7 +1885,9 @@ pub fn focus_next_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1889,7 +1963,9 @@ pub fn focus_previous_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -1965,7 +2041,9 @@ pub fn focus_last_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2045,7 +2123,9 @@ pub fn move_focus_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2121,7 +2201,9 @@ pub fn move_focus_or_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2197,7 +2279,9 @@ pub fn edit_scrollback_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2273,7 +2357,9 @@ pub fn write_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2349,7 +2435,9 @@ pub fn write_chars_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2425,7 +2513,9 @@ pub fn toggle_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2501,7 +2591,9 @@ pub fn move_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2577,7 +2669,9 @@ pub fn move_pane_with_direction_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2653,7 +2747,9 @@ pub fn clear_screen_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2730,7 +2826,9 @@ pub fn scroll_up_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2807,7 +2905,9 @@ pub fn scroll_down_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2883,7 +2983,9 @@ pub fn scroll_to_top_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -2959,7 +3061,9 @@ pub fn scroll_to_bottom_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3035,7 +3139,9 @@ pub fn page_scroll_up_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3111,7 +3217,9 @@ pub fn page_scroll_down_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3187,7 +3295,9 @@ pub fn toggle_focus_fullscreen_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3263,7 +3373,9 @@ pub fn toggle_pane_frames_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3339,7 +3451,9 @@ pub fn toggle_pane_embed_or_eject_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3414,7 +3528,9 @@ pub fn new_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3496,7 +3612,9 @@ pub fn toggle_floating_panes_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3571,7 +3689,9 @@ pub fn toggle_floating_panes_with_tab_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3647,7 +3767,9 @@ pub fn undo_rename_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3723,7 +3845,9 @@ pub fn close_focus_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3799,7 +3923,9 @@ pub fn toggle_active_tab_sync_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3875,7 +4001,9 @@ pub fn close_focused_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -3951,7 +4079,9 @@ pub fn undo_rename_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4027,7 +4157,9 @@ pub fn previous_swap_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4103,7 +4235,9 @@ pub fn next_swap_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4179,7 +4313,9 @@ pub fn go_to_tab_name_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4255,7 +4391,9 @@ pub fn focus_or_create_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4331,7 +4469,9 @@ pub fn go_to_tab() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4407,7 +4547,9 @@ pub fn start_or_reload_plugin() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4483,7 +4625,9 @@ pub fn quit_zellij_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4566,7 +4710,9 @@ pub fn detach_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4649,7 +4795,9 @@ pub fn open_file_floating_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4736,7 +4884,9 @@ pub fn open_file_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4823,7 +4973,9 @@ pub fn open_file_with_line_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4911,7 +5063,9 @@ pub fn open_file_with_line_floating_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -4998,7 +5152,9 @@ pub fn open_terminal_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5081,7 +5237,9 @@ pub fn open_terminal_floating_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5164,7 +5322,9 @@ pub fn open_command_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5247,7 +5407,9 @@ pub fn open_command_pane_floating_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5330,7 +5492,9 @@ pub fn switch_to_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5406,7 +5570,9 @@ pub fn hide_self_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5482,7 +5648,9 @@ pub fn show_self_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5557,7 +5725,9 @@ pub fn close_terminal_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5633,7 +5803,9 @@ pub fn close_plugin_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5709,7 +5881,9 @@ pub fn focus_terminal_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5785,7 +5959,9 @@ pub fn focus_plugin_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5861,7 +6037,9 @@ pub fn rename_terminal_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -5937,7 +6115,9 @@ pub fn rename_plugin_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6013,7 +6193,9 @@ pub fn rename_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6098,7 +6280,9 @@ pub fn send_configuration_to_plugins() {
     );
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     });
@@ -6175,7 +6359,9 @@ pub fn request_plugin_permissions() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6247,7 +6433,9 @@ pub fn granted_permission_request_result() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6318,9 +6506,8 @@ pub fn granted_permission_request_result() {
     teardown();
 
     let permission_cache = PermissionCache::from_path_or_default(Some(cache_path));
-    let mut permissions = permission_cache
-        .get_permissions(PathBuf::from(&*PLUGIN_FIXTURE).display().to_string())
-        .clone();
+    let mut permissions =
+        permission_cache.get_permissions("zellij:fixture-plugin-for-tests".to_owned());
     let permissions = permissions.as_mut().map(|p| {
         let mut permissions = p.clone();
         permissions.sort_unstable();
@@ -6343,7 +6530,9 @@ pub fn denied_permission_request_result() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6415,7 +6604,7 @@ pub fn denied_permission_request_result() {
 
     let permission_cache = PermissionCache::from_path_or_default(Some(cache_path));
     let permissions =
-        permission_cache.get_permissions(PathBuf::from(&*PLUGIN_FIXTURE).display().to_string());
+        permission_cache.get_permissions("zellij:fixture-plugin-for-tests".to_owned());
 
     assert_snapshot!(format!("{:#?}", permissions));
 }
@@ -6433,7 +6622,9 @@ pub fn run_command_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6516,7 +6707,9 @@ pub fn run_command_with_env_vars_and_cwd_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6599,7 +6792,9 @@ pub fn web_request_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6682,7 +6877,9 @@ pub fn unblock_input_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6774,7 +6971,9 @@ pub fn block_input_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6867,7 +7066,9 @@ pub fn pipe_output_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -6967,7 +7168,9 @@ pub fn pipe_message_to_plugin_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7064,7 +7267,9 @@ pub fn switch_session_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7153,7 +7358,9 @@ pub fn switch_session_with_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7242,7 +7449,9 @@ pub fn switch_session_with_layout_and_cwd_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7328,7 +7537,9 @@ pub fn disconnect_other_clients_plugins_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7414,7 +7625,9 @@ pub fn reconfigure_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7504,7 +7717,9 @@ pub fn run_plugin_in_specific_cwd() {
     let _ = std::fs::create_dir_all(&plugin_initial_cwd);
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         initial_cwd: Some(plugin_initial_cwd.clone()),
     });
@@ -7590,7 +7805,9 @@ pub fn hide_pane_with_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7666,7 +7883,9 @@ pub fn show_pane_with_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7742,7 +7961,9 @@ pub fn open_command_pane_background_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7829,7 +8050,9 @@ pub fn rerun_command_pane_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7905,7 +8128,9 @@ pub fn resize_pane_with_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -7981,7 +8206,9 @@ pub fn edit_scrollback_for_pane_with_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8057,7 +8284,9 @@ pub fn write_to_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8133,7 +8362,9 @@ pub fn write_chars_to_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8209,7 +8440,9 @@ pub fn move_pane_with_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8285,7 +8518,9 @@ pub fn move_pane_with_pane_id_in_direction_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8361,7 +8596,9 @@ pub fn clear_screen_for_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8437,7 +8674,9 @@ pub fn scroll_up_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8513,7 +8752,9 @@ pub fn scroll_down_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8589,7 +8830,9 @@ pub fn scroll_to_top_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8665,7 +8908,9 @@ pub fn scroll_to_bottom_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8741,7 +8986,9 @@ pub fn page_scroll_up_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8817,7 +9064,9 @@ pub fn page_scroll_down_in_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8893,7 +9142,9 @@ pub fn toggle_pane_id_fullscreen_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -8969,7 +9220,9 @@ pub fn toggle_pane_embed_or_eject_for_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9045,7 +9298,9 @@ pub fn close_tab_with_index_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9121,7 +9376,9 @@ pub fn break_panes_to_new_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9197,7 +9454,9 @@ pub fn break_panes_to_tab_with_index_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9273,7 +9532,9 @@ pub fn reload_plugin_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9325,13 +9586,7 @@ pub fn reload_plugin_plugin_command() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|i| {
-            if let ScreenInstruction::RequestStateUpdateForPlugins = i {
-                true
-            } else {
-                false
-            }
-        })
+        .filter(|i| matches!(i, ScreenInstruction::RequestStateUpdateForPlugins))
         .count();
     assert_eq!(request_state_update_requests, 2);
 }
@@ -9349,7 +9604,9 @@ pub fn load_new_plugin_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9401,13 +9658,7 @@ pub fn load_new_plugin_plugin_command() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|i| {
-            if let ScreenInstruction::RequestStateUpdateForPlugins = i {
-                true
-            } else {
-                false
-            }
-        })
+        .filter(|i| matches!(i, ScreenInstruction::RequestStateUpdateForPlugins))
         .count();
     assert_eq!(request_state_update_requests, 2);
 }
@@ -9425,7 +9676,9 @@ pub fn rebind_keys_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9511,7 +9764,9 @@ pub fn list_clients_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -9596,7 +9851,9 @@ fn load_fixture_allowing_exec(
         .collect();
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: allow_exec_host_cmd,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     });
@@ -9711,7 +9968,7 @@ fn trace_seen_by_a_subscriber(second_plugin: &[(&str, &str)]) -> String {
             Event::Key(key),
         )]));
     };
-    // The subscriber's own command (start_web_server) stays out of the trace.
+    // The subscriber's own command (remote_connections) stays out of the trace.
     press(
         0,
         KeyWithModifier::new(BareKey::Char('v')).with_super_modifier(),
@@ -9769,7 +10026,7 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
         "{rendered}"
     );
     assert!(
-        !rendered.contains("StartWebServer"),
+        !rendered.contains("RemoteConnections"),
         "the subscriber's own command was traced: {rendered}"
     );
     // The other plugin's events are tallied too, the key it got among them;
@@ -9793,29 +10050,32 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
 }
 
 #[test]
-pub fn plugins_hear_only_of_the_actions_they_can_read() {
-    use super::wasm_bridge::event_for_plugin;
+pub fn native_components_receive_domain_actions_without_wire_format_filtering() {
+    use super::native_bridge::event_for_plugin;
     use zellij_utils::input::actions::Action;
-    let action = |action| Event::UserAction(action, 1, None, None);
-    assert!(matches!(
-        event_for_plugin(action(Action::Detach), None),
-        Ok(Some(_))
-    ));
-    assert!(matches!(
-        event_for_plugin(action(Action::ListClients), None),
-        Ok(None)
-    ));
-    let dump = Action::DumpDiagnostics {
-        sections: vec![],
-        output_json: true,
-    };
-    assert!(matches!(event_for_plugin(action(dump), None), Ok(None)));
+    for action in [
+        Action::Detach,
+        Action::ListClients,
+        Action::DumpDiagnostics {
+            sections: vec![],
+            output_json: true,
+        },
+    ] {
+        let event = Event::UserAction(action.clone(), 1, None, None);
+        match event_for_plugin(event, None) {
+            Event::UserAction(received, client, _, _) => {
+                assert_eq!(received, action);
+                assert_eq!(client, 1);
+            },
+            received => panic!("native action was not retained: {received:?}"),
+        }
+    }
 }
 
 #[test]
 pub fn full_diagnostics_that_waited_past_redaction_never_reach_a_plugin() {
     use super::api_trace::ApiTrace;
-    use super::wasm_bridge::drops_stale_diagnostics;
+    use super::native_bridge::drops_stale_diagnostics;
     use zellij_utils::diagnostics::{ApiTraceBatch, ApiTraceRecord, DiagnosticsReport};
     let trace = ApiTrace::default();
     let reader = (7, Some(1));
@@ -9854,17 +10114,17 @@ pub fn full_diagnostics_that_waited_past_redaction_never_reach_a_plugin() {
 
 #[test]
 pub fn plugins_still_loading_keep_only_events_they_can_get() {
-    use super::wasm_bridge::kept_for_replay;
+    use super::native_bridge::kept_for_replay;
     use zellij_utils::input::actions::Action;
     let action = |action| Event::UserAction(action, 1, None, None);
     assert!(kept_for_replay(&action(Action::Detach)));
     assert!(kept_for_replay(&Event::TabUpdate(vec![])));
     assert!(
-        !kept_for_replay(&action(Action::DumpDiagnostics {
+        kept_for_replay(&action(Action::DumpDiagnostics {
             sections: vec![],
             output_json: false,
         })),
-        "it would be skipped when replayed"
+        "native domain actions remain representable during replay"
     );
     assert!(
         !kept_for_replay(&Event::PluginApiTrace(Default::default())),
@@ -9895,7 +10155,9 @@ fn load_diagnostics_fixture(
     configuration.insert("diagnostics_fixture".to_owned(), "true".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     });
@@ -10116,7 +10378,7 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
             Event::Key(KeyWithModifier::new(BareKey::Char(c)).with_super_modifier()),
         )]));
     };
-    press('v'); // the fixture calls start_web_server, which it may not
+    press('v'); // the fixture calls remote_connections, which it may not
     press('v');
     std::thread::sleep(std::time::Duration::from_millis(500));
     let (sender, receiver) = crossbeam::channel::bounded(1);
@@ -10141,8 +10403,11 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
     assert_eq!(log.total, 2);
     let denied = log.records.last().expect("a record");
     assert_eq!(denied.kind, PluginErrorKind::Denied);
-    assert_eq!(denied.command.as_deref(), Some("StartWebServer"));
-    assert_eq!(denied.permission.as_deref(), Some("StartWebServer"));
+    assert_eq!(denied.command.as_deref(), Some("RemoteConnections"));
+    assert_eq!(
+        denied.permission.as_deref(),
+        Some("ManageRemoteConnections")
+    );
     assert_eq!(denied.repeats, 2, "the same denial twice is one record");
 }
 
@@ -10511,14 +10776,14 @@ pub fn a_command_the_host_skips_lands_in_the_plugins_error_log() {
 }
 
 #[test]
-pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
+pub fn rejected_file_component_location_lands_in_its_error_log() {
     use zellij_utils::diagnostics::PluginErrorKind;
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
-    let missing_plugin = temp_folder.path().join("no-such-plugin.wasm");
+    let missing_plugin = temp_folder.path().join("no-such-plugin.component");
     let log = load_failure_log(temp_folder.path(), RunPluginLocation::File(missing_plugin));
     assert_eq!(
-        log.location, "file:…/no-such-plugin.wasm",
+        log.location, "file:…/no-such-plugin.component",
         "redacted, as the command line's dump gets it: no directories"
     );
     let record = &log.records[0];
@@ -10532,21 +10797,19 @@ pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
 }
 
 #[test]
-pub fn a_plugin_whose_download_fails_lands_in_its_error_log() {
+pub fn rejected_remote_component_location_lands_in_its_error_log() {
     use zellij_utils::diagnostics::PluginErrorKind;
-    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
-                                          // destructor removes the directory
-                                          // Nothing listens there: the download fails before the plugin is
-                                          // registered anywhere but among the plugins loading.
+    let temp_folder = tempdir().unwrap();
+    // Remote component loading is unsupported; rejection must remain observable.
     let log = load_failure_log(
         temp_folder.path(),
         RunPluginLocation::Remote(
-            "http://me:pw@127.0.0.1:9/customer-x/tok_123/devtools-test.wasm?token=secret"
+            "http://me:pw@127.0.0.1:9/customer-x/tok_123/devtools-test.component?token=secret"
                 .to_owned(),
         ),
     );
     assert_eq!(
-        log.location, "http://…/devtools-test.wasm",
+        log.location, "http://…/devtools-test.component",
         "redacted: no user, host, path, query or token: {log:?}"
     );
     assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
@@ -10568,14 +10831,11 @@ pub fn a_plugin_asked_for_by_an_alias_that_resolves_to_nothing_lands_in_its_erro
 }
 
 #[test]
-#[ignore]
-pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
+pub fn a_cli_pipe_sent_during_a_native_reload_reaches_a_live_instance() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
     let plugin_host_folder = PathBuf::from(temp_folder.path());
     let cache_path = plugin_host_folder.join("permissions_test.kdl");
-    let plugin_copy = plugin_host_folder.join("fixture-copy.wasm");
-    std::fs::copy(&*PLUGIN_FIXTURE, &plugin_copy).unwrap();
     let (plugin_thread_sender, screen_receiver, teardown) =
         create_plugin_thread(Some(plugin_host_folder), None);
     let client_id = 1;
@@ -10597,7 +10857,9 @@ pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
         Some("fixture".to_owned()),
         RunPluginOrAlias::RunPlugin(RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(plugin_copy.clone()),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             ..Default::default()
         }),
         Some(1),
@@ -10615,9 +10877,7 @@ pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
         None,
     ));
     std::thread::sleep(std::time::Duration::from_millis(1000));
-    // The reload reads the file again, and fails: the instance running
-    // stays, and gets what came for the plugin meanwhile.
-    std::fs::write(&plugin_copy, b"not a wasm module").unwrap();
+    // Native reload creates fresh state; pipe input must still reach a live instance.
     let _ = plugin_thread_sender.send(PluginInstruction::ReloadPluginWithId(0));
     let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
         pipe_id: "input_pipe_id".to_owned(),
@@ -10658,7 +10918,7 @@ pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
     assert!(
         answered,
         "the previous instance never got the pipe sent while its reload failed, \
-         so its `zellij pipe` client waits until the pane closes"
+         so its `tessera pipe` client waits until the pane closes"
     );
 }
 
@@ -10679,7 +10939,7 @@ pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
     let client_id = 1;
     // A download nothing answers: the plugin is loading, its pipes waiting
     // on it, until the download fails.
-    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.component";
     let missing_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
         location: RunPluginLocation::Remote(missing_url.to_owned()),
@@ -10738,7 +10998,7 @@ pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
     let _ = server_thread.join();
     assert!(
         released,
-        "the `zellij pipe` client stays blocked on a plugin whose load failed, \
+        "the `tessera pipe` client stays blocked on a plugin whose load failed, \
          until its pane closes"
     );
 }
@@ -10758,7 +11018,7 @@ pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
         2
     );
     let client_id = 1;
-    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.component";
     let pipe_to_missing_plugin = |pipe_id: &str| PluginInstruction::CliPipe {
         pipe_id: pipe_id.to_owned(),
         name: "to_a_plugin_that_failed".to_owned(),
@@ -10824,12 +11084,12 @@ pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
     assert!(first_released, "the pipe sent during the load");
     assert!(
         second_released,
-        "a `zellij pipe` sent after the load failed stays blocked until the \
+        "a `tessera pipe` sent after the load failed stays blocked until the \
          failed plugin's pane closes"
     );
 }
 
-/// A `zellij pipe` to `plugin`, from the CLI client `cli_client_id`.
+/// A `tessera pipe` to `plugin`, from the CLI client `cli_client_id`.
 fn cli_pipe_to(
     pipe_id: &str,
     plugin: &str,
@@ -10893,7 +11153,7 @@ pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
     // No client attached, as a session scripts pipe to: no pipe is
     // registered for one. The first loads the plugin, the second waits on
     // that load.
-    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.component";
     let _ = plugin_thread_sender.send(cli_pipe_to("first_pipe_id", missing_url, 7));
     let _ = plugin_thread_sender.send(cli_pipe_to("second_pipe_id", missing_url, 8));
     let released = pipes_released(
@@ -10904,7 +11164,7 @@ pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
     let _ = server_thread.join();
     assert!(
         released,
-        "a `zellij pipe` to a plugin whose download fails stays blocked: {:?}",
+        "a `tessera pipe` to a plugin whose download fails stays blocked: {:?}",
         received_server_instruction.lock().unwrap()
     );
 }
@@ -10926,7 +11186,7 @@ pub fn a_popup_pipe_to_a_built_in_that_does_not_exist_is_released_with_its_error
     let plugin = "zellij:misspelled-builtin";
     let cli_client_id = 2;
     let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
-    // `zellij pipe --popup center`: the plugin thread asks the screen for
+    // `tessera pipe --popup center`: the plugin thread asks the screen for
     // a popup, and the screen asks for its plugin, as here.
     let mut pipe = cli_pipe_to("popup_pipe_id", plugin, cli_client_id);
     if let PluginInstruction::CliPipe { popup, .. } = &mut pipe {
@@ -10964,7 +11224,7 @@ pub fn a_popup_pipe_to_a_built_in_that_does_not_exist_is_released_with_its_error
     let received = received_server_instruction.lock().unwrap();
     assert!(
         released,
-        "a popup `zellij pipe` to a built-in that doesn't exist stays blocked"
+        "a popup `tessera pipe` to a built-in that doesn't exist stays blocked"
     );
     assert!(
         received.iter().any(|instruction| matches!(
@@ -10998,7 +11258,7 @@ pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
     let _ = server_thread.join();
     assert!(
         released,
-        "a `zellij pipe` to a built-in that doesn't exist stays blocked"
+        "a `tessera pipe` to a built-in that doesn't exist stays blocked"
     );
 }
 
@@ -11102,19 +11362,7 @@ pub fn a_report_keeps_to_the_error_rows_its_request_asked_for() {
     assert_eq!(report.error_records_per_plugin, Some(0));
 }
 
-/// The number right after `label` in `text`, as the fixture prints a report.
-fn number_after(text: &str, label: &str) -> Option<u64> {
-    let start = text.find(label)? + label.len();
-    text[start..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect::<String>()
-        .parse()
-        .ok()
-}
-
 #[test]
-#[ignore]
 pub fn the_plugin_thread_fills_in_the_plugins_section() {
     use crate::diagnostics::DiagnosticsReplyTo;
     use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, MemoryDiagnostics};
@@ -11130,7 +11378,7 @@ pub fn the_plugin_thread_fills_in_the_plugins_section() {
         ScreenInstruction::PluginBytes(plugin_render_assets) => plugin_render_assets
             .iter()
             .map(|asset| String::from_utf8_lossy(&asset.bytes).to_string())
-            .find(|text| text.contains("linear_memory_limit_bytes: 16777216")),
+            .find(|text| text.contains("PluginDiagnostics { plugin_id: 0,")),
         _ => None,
     };
     let screen_thread = grant_permissions_and_log_actions_until!(
@@ -11174,14 +11422,6 @@ pub fn the_plugin_thread_fills_in_the_plugins_section() {
         "the fixture has a worker: {row}"
     );
     assert!(row.contains("executor_thread: Some("), "{row}");
-    let plugin_bytes = number_after(row, ", linear_memory_bytes: ").unwrap();
-    let largest = number_after(row, "largest_linear_memory_bytes: ").unwrap();
-    let total = number_after(&rendered, "plugin_linear_memory_bytes: ").unwrap();
-    assert!(
-        largest > 0 && largest < plugin_bytes,
-        "instance and worker: {row}"
-    );
-    assert!(total >= plugin_bytes, "{rendered}");
 }
 
 #[test]
@@ -11197,7 +11437,9 @@ pub fn before_close_plugin_event() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11273,7 +11515,9 @@ pub fn show_cursor_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11353,7 +11597,9 @@ pub fn hide_cursor_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11434,7 +11680,9 @@ pub fn copy_to_clipboard_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11514,7 +11762,9 @@ pub fn run_action_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11616,7 +11866,9 @@ pub fn send_sigint_to_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11706,7 +11958,9 @@ pub fn send_sigkill_to_pane_id_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11789,7 +12043,9 @@ pub fn copy_to_clipboard_without_permission() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11876,7 +12132,9 @@ pub fn run_action_without_permission() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -11960,7 +12218,9 @@ pub fn generate_random_name_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12050,7 +12310,9 @@ pub fn dump_layout_success_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12140,7 +12402,9 @@ pub fn dump_layout_not_found_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12230,7 +12494,9 @@ pub fn get_layout_dir_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12320,7 +12586,9 @@ pub fn get_focused_pane_info_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12372,7 +12640,7 @@ pub fn get_focused_pane_info_plugin_command() {
         .iter()
         .find_map(|i| {
             if let ScreenInstruction::GetFocusedPaneInfo { .. } = i {
-                return Some(i.clone());
+                Some(i.clone())
             } else {
                 None
             }
@@ -12405,7 +12673,9 @@ pub fn dump_session_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12489,7 +12759,9 @@ pub fn dump_session_layout_for_tab_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12573,7 +12845,9 @@ pub fn parse_layout_success_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12663,7 +12937,9 @@ pub fn parse_layout_error_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12753,7 +13029,9 @@ pub fn save_layout_success_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12843,7 +13121,9 @@ pub fn save_layout_already_exists_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -12947,7 +13227,9 @@ pub fn save_layout_with_overwrite_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13037,7 +13319,9 @@ pub fn save_layout_invalid_kdl_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13127,7 +13411,9 @@ pub fn rename_layout_success_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13237,7 +13523,9 @@ pub fn rename_layout_not_found_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13327,7 +13615,9 @@ pub fn delete_layout_success_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13444,7 +13734,9 @@ pub fn delete_layout_not_found_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13534,7 +13826,9 @@ pub fn save_layout_path_traversal_blocked_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13637,7 +13931,9 @@ pub fn edit_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13698,7 +13994,7 @@ pub fn edit_layout_plugin_command() {
             });
 
     assert_snapshot!(format!("{:#?}", spawn_terminal_instruction).replace(
-        &format!("{}", temp_layout_folder.path().display().to_string()),
+        &format!("{}", temp_layout_folder.path().display()),
         "LAYOUT_FOLDER_PATH"
     ))
 }
@@ -13728,7 +14024,9 @@ pub fn override_layout_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13815,7 +14113,9 @@ pub fn generate_random_name_permission_denied() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13912,7 +14212,9 @@ pub fn save_layout_permission_denied() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -13998,7 +14300,9 @@ pub fn plugin_receives_config_change_event() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(initial_config.clone()),
         ..Default::default()
     });
@@ -14052,7 +14356,9 @@ pub fn plugin_receives_config_change_event() {
         "test_plugin".to_owned(),
         RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             configuration: PluginUserConfiguration::new(new_config.clone()),
             ..Default::default()
         },
@@ -14067,17 +14373,7 @@ pub fn plugin_receives_config_change_event() {
         .lock()
         .unwrap()
         .iter()
-        .filter_map(|i| {
-            if let ScreenInstruction::PluginBytes(plugin_render_assets) = i {
-                for plugin_render_asset in plugin_render_assets {
-                    let plugin_bytes = plugin_render_asset.bytes.clone();
-                    let plugin_output =
-                        String::from_utf8_lossy(plugin_bytes.as_slice()).to_string();
-                    return Some(plugin_output);
-                }
-            }
-            None
-        })
+        .filter_map(first_plugin_output)
         .collect::<Vec<_>>();
 
     assert!(
@@ -14119,7 +14415,9 @@ pub fn plugin_does_not_receive_event_when_config_unchanged() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(initial_config.clone()),
         ..Default::default()
     });
@@ -14171,7 +14469,9 @@ pub fn plugin_does_not_receive_event_when_config_unchanged() {
         "test_plugin".to_owned(),
         RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             configuration: PluginUserConfiguration::new(initial_config.clone()), // SAME config
             ..Default::default()
         },
@@ -14194,17 +14494,7 @@ pub fn plugin_does_not_receive_event_when_config_unchanged() {
         .lock()
         .unwrap()
         .iter()
-        .filter_map(|i| {
-            if let ScreenInstruction::PluginBytes(plugin_render_assets) = i {
-                for plugin_render_asset in plugin_render_assets {
-                    let plugin_bytes = plugin_render_asset.bytes.clone();
-                    let plugin_output =
-                        String::from_utf8_lossy(plugin_bytes.as_slice()).to_string();
-                    return Some(plugin_output);
-                }
-            }
-            None
-        })
+        .filter_map(first_plugin_output)
         .collect::<Vec<_>>();
 
     assert!(
@@ -14249,7 +14539,9 @@ pub fn get_session_environment_variables_plugin_command() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -14332,7 +14624,9 @@ pub fn set_pane_regex_highlights_via_plugin() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -14424,7 +14718,9 @@ pub fn clear_pane_highlights_via_plugin() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -14507,7 +14803,9 @@ pub fn highlight_clicked_event_delivered_to_plugin() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -14608,7 +14906,9 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
     config_a.insert("subscribe_mode_update".to_owned(), "true".to_owned());
     let run_plugin_a = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(config_a),
         ..Default::default()
     });
@@ -14618,7 +14918,9 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
     config_b.insert("subscribe_initial_keybinds".to_owned(), "true".to_owned());
     let run_plugin_b = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(config_b),
         ..Default::default()
     });
@@ -14788,7 +15090,9 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
     config.insert("subscribe_initial_keybinds".to_owned(), "true".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(config),
         ..Default::default()
     });
@@ -14902,7 +15206,6 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
 }
 
 #[test]
-#[ignore]
 pub fn cli_pipe_is_released_when_plugin_panics_while_handling_it() {
     let temp_folder = tempdir().unwrap();
     let plugin_host_folder = PathBuf::from(temp_folder.path());
@@ -14913,7 +15216,9 @@ pub fn cli_pipe_is_released_when_plugin_panics_while_handling_it() {
     let plugin_title = Some("test_plugin".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -14990,7 +15295,7 @@ pub fn cli_pipe_is_released_when_plugin_panics_while_handling_it() {
     assert!(
         unblocked,
         "a plugin panicking while handling a CLI pipe must release that pipe when it crashes, \
-         otherwise the `zellij pipe` client stays blocked until the plugin is unloaded"
+         otherwise the `tessera pipe` client stays blocked until the plugin is unloaded"
     );
 }
 
@@ -15097,7 +15402,9 @@ fn run_nested_keybinds_scenario(
     for (index, configuration) in plugin_configurations.into_iter().enumerate() {
         let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             configuration: PluginUserConfiguration::new(configuration),
             ..Default::default()
         });
@@ -15353,7 +15660,9 @@ pub fn plugin_unloaded_while_loading_does_not_run_once_loaded() {
     let (plugin_thread_sender, screen_receiver, teardown) = create_plugin_thread(None, None);
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     });
@@ -15405,13 +15714,13 @@ pub fn plugin_unloaded_while_loading_does_not_run_once_loaded() {
                     Some(cache_path.clone()),
                 ));
             },
-            Ok((ScreenInstruction::PluginBytes(plugin_render_assets), _)) => {
+            Ok((ScreenInstruction::PluginBytes(plugin_render_assets), _))
                 if plugin_render_assets.iter().any(|asset| {
                     asset.plugin_id == first_plugin_id
                         && String::from_utf8_lossy(&asset.bytes).contains("InputReceived")
-                }) {
-                    rendered_after_unload = true;
-                }
+                }) =>
+            {
+                rendered_after_unload = true;
             },
             _ => {},
         }
@@ -15430,7 +15739,9 @@ pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
     let (plugin_thread_sender, screen_receiver, teardown) = create_plugin_thread(None, None);
     let run_plugin = RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     };
@@ -15506,35 +15817,23 @@ pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
 }
 
 fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
-    let stdin_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
-    let stdout_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let dir = std::env::temp_dir();
-    let wasi_ctx = super::plugin_loader::PluginLoader::create_wasi_ctx(
-        &dir,
-        &dir,
-        &dir,
-        &dir,
-        &"file:/tmp/third-party.wasm".to_owned(),
-        1,
-        stdin_pipe.clone(),
-        stdout_pipe.clone(),
-    )
-    .unwrap();
     let permissions: std::collections::HashSet<PermissionType> =
         [PermissionType::ReadApplicationState].into_iter().collect();
     super::plugin_map::PluginEnv {
+        lifetime: Default::default(),
+        response: Default::default(),
         plugin_id: 1,
         client_id: 1,
         plugin: zellij_utils::input::plugins::PluginConfig {
-            path: PathBuf::from("/tmp/third-party.wasm"),
+            path: PathBuf::from("/tmp/third-party.component"),
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from("/tmp/third-party.wasm")),
+            location: RunPluginLocation::File(PathBuf::from("/tmp/third-party.component")),
             initial_userspace_configuration: PluginUserConfiguration::new(BTreeMap::new()),
             initial_cwd: None,
         },
         permissions: Arc::new(Mutex::new(Some(permissions))),
         senders: Default::default(),
-        wasi_ctx,
         plugin_own_data_dir: dir.clone(),
         plugin_own_cache_dir: dir.clone(),
         path_to_default_shell: dir.clone(),
@@ -15546,14 +15845,9 @@ fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
         input_pipes_to_block: Arc::new(Mutex::new(std::collections::HashSet::new())),
         default_mode: InputMode::Normal,
         subscriptions: Arc::new(Mutex::new(std::collections::HashSet::new())),
-        stdin_pipe,
-        stdout_pipe,
         keybinds: Arc::new(Default::default()),
         intercepting_key_presses: false,
         pending_popup_size: None,
-        store_limits: crate::plugins::linear_memory::TrackedStoreLimits::new(
-            wasmi::StoreLimitsBuilder::new().build(),
-        ),
         shared: None,
         api_trace: Default::default(),
         is_worker: false,
@@ -15571,26 +15865,29 @@ fn pane_manifest_with_command_text() -> zellij_utils::data::PaneManifest {
         text: "deploy --token hunter2".to_owned(),
         source: CommandTextSource::Shell,
     };
-    let mut pane_info = zellij_utils::data::PaneInfo::default();
-    pane_info.id = 1;
-    pane_info.attention = PaneAttention {
-        status: AttentionStatus::Working,
-        source: Some(AttentionSource::ShellCommand),
-        text: "running: deploy --token hunter2".to_owned(),
-        detail: zellij_utils::attention::AttentionDetail {
-            command: Some(command.clone()),
+    let pane_info = zellij_utils::data::PaneInfo {
+        id: 1,
+        attention: PaneAttention {
+            status: AttentionStatus::Working,
+            source: Some(AttentionSource::ShellCommand),
+            text: "running: deploy --token hunter2".to_owned(),
+            detail: zellij_utils::attention::AttentionDetail {
+                command: Some(command.clone()),
+                ..Default::default()
+            },
             ..Default::default()
         },
-        ..Default::default()
+        command_state: CommandState {
+            phase: CommandPhase::Running,
+            running: Some(RunningCommand {
+                command: Some(command),
+                started_ms: 1,
+            }),
+            ..Default::default()
+        },
+        ..zellij_utils::data::PaneInfo::default()
     };
-    pane_info.command_state = CommandState {
-        phase: CommandPhase::Running,
-        running: Some(RunningCommand {
-            command: Some(command),
-            started_ms: 1,
-        }),
-        ..Default::default()
-    };
+
     zellij_utils::data::PaneManifest {
         panes: [(0, vec![pane_info])].into_iter().collect(),
     }
@@ -15613,7 +15910,7 @@ fn manifest_leaks_command_text(manifest: &zellij_utils::data::PaneManifest) -> b
 pub fn pane_update_hides_command_text_from_plugins_without_read_pane_contents() {
     let env = plugin_env_without_read_pane_contents();
     let mut event = Event::PaneUpdate(pane_manifest_with_command_text());
-    super::wasm_bridge::redact_event_for_plugin(&env, &mut event);
+    super::native_bridge::redact_event_for_plugin(&env, &mut event);
     let Event::PaneUpdate(manifest) = event else {
         panic!("event changed kind");
     };
@@ -15630,7 +15927,7 @@ pub fn session_update_hides_command_text_from_plugins_without_read_pane_contents
         ..Default::default()
     };
     let mut event = Event::SessionUpdate(vec![current_session], vec![]);
-    super::wasm_bridge::redact_event_for_plugin(&env, &mut event);
+    super::native_bridge::redact_event_for_plugin(&env, &mut event);
     let Event::SessionUpdate(sessions, _) = event else {
         panic!("event changed kind");
     };
@@ -15653,6 +15950,15 @@ fn session_pane_commands() -> Vec<(zellij_utils::data::PluginCommand, Permission
     let session_name = "other-session".to_owned();
     let pane_id = PaneId::Terminal(1);
     vec![
+        (
+            PluginCommand::ManageSession {
+                request_id: "request-17".into(),
+                session_name: session_name.clone(),
+                session_id: "a123456789bc".to_owned(),
+                command: zellij_utils::data::SessionManagementCommand::NewTab,
+            },
+            PermissionType::ChangeApplicationState,
+        ),
         (
             PluginCommand::MarkSessionPaneSeen {
                 session_name: session_name.clone(),
@@ -15733,7 +16039,7 @@ const EVERY_PERMISSION: [PermissionType; 6] = [
 #[test]
 pub fn session_pane_commands_need_their_permission() {
     for (command, required) in session_pane_commands() {
-        let granted = plugin_env_with_permissions(&[required.clone()]);
+        let granted = plugin_env_with_permissions(&[required]);
         assert_eq!(
             super::zellij_exports::check_command_permission(&granted, &command).0,
             PermissionStatus::Granted,
@@ -15749,7 +16055,7 @@ pub fn session_pane_commands_need_their_permission() {
         let denied = plugin_env_with_permissions(&everything_else);
         assert_eq!(
             super::zellij_exports::check_command_permission(&denied, &command),
-            (PermissionStatus::Denied, Some(required.clone())),
+            (PermissionStatus::Denied, Some(required)),
             "{:?} without {:?}",
             command,
             required
@@ -15780,12 +16086,12 @@ pub fn diagnostics_events_need_read_diagnostics() {
     let event = Event::Diagnostics(Default::default());
     let granted = plugin_env_with_permissions(&[PermissionType::ReadDiagnostics]);
     assert_eq!(
-        super::wasm_bridge::check_event_permission(&granted, &event).0,
+        super::native_bridge::check_event_permission(&granted, &event).0,
         PermissionStatus::Granted
     );
     let denied = plugin_env_with_permissions(&EVERY_PERMISSION);
     assert_eq!(
-        super::wasm_bridge::check_event_permission(&denied, &event),
+        super::native_bridge::check_event_permission(&denied, &event),
         (
             PermissionStatus::Denied,
             Some(PermissionType::ReadDiagnostics)
@@ -15858,7 +16164,7 @@ fn global_attention_with_command_text() -> zellij_utils::attention::GlobalAttent
 
 fn redacted(granted: &[PermissionType], mut event: Event) -> String {
     let env = plugin_env_with_permissions(granted);
-    super::wasm_bridge::redact_event_for_plugin(&env, &mut event);
+    super::native_bridge::redact_event_for_plugin(&env, &mut event);
     format!("{:?}", event)
 }
 
@@ -16049,7 +16355,9 @@ fn run_attention_fixture(
     configuration.insert("attention_fixture".to_owned(), "true".to_owned());
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     });
@@ -16369,7 +16677,7 @@ pub fn session_update_lists_the_running_plugins_of_the_current_session() {
         rendered
     );
     assert!(
-        rendered.contains("fixture-plugin-for-tests.wasm")
+        rendered.contains("fixture-plugin-for-tests.component")
             && rendered.contains("\"attention_fixture\": \"true\""),
         "{}",
         rendered
@@ -16416,7 +16724,9 @@ impl SettingsEntriesScenario {
         configuration.insert("subscribe_settings_entries".to_owned(), "true".to_owned());
         let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             configuration: PluginUserConfiguration::new(configuration),
             ..Default::default()
         });

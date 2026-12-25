@@ -8,8 +8,8 @@ use zellij_integration_tests::{
 };
 use zellij_utils::desktop_integration::{self, platform, Flag, Item};
 
-const TITLE: &str = "Welcome to Zellij!";
-const COPY: &str = "Copy Zellij to a Permanent Folder";
+const TITLE: &str = "Welcome to Tessera!";
+const COPY: &str = "Copy Tessera to a Permanent Folder";
 const ENTRY: &str = "Install Desktop Entry";
 const GRAYED_NOTE: &str = "Grayed out items are already set up.";
 const UNINSTALL_QUESTION: &str = "Uninstalling the desktop entry deletes:";
@@ -34,8 +34,8 @@ fn assume_a_desktop_without_zellij_on_the_path(extra_path: Option<&Path>) {
 fn fake_zellij_reporting(version: &str) -> PathBuf {
     let bin = home().join(".local").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let path = bin.join("zellij");
-    std::fs::write(&path, format!("#!/bin/sh\necho \"zellij {}\"\n", version)).unwrap();
+    let path = bin.join("tessera");
+    std::fs::write(&path, format!("#!/bin/sh\necho \"tessera {}\"\n", version)).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     bin
@@ -44,7 +44,7 @@ fn fake_zellij_reporting(version: &str) -> PathBuf {
 fn copy_of_this_binary() -> PathBuf {
     let bin = home().join(".local").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::copy(std::env::current_exe().unwrap(), bin.join("zellij")).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), bin.join("tessera")).unwrap();
     bin
 }
 
@@ -108,18 +108,18 @@ fn install_the_desktop_entry_and_resolve_the_setup() -> PathBuf {
 
 #[test]
 fn an_older_zellij_on_the_path_is_offered_an_update_instead_of_a_copy() {
-    let bin = fake_zellij_reporting("0.1.0");
+    let bin = fake_zellij_reporting("0.0.1");
     assume_a_desktop_without_zellij_on_the_path(Some(&bin));
     let mut zellij = start_first_run();
     wait_for_setup_items(&zellij);
     let expected = format!(
-        "[x] Update Zellij from 0.1.0 to {}",
+        "[x] Update Tessera from 0.0.1 to {}",
         zellij_utils::consts::VERSION
     );
     let grid_snapshot = zellij.wait_until("the update is offered ticked", |grid_snapshot| {
         grid_snapshot.contains(&expected)
     });
-    assert!(grid_snapshot.contains(&format!("at {}", bin.join("zellij").display())));
+    assert!(grid_snapshot.contains(&format!("at {}", bin.join("tessera").display())));
     assert!(!grid_snapshot.contains(COPY));
     zellij.kill_session();
 }
@@ -225,11 +225,11 @@ fn from_settings_set_up_items_are_grayed_out_and_cannot_be_unticked() {
     click_on(&zellij, &format!("[x] {}", COPY), 4);
     zellij.send_stdin(&keys::key('?'));
     zellij.wait_until("the info popup says it is already done", |grid_snapshot| {
-        grid_snapshot.contains("Zellij is already in a permanent folder")
+        grid_snapshot.contains("Tessera is already in a permanent folder")
     });
     zellij.send_stdin(&keys::ESC);
     let grid_snapshot = zellij.wait_until("the info popup closed", |grid_snapshot| {
-        !grid_snapshot.contains("Zellij is already in a permanent folder")
+        !grid_snapshot.contains("Tessera is already in a permanent folder")
     });
     assert!(grid_snapshot.contains(&format!("[x] {}", COPY)));
     zellij.kill_session();
@@ -249,7 +249,7 @@ fn uninstall_asks_with_the_files_and_removes_the_desktop_entry_only_when_approve
     click_on(&zellij, "[Uninstall]", 1);
     zellij.wait_until("the uninstall question lists the entry", |grid_snapshot| {
         grid_snapshot.contains(UNINSTALL_QUESTION)
-            && grid_snapshot.contains("dev.zellij.Zellij.desktop")
+            && grid_snapshot.contains("org.tessera.Tessera.desktop")
     });
     zellij.send_stdin(&keys::ESC);
     zellij.wait_until("the question closed", |grid_snapshot| {
@@ -284,8 +284,8 @@ fn the_result_lists_every_written_file_under_one_wrote_heading() {
     let grid_snapshot = zellij.wait_until("the result lists the files", |grid_snapshot| {
         grid_snapshot.contains("All set")
             && grid_snapshot.contains("- ")
-            && grid_snapshot.contains("dev.zellij.Zellij.desktop")
-            && grid_snapshot.contains("dev.zellij.Zellij.png")
+            && grid_snapshot.contains("org.tessera.Tessera.desktop")
+            && grid_snapshot.contains("org.tessera.Tessera.png")
     });
     let wrote_lines = grid_snapshot
         .lines()
@@ -296,7 +296,7 @@ fn the_result_lists_every_written_file_under_one_wrote_heading() {
     let bullets = grid_snapshot
         .lines()
         .iter()
-        .filter(|line| line.contains("- ") && line.contains("dev.zellij.Zellij."))
+        .filter(|line| line.contains("- ") && line.contains("org.tessera.Tessera."))
         .count();
     assert_eq!(bullets, 4, "{}", grid_snapshot.text);
     zellij.kill_session();

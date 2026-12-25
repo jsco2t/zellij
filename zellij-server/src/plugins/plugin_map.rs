@@ -1,20 +1,14 @@
 use crate::plugins::api_trace::Reader as TraceReader;
-use crate::plugins::linear_memory::{
-    LinearMemoryGauge, LinearMemoryGauges, PluginLinearMemory, StoreRole, TrackedStoreLimits,
-};
 use crate::plugins::plugin_worker::MessageToWorker;
 use crate::plugins::PluginId;
-use std::io::Write;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
 };
-use wasmi::{Instance, Store};
-use wasmi_wasi::WasiCtx;
 
 use crate::{thread_bus::ThreadSenders, ClientId, SharedKeybinds};
 
@@ -33,6 +27,36 @@ use zellij_utils::{data::PermissionType, errors::prelude::*};
 // so when adding/removing from the map - everything is halted, that's life
 // but when cloning the internal RunningPlugin and Subscriptions atomics, we can call methods on
 // them without blocking other instances
+/// Identity of one native instance and its asynchronous replies.
+#[derive(Clone, Debug)]
+pub struct ComponentLifetime(Arc<AtomicBool>);
+impl PartialEq for ComponentLifetime {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ComponentLifetime {}
+impl std::hash::Hash for ComponentLifetime {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&Arc::as_ptr(&self.0), state);
+    }
+}
+impl Default for ComponentLifetime {
+    fn default() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+}
+impl ComponentLifetime {
+    pub fn is_active(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+    pub fn invalidate(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+    pub fn same_instance(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 pub type PluginKey = (PluginId, ClientId);
 pub type PluginAssets = (
     Arc<Mutex<RunningPlugin>>,
@@ -57,16 +81,33 @@ pub struct PluginMap {
     plugin_metadata: HashMap<PluginId, PluginMetadata>,
     shared_assets: HashMap<PluginId, PluginAssets>,
     shared_blocking_calls: HashMap<PluginId, Arc<AtomicBool>>,
-    linear_memory: LinearMemoryGauges,
+    lifetimes: HashMap<PluginKey, ComponentLifetime>,
+    shared_lifetimes: HashMap<PluginId, ComponentLifetime>,
 }
 
 impl PluginMap {
+    pub fn invalidate_plugin(&self, plugin_id: PluginId) {
+        for ((id, _), lifetime) in &self.lifetimes {
+            if *id == plugin_id {
+                lifetime.invalidate();
+            }
+        }
+        if let Some(lifetime) = self.shared_lifetimes.get(&plugin_id) {
+            lifetime.invalidate();
+        }
+    }
+    pub fn shared_lifetime(&self, plugin_id: PluginId) -> Option<ComponentLifetime> {
+        self.shared_lifetimes.get(&plugin_id).cloned()
+    }
     pub fn remove_plugins(&mut self, pid: PluginId) -> RemovedPluginAssets {
         self.plugin_metadata.remove(&pid);
         let mut removed = HashMap::new();
         let ids_in_plugin_map: Vec<PluginKey> = self.plugin_assets.keys().copied().collect();
         for (plugin_id, client_id) in ids_in_plugin_map {
             if pid == plugin_id {
+                if let Some(lifetime) = self.lifetimes.remove(&(plugin_id, client_id)) {
+                    lifetime.invalidate();
+                }
                 if let Some(plugin_asset) = self.plugin_assets.remove(&(plugin_id, client_id)) {
                     removed.insert((plugin_id, client_id), plugin_asset);
                 }
@@ -79,6 +120,9 @@ impl PluginMap {
         let ids_in_plugin_map: Vec<PluginKey> = self.plugin_assets.keys().copied().collect();
         for key in ids_in_plugin_map {
             if key.1 == client_id {
+                if let Some(lifetime) = self.lifetimes.remove(&key) {
+                    lifetime.invalidate();
+                }
                 if let Some(plugin_asset) = self.plugin_assets.remove(&key) {
                     removed.insert(key, plugin_asset);
                 }
@@ -92,6 +136,10 @@ impl PluginMap {
         assets: PluginAssets,
         in_blocking_call: Option<Arc<AtomicBool>>,
     ) {
+        let lifetime = assets.0.lock().unwrap().lifetime.clone();
+        if let Some(old) = self.shared_lifetimes.insert(instance_id, lifetime) {
+            old.invalidate();
+        }
         self.shared_assets.insert(instance_id, assets);
         match in_blocking_call {
             Some(in_blocking_call) => {
@@ -104,6 +152,9 @@ impl PluginMap {
         }
     }
     pub fn remove_shared(&mut self, instance_id: PluginId) -> Option<PluginAssets> {
+        if let Some(lifetime) = self.shared_lifetimes.remove(&instance_id) {
+            lifetime.invalidate();
+        }
         self.shared_blocking_calls.remove(&instance_id);
         self.shared_assets.remove(&instance_id)
     }
@@ -116,7 +167,7 @@ impl PluginMap {
     pub fn shared_running_plugin(
         &self,
         instance_id: PluginId,
-    ) -> Option<(Arc<Mutex<RunningPlugin>>, Arc<Mutex<Subscriptions>>)> {
+    ) -> Option<RunningPluginAndSubscriptions> {
         self.shared_assets
             .get(&instance_id)
             .map(|(running_plugin, subscriptions, _)| {
@@ -161,14 +212,7 @@ impl PluginMap {
             })
             .collect()
     }
-    pub fn running_plugins_and_subscriptions(
-        &mut self,
-    ) -> Vec<(
-        PluginId,
-        ClientId,
-        Arc<Mutex<RunningPlugin>>,
-        Arc<Mutex<Subscriptions>>,
-    )> {
+    pub fn running_plugins_and_subscriptions(&mut self) -> Vec<RunningPluginEntry> {
         self.plugin_assets
             .iter()
             .map(
@@ -187,12 +231,12 @@ impl PluginMap {
         &self,
         plugin_id: PluginId,
         client_id: ClientId,
-    ) -> Option<(Arc<Mutex<RunningPlugin>>, Arc<Mutex<Subscriptions>>)> {
-        self.plugin_assets.get(&(plugin_id, client_id)).and_then(
-            |(running_plugin, subscriptions, _)| {
-                Some((running_plugin.clone(), subscriptions.clone()))
-            },
-        )
+    ) -> Option<RunningPluginAndSubscriptions> {
+        self.plugin_assets
+            .get(&(plugin_id, client_id))
+            .map(|(running_plugin, subscriptions, _)| {
+                (running_plugin.clone(), subscriptions.clone())
+            })
     }
     pub fn get_running_plugin(
         &self,
@@ -203,12 +247,12 @@ impl PluginMap {
             Some(client_id) => self
                 .plugin_assets
                 .get(&(plugin_id, client_id))
-                .and_then(|(running_plugin, _, _)| Some(running_plugin.clone())),
+                .map(|(running_plugin, _, _)| running_plugin.clone()),
             None => self
                 .plugin_assets
                 .iter()
                 .find(|((p_id, _), _)| *p_id == plugin_id)
-                .and_then(|(_, (running_plugin, _, _))| Some(running_plugin.clone())),
+                .map(|(_, (running_plugin, _, _))| running_plugin.clone()),
         }
     }
     pub fn worker_sender(
@@ -224,11 +268,7 @@ impl PluginMap {
             .iter()
             .find(|((p_id, c_id), _)| p_id == &plugin_id && c_id == &client_id)
             .and_then(|(_, (_running_plugin, _subscriptions, workers))| {
-                if let Some(worker) = workers.get(&format!("{}_worker", worker_name)) {
-                    Some(worker.clone())
-                } else {
-                    None
-                }
+                workers.get(&format!("{}_worker", worker_name)).cloned()
             })
             .clone()
     }
@@ -263,7 +303,7 @@ impl PluginMap {
         > = HashMap::new();
         for ((plugin_id, client_id), (running_plugin, _, _)) in self.plugin_assets.iter() {
             let running_plugin = running_plugin.lock().unwrap();
-            let plugin_config = &running_plugin.store.data().plugin;
+            let plugin_config = &running_plugin.context.env().plugin;
             let running_plugin_location = &plugin_config.location;
             let running_plugin_configuration = &plugin_config.initial_userspace_configuration;
             match cloned_plugin_assets.get_mut(running_plugin_location) {
@@ -307,6 +347,10 @@ impl PluginMap {
         subscriptions: Arc<Mutex<Subscriptions>>,
         running_workers: HashMap<String, UnboundedSender<MessageToWorker>>,
     ) {
+        let lifetime = running_plugin.lock().unwrap().lifetime.clone();
+        if let Some(old) = self.lifetimes.insert((plugin_id, client_id), lifetime) {
+            old.invalidate();
+        }
         self.plugin_assets.insert(
             (plugin_id, client_id),
             (running_plugin, subscriptions, running_workers),
@@ -325,20 +369,17 @@ impl PluginMap {
                 initial_cwd: metadata.plugin_config.initial_cwd.clone(),
             })
     }
-    /// Every store of `plugin_id`'s instances and workers registers here
-    /// once, when it is created.
-    pub fn register_linear_memory(
-        &mut self,
-        plugin_id: PluginId,
-        role: StoreRole,
-        gauge: LinearMemoryGauge,
-    ) {
-        self.linear_memory.register(plugin_id, role, gauge);
-    }
-    /// Linear memory of every plugin with a live store. For a shared plugin,
-    /// keyed by its instance id.
-    pub fn linear_memory_by_plugin(&mut self) -> BTreeMap<PluginId, PluginLinearMemory> {
-        self.linear_memory.by_plugin()
+    pub fn instance_counts(&self) -> BTreeMap<PluginId, (u32, u32)> {
+        let mut counts = BTreeMap::new();
+        for ((plugin_id, _), (_, _, workers)) in &self.plugin_assets {
+            let entry = counts.entry(*plugin_id).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += workers.len() as u32;
+        }
+        for (plugin_id, (_, _, workers)) in &self.shared_assets {
+            counts.insert(*plugin_id, (1, workers.len() as u32));
+        }
+        counts
     }
     /// Whether this plugin instance is loaded and subscribes to
     /// `event_type`: a shared plugin's instance (no client), or a plugin's
@@ -374,11 +415,12 @@ impl PluginMap {
 pub type Subscriptions = HashSet<EventType>;
 
 pub struct PluginEnv {
+    pub lifetime: ComponentLifetime,
+    pub response: std::cell::RefCell<zellij_utils::components::HostResponse>,
     pub plugin_id: PluginId,
     pub plugin: PluginConfig,
     pub permissions: Arc<Mutex<Option<HashSet<PermissionType>>>>,
     pub senders: ThreadSenders,
-    pub wasi_ctx: WasiCtx,
     pub client_id: ClientId,
     #[allow(dead_code)]
     pub plugin_own_data_dir: PathBuf,
@@ -392,12 +434,9 @@ pub struct PluginEnv {
     pub input_pipes_to_block: Arc<Mutex<HashSet<String>>>,
     pub default_mode: InputMode,
     pub subscriptions: Arc<Mutex<Subscriptions>>,
-    pub stdin_pipe: Arc<Mutex<VecDeque<u8>>>,
-    pub stdout_pipe: Arc<Mutex<VecDeque<u8>>>,
     pub keybinds: SharedKeybinds,
     pub intercepting_key_presses: bool,
     pub pending_popup_size: Option<(usize, usize)>,
-    pub store_limits: TrackedStoreLimits,
     pub shared: Option<SharedEnv>,
     /// A worker's environment: it shares its plugin's id and client, but
     /// receives no events.
@@ -484,48 +523,10 @@ impl SharedEnv {
     }
 }
 
-#[derive(Clone)]
-pub struct VecDequeInputStream(pub Arc<Mutex<VecDeque<u8>>>);
-
-impl std::io::Read for VecDequeInputStream {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut inner = self.0.lock().unwrap();
-        let len = std::cmp::min(buf.len(), inner.len());
-        for (i, byte) in inner.drain(0..len).enumerate() {
-            buf[i] = byte;
-        }
-        Ok(len)
-    }
-}
-
-pub struct WriteOutputStream<T>(pub Arc<Mutex<T>>);
-
-impl<T> Clone for WriteOutputStream<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<T: Write + Send + 'static> std::io::Write for WriteOutputStream<T> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let mut inner = self.0.lock().unwrap();
-        inner.write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        let mut inner = self.0.lock().unwrap();
-        inner.flush()
-    }
-}
-
 impl PluginEnv {
     // Get the name (path) of the containing plugin
     pub fn name(&self) -> String {
-        format!(
-            "{} (ID {})",
-            self.plugin.path.display().to_string(),
-            self.plugin_id
-        )
+        format!("{} (ID {})", self.plugin.path.display(), self.plugin_id)
     }
 
     pub fn set_permissions(&mut self, permissions: HashSet<PermissionType>) {
@@ -560,43 +561,96 @@ pub enum AtomicEvent {
     Resize,
 }
 
-fn built_against_0_45(store: &Store<PluginEnv>, instance: &Instance) -> bool {
-    lacks_contract_marker(&store.data().plugin.location, store, instance)
-}
-
-pub(crate) fn lacks_contract_marker<T>(
-    location: &zellij_utils::input::layout::RunPluginLocation,
-    store: &Store<T>,
-    instance: &Instance,
-) -> bool {
-    use zellij_utils::input::layout::RunPluginLocation;
-    use zellij_utils::plugin_api::released_contract::CONTRACT_MARKER_EXPORT;
-    let built_in = matches!(location, RunPluginLocation::Zellij(_));
-    !built_in && instance.get_export(store, CONTRACT_MARKER_EXPORT).is_none()
+/// Owned host context. It is absent only while the actor owns an invocation.
+pub struct ComponentContext(Option<PluginEnv>);
+impl ComponentContext {
+    pub fn new(env: PluginEnv) -> Self {
+        Self(Some(env))
+    }
+    pub fn env(&self) -> &PluginEnv {
+        self.0.as_ref().expect("actor owns host context")
+    }
+    pub fn env_mut(&mut self) -> &mut PluginEnv {
+        self.0.as_mut().expect("actor owns host context")
+    }
 }
 
 pub struct RunningPlugin {
-    pub store: Store<PluginEnv>,
-    pub instance: Instance,
+    pub lifetime: ComponentLifetime,
+    pub context: ComponentContext,
+    actor: zellij_tile::native::Actor,
     pub rows: usize,
     pub columns: usize,
     next_event_ids: HashMap<AtomicEvent, usize>,
     last_applied_event_ids: HashMap<AtomicEvent, usize>,
-    pub built_against_0_45: bool,
 }
-
 impl RunningPlugin {
-    pub fn new(store: Store<PluginEnv>, instance: Instance, rows: usize, columns: usize) -> Self {
-        let built_against_0_45 = built_against_0_45(&store, &instance);
-        RunningPlugin {
-            store,
-            instance,
+    pub fn new(
+        env: PluginEnv,
+        factory: zellij_utils::components::Factory,
+        rows: usize,
+        columns: usize,
+    ) -> Result<Self> {
+        Ok(Self {
+            lifetime: env.lifetime.clone(),
+            context: ComponentContext::new(env),
+            actor: zellij_tile::native::Actor::new(factory).map_err(|e| anyhow!(e))?,
             rows,
             columns,
             next_event_ids: HashMap::new(),
             last_applied_event_ids: HashMap::new(),
-            built_against_0_45,
+        })
+    }
+    pub fn invoke(
+        &mut self,
+        callback: zellij_utils::components::Callback,
+    ) -> Result<(RenderResponse, Vec<u8>)> {
+        let closing = matches!(
+            &callback,
+            zellij_utils::components::Callback::Update(event, _) if matches!(event.as_ref(), Event::BeforeClose)
+        );
+        if !self.lifetime.is_active() && !closing {
+            return Ok((RenderResponse::Nothing, vec![]));
         }
+        let env = self.context.0.take().expect("nested component invocation");
+        let invocation = self.actor.invoke(callback, Box::new(env));
+        self.context.0 = Some(
+            *invocation
+                .host
+                .into_any()
+                .downcast::<PluginEnv>()
+                .expect("component returned foreign host"),
+        );
+        if !self.lifetime.is_active() {
+            return Ok((RenderResponse::Nothing, vec![]));
+        }
+        invocation
+            .result
+            .map(|render| (render, invocation.output))
+            .map_err(|e| anyhow!(e))
+    }
+    pub fn render(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        slot_id: PluginId,
+        client_id: ClientId,
+    ) -> Result<Vec<u8>> {
+        let (_, bytes) = self.invoke(zellij_utils::components::Callback::Render {
+            rows,
+            cols,
+            slot_id,
+            client_id,
+        })?;
+        // Component println output advances to the start of the next terminal line.
+        let mut rendered = Vec::with_capacity(bytes.len());
+        for byte in bytes {
+            rendered.push(byte);
+            if byte == b'\n' {
+                rendered.push(b'\r');
+            }
+        }
+        Ok(rendered)
     }
     pub fn next_event_id(&mut self, atomic_event: AtomicEvent) -> usize {
         let current_event_id = *self.next_event_ids.get(&atomic_event).unwrap_or(&0);
@@ -621,80 +675,130 @@ impl RunningPlugin {
         }
     }
     pub fn update_keybinds(&mut self, keybinds: SharedKeybinds) {
-        self.store.data_mut().keybinds = keybinds;
+        self.context.env_mut().keybinds = keybinds;
     }
     pub fn update_default_mode(&mut self, default_mode: InputMode) {
-        self.store.data_mut().default_mode = default_mode;
+        self.context.env_mut().default_mode = default_mode;
     }
     pub fn update_default_shell(&mut self, default_shell: Option<TerminalAction>) {
-        self.store.data_mut().default_shell = default_shell;
+        self.context.env_mut().default_shell = default_shell;
     }
     pub fn update_layout_dir(&mut self, layout_dir: Option<PathBuf>) {
-        self.store.data_mut().layout_dir = layout_dir;
+        self.context.env_mut().layout_dir = layout_dir;
     }
     pub fn intercepting_key_presses(&self) -> bool {
-        self.store.data().intercepting_key_presses
+        self.context.env().intercepting_key_presses
     }
 }
 
-#[cfg(test)]
-mod released_contract_detection_tests {
-    use super::lacks_contract_marker;
-    use std::path::PathBuf;
-    use wasmi::{Engine, Linker, Module, Store};
-    use zellij_utils::data::PluginTag;
-    use zellij_utils::input::layout::RunPluginLocation;
-    use zellij_utils::plugin_api::released_contract::CONTRACT_MARKER_EXPORT;
-
-    fn module_exporting(names: &[&str]) -> Vec<u8> {
-        let mut exports = vec![names.len() as u8];
-        for name in names {
-            exports.push(name.len() as u8);
-            exports.extend_from_slice(name.as_bytes());
-            exports.extend_from_slice(&[0, 0]);
+impl PluginEnv {
+    pub fn respond(&self, response: zellij_utils::components::HostResponse) -> Result<()> {
+        *self.response.borrow_mut() = response;
+        Ok(())
+    }
+}
+impl zellij_utils::components::Host for PluginEnv {
+    fn command(
+        &mut self,
+        command: zellij_utils::data::PluginCommand,
+    ) -> zellij_utils::components::HostResponse {
+        self.response.replace(Default::default());
+        super::zellij_exports::run_plugin_command(self, command);
+        self.response.take()
+    }
+    fn log(&mut self, message: &str) {
+        log::info!(target: "zellij_server::components", "{}: {}", self.name(), message);
+    }
+    fn paths(&self) -> zellij_utils::components::ComponentPaths {
+        zellij_utils::components::ComponentPaths {
+            host: self
+                .plugin_cwd
+                .ancestors()
+                .last()
+                .unwrap_or(std::path::Path::new("/"))
+                .to_path_buf(),
+            cwd: self.plugin_cwd.clone(),
+            data: self.plugin_own_data_dir.clone(),
+            cache: self.plugin_own_cache_dir.clone(),
+            tmp: zellij_utils::consts::ZELLIJ_TMP_DIR.to_path_buf(),
         }
-        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-        bytes.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
-        bytes.extend_from_slice(&[3, 2, 1, 0]);
-        bytes.push(7);
-        bytes.push(exports.len() as u8);
-        bytes.extend(exports);
-        bytes.extend_from_slice(&[10, 4, 1, 2, 0, 0x0b]);
-        bytes
     }
-
-    fn lacks_marker(location: RunPluginLocation, exports: &[&str]) -> bool {
-        let engine = Engine::default();
-        let module = Module::new(&engine, &module_exporting(exports)[..]).expect("valid module");
-        let mut store = Store::new(&engine, ());
-        let instance = Linker::<()>::new(&engine)
-            .instantiate_and_start(&mut store, &module)
-            .expect("instantiates");
-        lacks_contract_marker(&location, &store, &instance)
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
+        self
     }
+}
 
+impl Drop for PluginMap {
+    fn drop(&mut self) {
+        for lifetime in self
+            .lifetimes
+            .values()
+            .chain(self.shared_lifetimes.values())
+        {
+            lifetime.invalidate();
+        }
+    }
+}
+
+pub type RunningPluginEntry = (
+    PluginId,
+    ClientId,
+    Arc<Mutex<RunningPlugin>>,
+    Arc<Mutex<Subscriptions>>,
+);
+
+pub type RunningPluginAndSubscriptions = (Arc<Mutex<RunningPlugin>>, Arc<Mutex<Subscriptions>>);
+#[cfg(test)]
+mod native_lifetime_tests {
+    use super::*;
+    use std::time::Duration;
+    use zellij_utils::channels::{self, SenderWithContext};
+    use zellij_utils::components::{Callback, Component};
+    struct HeldRender;
+    impl Component for HeldRender {
+        fn call(&mut self, callback: Callback) -> RenderResponse {
+            if matches!(callback, Callback::Render { .. }) {
+                let _ = zellij_tile::shim::current_session_last_saved_time();
+                zellij_tile::component_print!("obsolete render");
+            }
+            RenderResponse::Nothing
+        }
+    }
+    fn factory() -> Box<dyn Component> {
+        Box::new(HeldRender)
+    }
     #[test]
-    fn a_plugin_without_the_contract_marker_is_treated_as_built_against_0_45() {
-        let file = RunPluginLocation::File(PathBuf::from("/plugins/old.wasm"));
-        assert!(lacks_marker(
-            file.clone(),
-            &["load", "update", "render", "plugin_version"]
-        ));
-        assert!(!lacks_marker(
-            file,
-            &[
-                "load",
-                "update",
-                "render",
-                "plugin_version",
-                CONTRACT_MARKER_EXPORT
-            ]
-        ));
-    }
-
-    #[test]
-    fn built_in_plugins_are_never_treated_as_built_against_0_45() {
-        let built_in = RunPluginLocation::Zellij(PluginTag::new("status-bar"));
-        assert!(!lacks_marker(built_in, &["load", "update", "render"]));
+    fn retiring_during_a_host_call_discards_render_and_returns_host() {
+        let (to_plugin, receiver) = channels::unbounded();
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.plugin.location = RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new("bars"));
+        env.senders.to_plugin = Some(SenderWithContext::new(to_plugin));
+        let running = Arc::new(Mutex::new(RunningPlugin::new(env, factory, 1, 20).unwrap()));
+        let mut map = PluginMap::default();
+        map.insert(
+            1,
+            1,
+            running.clone(),
+            Default::default(),
+            Default::default(),
+        );
+        let worker = std::thread::spawn({
+            let running = running.clone();
+            move || running.lock().unwrap().render(1, 20, 1, 1).unwrap()
+        });
+        let (instruction, _) = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let crate::plugins::PluginInstruction::GetLastSessionSaveTime { response_channel } =
+            instruction
+        else {
+            panic!("expected real host request")
+        };
+        // Invalidation finishes while the actor's host request is outstanding.
+        map.invalidate_plugin(1);
+        response_channel.send(None).unwrap();
+        assert!(
+            worker.join().unwrap().is_empty(),
+            "retired in-flight output escaped"
+        );
+        assert_eq!(running.lock().unwrap().context.env().plugin_id, 1);
     }
 }

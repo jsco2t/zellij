@@ -61,7 +61,7 @@ fn percent_encode_path(text: &str) -> String {
     encoded
 }
 
-pub const DEFAULT_WEB_SERVER_PORT: u16 = 8082;
+pub const DEFAULT_REMOTE_SERVER_PORT: u16 = 8082;
 pub const CONNECTION_LINE_PREFIX: &str = "zellij-remote";
 
 pub fn normalize_server_url(url: &str) -> Result<String, String> {
@@ -84,7 +84,7 @@ pub fn normalize_server_url(url: &str) -> Result<String, String> {
     }
     let port = match parsed.port() {
         Some(port) => format!(":{}", port),
-        None if !has_scheme => format!(":{}", DEFAULT_WEB_SERVER_PORT),
+        None if !has_scheme => format!(":{}", DEFAULT_REMOTE_SERVER_PORT),
         None => String::new(),
     };
     let host = match parsed.host() {
@@ -160,16 +160,6 @@ impl ConnectionLine {
     }
 }
 
-pub fn web_access_allowed(read_only: bool, shared: bool, sharing_disabled: bool) -> bool {
-    if sharing_disabled {
-        false
-    } else if read_only {
-        shared
-    } else {
-        true
-    }
-}
-
 pub fn same_fingerprint(a: &str, b: &str) -> bool {
     let hex = |text: &str| -> String {
         text.chars()
@@ -178,15 +168,6 @@ pub fn same_fingerprint(a: &str, b: &str) -> bool {
             .collect()
     };
     !hex(a).is_empty() && hex(a) == hex(b)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-pub struct LocalWebServer {
-    pub running: bool,
-    pub url: Option<String>,
-    pub fingerprint: Option<String>,
-    pub loopback_only: bool,
-    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -255,7 +236,6 @@ impl RemoteSessionSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct RemoteSessionSummary {
     pub name: String,
-    pub web_clients_allowed: bool,
     pub tab_count: usize,
     pub pane_count: usize,
     pub connected_clients: usize,
@@ -290,42 +270,15 @@ pub struct RemoteServerInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-pub struct IncomingConnection {
-    pub id: String,
-    pub token_name: String,
-    pub read_only: bool,
-    pub address: String,
-    pub kind: String,
-    pub session: Option<String>,
-    pub connected_secs: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-pub struct IncomingToken {
-    pub name: String,
-    pub read_only: bool,
-    pub created_at: String,
-    pub last_seen: Option<String>,
-    pub connections: Vec<IncomingConnection>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct RemoteConnections {
     pub servers: Vec<RemoteServerInfo>,
-    pub incoming: Vec<IncomingToken>,
-    pub web_server_running: bool,
     pub notice: Option<String>,
-    pub new_token: Option<NewToken>,
     #[serde(default)]
     pub busy: Option<String>,
     #[serde(default)]
     pub pending_trust: Option<PendingTrust>,
     #[serde(default)]
     pub outcome: Option<RemoteOutcome>,
-    #[serde(default)]
-    pub local_server: LocalWebServer,
-    #[serde(default)]
-    pub shared_sessions: std::collections::BTreeMap<String, bool>,
     #[serde(default)]
     pub test_result: Option<RemoteOutcome>,
 }
@@ -363,13 +316,6 @@ impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "<hidden>")
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-pub struct NewToken {
-    pub name: String,
-    pub token: String,
-    pub read_only: bool,
 }
 
 impl RemoteConnections {
@@ -426,12 +372,6 @@ pub enum RemoteCommand {
     TestServer {
         url: String,
     },
-    StartWebServer,
-    StopWebServer,
-    SetSharing {
-        session: String,
-        share: bool,
-    },
     ForgetServer {
         url: String,
     },
@@ -451,17 +391,6 @@ pub enum RemoteCommand {
         url: String,
         polling: bool,
     },
-    BlockToken {
-        name: String,
-    },
-    DisconnectConnection {
-        id: String,
-    },
-    CreateToken {
-        name: Option<String>,
-        read_only: bool,
-    },
-    DismissNewToken,
     Attention {
         url: String,
         action: RemoteAttentionAction,
@@ -518,17 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn sharing_limits_read_only_tokens_and_disabled_refuses_everyone() {
-        assert!(web_access_allowed(false, false, false));
-        assert!(web_access_allowed(false, true, false));
-        assert!(!web_access_allowed(false, false, true));
-        assert!(web_access_allowed(true, true, false));
-        assert!(!web_access_allowed(true, false, false));
-        assert!(!web_access_allowed(true, true, true));
-    }
-
-    #[test]
-    fn a_bare_host_gets_https_and_the_web_server_port() {
+    fn a_bare_host_gets_https_and_the_remote_server_port() {
         assert_eq!(
             normalize_server_url("box.lan").unwrap(),
             "https://box.lan:8082"
@@ -620,6 +539,17 @@ mod tests {
             ..Default::default()
         };
         assert!(plugins_only.live_pane().is_none());
+    }
+
+    #[test]
+    fn external_session_lists_accept_legacy_server_metadata() {
+        let response: RemoteSessionListResponse = serde_json::from_str(
+            r#"{"read_only":true,"sessions":[{"name":"work","web_clients_allowed":true,"tab_count":2,"pane_count":3,"connected_clients":1,"creation_secs_ago":20}]}"#,
+        ).unwrap();
+        assert!(response.read_only);
+        assert_eq!(response.sessions[0].name, "work");
+        assert_eq!(response.sessions[0].tab_count, 2);
+        assert_eq!(response.sessions[0].pane_count, 3);
     }
 
     #[test]

@@ -142,7 +142,7 @@ fn a_restart_only_setting_is_written_to_the_file_on_save() {
 
     zellij.send_stdin(&keys::ctrl('a'));
     zellij.wait_until("save reported with a restart note", |grid_snapshot| {
-        grid_snapshot.contains("Restart Zellij to apply: Scrollback lines")
+        grid_snapshot.contains("Restart Tessera to apply: Scrollback lines")
     });
 
     let written = std::fs::read_to_string(&config_file_path).unwrap();

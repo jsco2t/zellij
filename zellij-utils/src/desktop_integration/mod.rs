@@ -4,22 +4,21 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 pub mod com;
-#[cfg(not(target_family = "wasm"))]
+
 pub mod desktop_entry;
 #[cfg(target_os = "macos")]
 pub mod icns;
 #[cfg(target_os = "macos")]
 pub mod macos_bundle;
-#[cfg(not(target_family = "wasm"))]
+
 pub mod platform;
 #[cfg(windows)]
 pub mod terminal_command;
 
-#[cfg(not(target_family = "wasm"))]
 pub const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/logo128.png");
-#[cfg(not(target_family = "wasm"))]
+
 pub const ICON_PNG_256: &[u8] = include_bytes!("../../assets/icons/logo256.png");
-#[cfg(not(target_family = "wasm"))]
+
 pub const ICON_PNG_512: &[u8] = include_bytes!("../../assets/icons/logo512.png");
 
 pub const STATE_FILE_NAME: &str = "desktop_integration.json";
@@ -46,7 +45,7 @@ pub fn windows_app_icon_path(cache_dir: &std::path::Path, name: &str) -> PathBuf
     cache_dir.join(format!("{}.png", name))
 }
 
-pub const REMOTE_WARNING: &str = "The window opens on the computer running Zellij.";
+pub const REMOTE_WARNING: &str = "The window opens on the computer running Tessera.";
 
 pub const DESKTOP_OVERRIDE_ENV: &str = "ZELLIJ_DESKTOP_INTEGRATION";
 
@@ -118,7 +117,7 @@ pub fn plan_setup(status: &Status, actions: SetupActions) -> SetupPlan {
             plan.explain(
                 status,
                 &[Item::CopyBinary],
-                "Copy Zellij to a permanent folder",
+                "Copy Tessera to a permanent folder",
             );
         }
     }
@@ -133,7 +132,7 @@ pub fn plan_setup(status: &Status, actions: SetupActions) -> SetupPlan {
             plan.explain(
                 status,
                 &[Item::DefaultTerminal],
-                "Make Zellij your default terminal",
+                "Make Tessera your default terminal",
             );
         }
     }
@@ -154,11 +153,11 @@ pub fn plan_setup(status: &Status, actions: SetupActions) -> SetupPlan {
         plan.install.insert(0, Item::CopyBinary);
         plan.notes
             .push(if status.environment.platform == Platform::Windows {
-                "Copying Zellij to a permanent folder first, so the Start menu and \"Open Zellij \
+                "Copying Tessera to a permanent folder first, so the Start menu and \"Open Tessera \
              here\" run that copy"
                     .to_owned()
             } else {
-                "Copying Zellij to a permanent folder first, so the desktop entry and the default \
+                "Copying Tessera to a permanent folder first, so the desktop entry and the default \
              terminal run that copy"
                     .to_owned()
             });
@@ -173,7 +172,7 @@ pub fn plan_setup(status: &Status, actions: SetupActions) -> SetupPlan {
             .any(|item| status.item(*item).map(|s| s.installed).unwrap_or(false));
         if removable.is_empty() && present {
             plan.refused.push(
-                "Uninstall the desktop entry: it was not installed by Zellij, so it is left alone"
+                "Uninstall the desktop entry: it was not installed by Tessera, so it is left alone"
                     .to_owned(),
             );
         } else if removable.is_empty() {
@@ -231,7 +230,7 @@ pub fn window_welcome_points(only_missing: bool) -> Vec<String> {
                 .to_owned(),
         );
         lines.push(
-            "Right-click Zellij's icon in the app menu or taskbar for Show Inbox and Show \
+            "Right-click Tessera's icon in the app menu or taskbar for Show Inbox and Show \
              Sessions."
                 .to_owned(),
         );
@@ -241,10 +240,10 @@ pub fn window_welcome_points(only_missing: bool) -> Vec<String> {
 
 pub fn tiling_wm_commands() -> [(&'static str, &'static str); 3] {
     [
-        ("zellij terminal", "open a new window"),
-        ("zellij terminal --inbox", "show or hide the inbox"),
+        ("tessera terminal", "open a new window"),
+        ("tessera terminal --inbox", "show or hide the inbox"),
         (
-            "zellij terminal --sessions",
+            "tessera terminal --sessions",
             "show or hide the session list",
         ),
     ]
@@ -273,9 +272,9 @@ impl Item {
         match self {
             Item::Launcher => "Desktop entry",
             Item::DefaultTerminal => "Default terminal",
-            Item::CopyBinary => "Copy of Zellij in a permanent folder",
+            Item::CopyBinary => "Copy of Tessera in a permanent folder",
             Item::StartMenu => "Start menu shortcut",
-            Item::ExplorerItem => "\"Open Zellij here\" in Explorer",
+            Item::ExplorerItem => "\"Open Tessera here\" in Explorer",
         }
     }
     /// Whether the item exists on the platform at all, rather than being one another platform
@@ -319,7 +318,7 @@ pub struct ItemStatus {
     pub target: Option<PathBuf>,
     #[serde(default)]
     pub removes: Vec<String>,
-    /// Shown instead of the item's usual name, e.g. "Zellij.app".
+    /// Shown instead of the item's usual name, e.g. "Tessera.app".
     #[serde(default)]
     pub display_name: Option<String>,
 }
@@ -414,7 +413,7 @@ pub struct RepairOffer {
 impl RepairOffer {
     pub fn message(&self) -> String {
         format!(
-            "Your Zellij launcher points to {}, which no longer exists. Point it at this copy ({})?",
+            "Your Tessera launcher points to {}, which no longer exists. Point it at this copy ({})?",
             self.missing.display(),
             self.current.display()
         )
@@ -434,7 +433,7 @@ impl Status {
     pub fn item(&self, item: Item) -> Option<&ItemStatus> {
         self.items.iter().find(|status| status.item == item)
     }
-    /// Whether Zellij can remove this item. Also true for ours when an update is waiting.
+    /// Whether Tessera can remove this item. Also true for ours when an update is waiting.
     pub fn removable(&self, item: Item) -> bool {
         self.item(item)
             .map(|status| {
@@ -499,9 +498,9 @@ pub struct Outcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
-    Status(Status),
+    Status(Box<Status>),
     Applied(Vec<Outcome>),
-    Done(IntegrationState),
+    Done(Box<IntegrationState>),
     Error(String),
 }
 
@@ -551,7 +550,7 @@ pub struct WindowsRecord {
     pub start_menu: Option<PathBuf>,
     pub explorer_item: bool,
     pub jump_list: bool,
-    /// The folder Zellij added to the user's PATH, so that only Zellij takes it away again.
+    /// The folder Tessera added to the user's PATH, so that only Tessera takes it away again.
     #[serde(default)]
     pub added_to_path: Option<PathBuf>,
 }
@@ -582,7 +581,7 @@ impl IntegrationState {
         self.flags.insert(flag);
     }
     pub fn reminders_allowed(&self, reminders: &ReminderContext) -> bool {
-        if reminders.inside_desktop_terminal || reminders.web_client {
+        if reminders.inside_desktop_terminal {
             return false;
         }
         if !reminders.show_startup_tips && !reminders.show_release_notes {
@@ -627,10 +626,8 @@ pub struct ReminderContext {
     pub show_startup_tips: bool,
     pub show_release_notes: bool,
     pub inside_desktop_terminal: bool,
-    pub web_client: bool,
 }
 
-#[cfg(not(target_family = "wasm"))]
 mod storage {
     use super::*;
     use std::io::Write;
@@ -703,23 +700,21 @@ mod storage {
             state.apply(request);
             state.clone()
         }) {
-            Ok(state) => Response::Done(state),
+            Ok(state) => Response::Done(Box::new(state)),
             Err(e) => Response::Error(format!("{} could not be written: {}", path.display(), e)),
         }
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
 pub use storage::*;
 
-#[cfg(not(target_family = "wasm"))]
 pub mod location {
     use super::*;
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    pub const MARKER_KEY: &str = "X-Zellij-Installed";
-    pub const FINGERPRINT_KEY: &str = "X-Zellij-Fingerprint";
+    pub const MARKER_KEY: &str = "X-Tessera-Installed";
+    pub const FINGERPRINT_KEY: &str = "X-Tessera-Fingerprint";
 
     pub fn entry_values(text: &str) -> BTreeMap<String, String> {
         let mut values = BTreeMap::new();
@@ -1049,12 +1044,12 @@ pub mod location {
 
     pub fn place_note(place: Place) -> String {
         match place {
-            Place::Downloads => "Zellij is running from your Downloads folder.".to_owned(),
+            Place::Downloads => "Tessera is running from your Downloads folder.".to_owned(),
             Place::Temporary => {
-                "Zellij is running from a temporary folder that may be emptied.".to_owned()
+                "Tessera is running from a temporary folder that may be emptied.".to_owned()
             },
-            Place::Removable => "Zellij is running from a removable drive.".to_owned(),
-            Place::Elsewhere => "This copy of Zellij isn't on your PATH.".to_owned(),
+            Place::Removable => "Tessera is running from a removable drive.".to_owned(),
+            Place::Elsewhere => "This copy of Tessera isn't on your PATH.".to_owned(),
         }
     }
 
@@ -1175,11 +1170,11 @@ pub mod location {
 
         #[test]
         fn a_launcher_written_by_zellij_keeps_an_intact_marker_until_edited() {
-            let body = "[Desktop Entry]\nName=Zellij\nTryExec=/gone/zellij\n";
+            let body = "[Desktop Entry]\nName=Tessera\nTryExec=/gone/tessera\n";
             let text = marked(body);
             assert!(has_marker(&text));
             assert!(marker_intact(&text));
-            let edited = text.replace("Name=Zellij", "Name=Mine");
+            let edited = text.replace("Name=Tessera", "Name=Mine");
             assert!(has_marker(&edited));
             assert!(!marker_intact(&edited));
             assert!(!marker_intact(body));
@@ -1188,11 +1183,11 @@ pub mod location {
         #[test]
         fn package_manager_paths_are_recognised() {
             for (path, expected) in [
-                ("/nix/store/abc-zellij/bin/zellij", Some("Nix")),
-                ("/usr/bin/zellij", Some("your package manager")),
-                ("/home/linuxbrew/.linuxbrew/bin/zellij", Some("Homebrew")),
-                ("/usr/local/bin/zellij", None),
-                ("/home/me/.local/bin/zellij", None),
+                ("/nix/store/abc-tessera/bin/tessera", Some("Nix")),
+                ("/usr/bin/tessera", Some("your package manager")),
+                ("/home/linuxbrew/.linuxbrew/bin/tessera", Some("Homebrew")),
+                ("/usr/local/bin/tessera", None),
+                ("/home/me/.local/bin/tessera", None),
             ] {
                 assert_eq!(
                     package_manager_for(Path::new(path), None).as_deref(),
@@ -1203,7 +1198,7 @@ pub mod location {
             }
             assert_eq!(
                 package_manager_for(
-                    Path::new("/opt/brew/bin/zellij"),
+                    Path::new("/opt/brew/bin/tessera"),
                     Some(Path::new("/opt/brew"))
                 )
                 .as_deref(),
@@ -1225,22 +1220,22 @@ pub mod location {
                 program_files: vec![PathBuf::from(r"C:\Program Files")],
             };
             for (path, expected) in [
-                (r"C:\Users\me\.cargo\bin\zellij.exe", Some("cargo install")),
+                (r"C:\Users\me\.cargo\bin\tessera.exe", Some("cargo install")),
                 (
-                    r"C:\Users\me\scoop\apps\zellij\current\zellij.exe",
+                    r"C:\Users\me\scoop\apps\tessera\current\tessera.exe",
                     Some("Scoop"),
                 ),
-                (r"c:\users\ME\Scoop\shims\zellij.exe", Some("Scoop")),
+                (r"c:\users\ME\Scoop\shims\tessera.exe", Some("Scoop")),
                 (
-                    r"C:\ProgramData\chocolatey\lib\zellij\tools\zellij.exe",
+                    r"C:\ProgramData\chocolatey\lib\tessera\tools\tessera.exe",
                     Some("Chocolatey"),
                 ),
                 (
-                    r"C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\Zellij_x\zellij.exe",
+                    r"C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\Zellij_x\tessera.exe",
                     Some("winget"),
                 ),
-                (r"C:\Users\me\Downloads\zellij.exe", None),
-                (r"C:\Program Files\Zellij\zellij.exe", None),
+                (r"C:\Users\me\Downloads\tessera.exe", None),
+                (r"C:\Program Files\Tessera\tessera.exe", None),
             ] {
                 assert_eq!(
                     windows_package_manager_for(Path::new(path), &roots).as_deref(),
@@ -1250,13 +1245,16 @@ pub mod location {
                 );
             }
             assert_eq!(
-                windows_system_folder_for(Path::new(r"C:\Program Files\Zellij\zellij.exe"), &roots)
-                    .as_deref(),
+                windows_system_folder_for(
+                    Path::new(r"C:\Program Files\Tessera\tessera.exe"),
+                    &roots
+                )
+                .as_deref(),
                 Some(r"a system folder (C:\Program Files)")
             );
             assert_eq!(
                 windows_system_folder_for(
-                    Path::new(r"C:\Users\me\code\target\release\zellij.exe"),
+                    Path::new(r"C:\Users\me\code\target\release\tessera.exe"),
                     &roots
                 ),
                 None
@@ -1291,22 +1289,26 @@ pub mod location {
             let temporary = vec![PathBuf::from("/tmp")];
             assert_eq!(
                 place_of(
-                    Path::new("/home/me/Downloads/zellij"),
+                    Path::new("/home/me/Downloads/tessera"),
                     Some(&downloads),
                     &temporary
                 ),
                 Place::Downloads
             );
             assert_eq!(
-                place_of(Path::new("/tmp/x/zellij"), Some(&downloads), &temporary),
+                place_of(Path::new("/tmp/x/tessera"), Some(&downloads), &temporary),
                 Place::Temporary
             );
             assert_eq!(
-                place_of(Path::new("/media/usb/zellij"), Some(&downloads), &temporary),
+                place_of(
+                    Path::new("/media/usb/tessera"),
+                    Some(&downloads),
+                    &temporary
+                ),
                 Place::Removable
             );
             assert_eq!(
-                place_of(Path::new("/srv/zellij"), Some(&downloads), &temporary),
+                place_of(Path::new("/srv/tessera"), Some(&downloads), &temporary),
                 Place::Elsewhere
             );
         }
@@ -1314,9 +1316,9 @@ pub mod location {
         #[test]
         fn the_repair_prompt_needs_every_condition() {
             let dir = tempfile::tempdir().unwrap();
-            let running = dir.path().join("zellij");
+            let running = dir.path().join("tessera");
             std::fs::write(&running, b"binary").unwrap();
-            let missing = dir.path().join("moved").join("zellij");
+            let missing = dir.path().join("moved").join("tessera");
             let body = format!(
                 "[Desktop Entry]\nExec={} terminal\nTryExec={}\n",
                 missing.display(),
@@ -1353,9 +1355,9 @@ pub mod location {
         #[test]
         fn the_launcher_prefers_the_path_zellij_was_started_from() {
             let dir = tempfile::tempdir().unwrap();
-            let store = dir.path().join("store-zellij");
+            let store = dir.path().join("store-tessera");
             std::fs::write(&store, b"binary").unwrap();
-            let profile = dir.path().join("profile-zellij");
+            let profile = dir.path().join("profile-tessera");
             #[cfg(unix)]
             std::os::unix::fs::symlink(&store, &profile).unwrap();
             #[cfg(not(unix))]
@@ -1383,7 +1385,6 @@ mod tests {
             show_startup_tips: true,
             show_release_notes: true,
             inside_desktop_terminal: false,
-            web_client: false,
         }
     }
 
@@ -1403,8 +1404,8 @@ mod tests {
         let mut state = IntegrationState::default();
         state.set(Flag::ExitLineShown);
         state.launcher = Some(LauncherRecord {
-            path: PathBuf::from("/home/me/.local/share/applications/dev.zellij.Zellij.desktop"),
-            binary: PathBuf::from("/home/me/.local/bin/zellij"),
+            path: PathBuf::from("/home/me/.local/share/applications/org.tessera.Tessera.desktop"),
+            binary: PathBuf::from("/home/me/.local/bin/tessera"),
             fingerprint: "abc".to_owned(),
         });
         save_to(&path, &state).unwrap();
@@ -1484,10 +1485,6 @@ mod tests {
             inside_desktop_terminal: true,
             ..context()
         }));
-        assert!(!state.reminders_allowed(&ReminderContext {
-            web_client: true,
-            ..context()
-        }));
     }
 
     #[test]
@@ -1546,7 +1543,7 @@ mod tests {
         assert_eq!(plan.notes.len(), 1);
         assert!(plan.notes[0].contains("permanent folder first"));
         let without_a_copy = status_with(vec![
-            ItemStatus::already(Item::CopyBinary, "Installed by Nix at /nix/store/zellij"),
+            ItemStatus::already(Item::CopyBinary, "Installed by Nix at /nix/store/tessera"),
             offered(Item::Launcher),
         ]);
         let plan = plan_setup(
@@ -1596,10 +1593,10 @@ mod tests {
         let status = status_with(vec![
             ItemStatus::already(
                 Item::CopyBinary,
-                "Zellij is already installed at /usr/bin/zellij",
+                "Tessera is already installed at /usr/bin/tessera",
             ),
             ItemStatus::unavailable(Item::Launcher, "Not available over SSH"),
-            ItemStatus::already(Item::DefaultTerminal, "Zellij is the default terminal"),
+            ItemStatus::already(Item::DefaultTerminal, "Tessera is the default terminal"),
         ]);
         let plan = plan_setup(
             &status,
@@ -1612,8 +1609,8 @@ mod tests {
         );
         assert!(plan.install.is_empty() && plan.remove.is_empty());
         assert_eq!(plan.notes.len(), 3);
-        assert!(plan.notes[0].contains("already installed at /usr/bin/zellij"));
-        assert!(plan.notes[1].contains("Zellij is the default terminal"));
+        assert!(plan.notes[0].contains("already installed at /usr/bin/tessera"));
+        assert!(plan.notes[1].contains("Tessera is the default terminal"));
         assert!(plan.notes[2].contains("nothing to remove"));
         assert_eq!(plan.refused.len(), 1);
         assert!(plan.refused[0].contains("Not available over SSH"));
@@ -1644,7 +1641,7 @@ mod tests {
             ..ours(Item::Launcher)
         }
         .with_upgrade(Upgrade {
-            path: PathBuf::from("/Users/me/Applications/Zellij.app"),
+            path: PathBuf::from("/Users/me/Applications/Tessera.app"),
             from: "0.46.0".to_owned(),
             to: "0.46.1".to_owned(),
             same_version: false,
@@ -1671,9 +1668,9 @@ mod tests {
         if cfg!(windows) {
             return;
         }
-        assert!(location::system_folder_for(Path::new("/usr/local/bin/zellij")).is_some());
-        assert!(location::system_folder_for(Path::new("/opt/zellij/zellij")).is_some());
-        assert!(location::system_folder_for(Path::new("/home/me/code/target/zellij")).is_none());
+        assert!(location::system_folder_for(Path::new("/usr/local/bin/tessera")).is_some());
+        assert!(location::system_folder_for(Path::new("/opt/tessera/tessera")).is_some());
+        assert!(location::system_folder_for(Path::new("/home/me/code/target/tessera")).is_none());
     }
 
     #[test]
@@ -1684,8 +1681,8 @@ mod tests {
             dir.path().join("b"),
             dir.path().join("c"),
         );
-        std::fs::write(&a, b"zellij").unwrap();
-        std::fs::write(&b, b"zellij").unwrap();
+        std::fs::write(&a, b"tessera").unwrap();
+        std::fs::write(&b, b"tessera").unwrap();
         std::fs::write(&c, b"zelliJ").unwrap();
         assert!(location::same_contents(&a, &b));
         assert!(!location::same_contents(&a, &c));
@@ -1694,9 +1691,9 @@ mod tests {
 
     #[test]
     fn versions_are_read_from_the_version_output() {
-        assert_eq!(version_number("zellij 0.43.1"), Some(vec![0, 43, 1]));
+        assert_eq!(version_number("tessera 0.43.1"), Some(vec![0, 43, 1]));
         assert_eq!(version_number("0.45.0-dev"), Some(vec![0, 45, 0]));
-        assert!(version_number("zellij 0.44.0") < version_number("zellij 0.45.0"));
+        assert!(version_number("tessera 0.44.0") < version_number("tessera 0.45.0"));
         assert_eq!(version_number("garbage"), None);
     }
 

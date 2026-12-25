@@ -11,7 +11,7 @@ fn roundtrip(message: &Message) -> Message {
 #[test]
 fn a_call_with_every_kind_of_value_survives_encoding() {
     let body = vec![
-        Value::str("zellij"),
+        Value::str("tessera"),
         Value::U32(7),
         Value::Bool(true),
         Value::I32(-3),

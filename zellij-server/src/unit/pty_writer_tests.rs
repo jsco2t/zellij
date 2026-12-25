@@ -1,3 +1,4 @@
+type PtyWriteLog = Arc<Mutex<Vec<(u32, Vec<u8>)>>>;
 use super::*;
 use crate::os_input_output::{AsyncReader, ServerOsApi};
 use crate::panes::PaneId;
@@ -32,7 +33,7 @@ struct MockServerOsApi {
     /// Controls how each terminal behaves on write.
     write_behavior: Arc<Mutex<HashMap<u32, WriteBehavior>>>,
     /// Log of (terminal_id, bytes) for each successful write.
-    write_log: Arc<Mutex<Vec<(u32, Vec<u8>)>>>,
+    write_log: PtyWriteLog,
 }
 
 impl MockServerOsApi {
@@ -181,12 +182,15 @@ fn make_test_bus(
     let sender_with_ctx = SenderWithContext::new(sender);
     let bus = Bus::new(
         vec![receiver],
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
+        crate::thread_bus::ThreadSenders {
+            to_screen: None,
+            to_pty: None,
+            to_plugin: None,
+            to_server: None,
+            to_pty_writer: None,
+            to_background_jobs: None,
+            ..Default::default()
+        },
         Some(Box::new(mock)),
     );
     (bus, sender_with_ctx)

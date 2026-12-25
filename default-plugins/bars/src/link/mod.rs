@@ -142,7 +142,7 @@ impl Link {
     fn handle_pane_update(&mut self, pane_manifest: &PaneManifest) {
         let mut current_panes: HashSet<PaneId> = HashSet::new();
 
-        for (_tab_index, panes) in &pane_manifest.panes {
+        for panes in pane_manifest.panes.values() {
             for pane_info in panes {
                 if !pane_info.is_plugin {
                     let pane_id = PaneId::Terminal(pane_info.id);
@@ -211,7 +211,7 @@ impl Link {
             pipe_message_to_plugin(
                 MessageToPlugin::new("filepicker")
                     .with_plugin_url("filepicker")
-                    .new_plugin_instance_should_have_pane_title(&format!(
+                    .new_plugin_instance_should_have_pane_title(format!(
                         "Browse: {}",
                         absolute_path.display()
                     ))
@@ -242,8 +242,11 @@ impl Link {
         } else {
             PathBuf::from(expanded)
         };
-        let host_path =
-            Path::new("/host").join(absolute_path.strip_prefix("/").unwrap_or(&absolute_path));
+        let host_path = if absolute_path.is_absolute() {
+            absolute_path.clone()
+        } else {
+            zellij_tile::native::paths().cwd.join(&absolute_path)
+        };
         let metadata = std::fs::metadata(&host_path).ok()?;
         Some((absolute_path, metadata))
     }
@@ -267,8 +270,8 @@ impl Link {
     }
 
     fn scan_and_store_dir_entries(&mut self, pane_id: PaneId, cwd: &Path) {
-        let host_path = Path::new("/host").join(cwd.strip_prefix("/").unwrap_or(cwd));
-        let dir_entries = scan_directory(&host_path);
+        let host_path = cwd;
+        let dir_entries = scan_directory(host_path);
         self.pane_dir_entries.insert(pane_id, dir_entries);
     }
 
@@ -324,13 +327,11 @@ fn scan_directory(path: &Path) -> Vec<String> {
         Ok(rd) => rd,
         Err(_) => return entries,
     };
-    for entry in read_dir {
-        if let Ok(entry) = entry {
-            if let Some(name) = entry.file_name().to_str() {
-                entries.push(name.to_owned());
-                if entries.len() > MAX_DIR_ENTRIES {
-                    return Vec::new();
-                }
+    for entry in read_dir.flatten() {
+        if let Some(name) = entry.file_name().to_str() {
+            entries.push(name.to_owned());
+            if entries.len() > MAX_DIR_ENTRIES {
+                return Vec::new();
             }
         }
     }

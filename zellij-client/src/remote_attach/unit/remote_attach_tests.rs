@@ -7,7 +7,6 @@ use std::time::Duration;
 use zellij_utils::remote_session_tokens;
 
 // Mock server infrastructure
-#[cfg(feature = "web_server_capability")]
 mod mock_server {
     use super::*;
     use axum::{
@@ -242,7 +241,6 @@ mod mock_server {
     }
 }
 
-#[cfg(feature = "web_server_capability")]
 mod tls_mock_server {
     use super::mock_server::MockRemoteServerState;
     use axum::routing::{get, post};
@@ -367,7 +365,6 @@ fn cleanup_test_db(server_url: &str) {
 }
 
 // Tests
-#[cfg(feature = "web_server_capability")]
 mod tests {
     use super::mock_server::*;
     use super::*;
@@ -384,13 +381,15 @@ mod tests {
             attach_to_remote_session(
                 runtime,
                 &remote_session_url,
-                token,
-                remember,
-                forget,
-                None,
-                true, // insecure for tests
+                crate::remote_attach::RemoteAttachOptions {
+                    token,
+                    remember,
+                    forget,
+                    ca_cert: None,
+                    insecure: true,
+                    prompting: crate::remote_attach::Prompting::Interactive,
+                },
                 crate::remote_attach::ClientDeclaration::default(),
-                crate::remote_attach::Prompting::Interactive,
             )
         })
         .await
@@ -771,7 +770,7 @@ mod tests {
     // 1. The HTTP auth step (isahc/curl) uses a separate TLS stack that was
     //    not changed by this migration — it is tested by the non-TLS tests above.
     // 2. attach_to_remote_session opens the SQLite session-token database,
-    //    which can cause I/O contention with web_client tests that use a
+    //    which can cause I/O contention with transport tests that use a
     //    different SQLite database in the same directory.
     //
     // Each test seeds a session directly in the mock server state and
@@ -929,23 +928,5 @@ mod tests {
         );
 
         tls_mock_server::shutdown_server(handle, server_task).await;
-    }
-}
-
-// Tests that don't require the web_server_capability feature
-#[cfg(not(feature = "web_server_capability"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_url_parsing_without_server() {
-        // Basic URL parsing tests that don't require a server
-        let result = extract_session_name("https://example.com/my-session");
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), "my-session");
-
-        let result = extract_server_url("https://example.com:8080/session?foo=bar");
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), "https://example.com:8080");
     }
 }

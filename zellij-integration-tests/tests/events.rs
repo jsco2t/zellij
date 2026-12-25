@@ -47,7 +47,7 @@ fn start_listening(zellij: &TestSession, args: &[&str]) -> CliOutputHandle {
 }
 
 fn first_terminal_pane_id(events: &CliOutputHandle) -> String {
-    let initial_state = wait_for_event(&events, "initial state", |e| is_event(e, "initial_state"));
+    let initial_state = wait_for_event(events, "initial state", |e| is_event(e, "initial_state"));
     initial_state["panes"]
         .as_array()
         .unwrap()

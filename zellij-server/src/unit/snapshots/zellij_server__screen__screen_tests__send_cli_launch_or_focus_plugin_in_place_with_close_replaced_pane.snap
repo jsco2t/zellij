@@ -13,8 +13,10 @@ Some(
         RunPlugin(
             RunPlugin {
                 _allow_exec_host_cmd: false,
-                location: File(
-                    "/path/to/fake/plugin",
+                location: Zellij(
+                    PluginTag(
+                        "fixture-plugin-for-tests",
+                    ),
                 ),
                 configuration: PluginUserConfiguration(
                     {},

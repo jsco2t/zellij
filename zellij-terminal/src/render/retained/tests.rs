@@ -16,7 +16,7 @@ fn cache() -> GlyphCache {
 fn refreshed(scene: &mut RetainedScene, state: &TerminalState, cache: &mut GlyphCache) {
     scene.refresh(
         SceneInputs {
-            state: state,
+            state,
             phase: BlinkPhase::On,
             paints: &Paints::default(),
             cursor: CursorOptions::default(),

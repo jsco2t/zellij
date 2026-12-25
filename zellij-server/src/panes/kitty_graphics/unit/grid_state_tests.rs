@@ -60,6 +60,13 @@ fn test_placement(y: isize, height: usize) -> KittyPlacement {
 }
 
 #[test]
+fn scale_rgba_zero_dimensions_are_empty() {
+    for (sw, sh, dw, dh) in [(0, 1, 1, 1), (1, 0, 1, 1), (1, 1, 0, 1), (1, 1, 1, 0)] {
+        assert!(scale_rgba(&rgba_pixel(123), sw, sh, dw, dh).is_empty());
+    }
+}
+
+#[test]
 fn scale_rgba_identity() {
     let src = raster(&[10, 20, 30, 40]);
     let out = scale_rgba(&src, 2, 2, 2, 2);

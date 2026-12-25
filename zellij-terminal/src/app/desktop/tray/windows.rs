@@ -29,7 +29,7 @@ use crate::app::policy::model::{MenuState, TrayState};
 
 const CALLBACK: u32 = WM_APP + 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
-const CLASS_NAME: &str = "ZellijTrayWindow";
+const CLASS_NAME: &str = "TesseraTrayWindow";
 
 struct WinState {
     events: TrayEvents,

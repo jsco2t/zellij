@@ -33,7 +33,7 @@ pub struct LayoutApplier<'a> {
     terminal_emulator_colors: Rc<RefCell<Palette>>,
     terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
-    connected_clients: Rc<RefCell<HashMap<ClientId, bool>>>,
+    connected_clients: Rc<RefCell<HashMap<ClientId, ()>>>,
     style: Style,
     display_area: Rc<RefCell<Size>>, // includes all panes (including eg. the status bar and tab bar in the default layout)
     tiled_panes: &'a mut TiledPanes,
@@ -52,41 +52,44 @@ pub struct LayoutApplier<'a> {
 
 impl<'a> LayoutApplier<'a> {
     pub fn new(
-        viewport: &Rc<RefCell<Viewport>>,
-        senders: &ThreadSenders,
-        sixel_image_store: &Rc<RefCell<SixelImageStore>>,
-        kitty_image_store: &Rc<RefCell<KittyImageStore>>,
-        link_handler: &Rc<RefCell<LinkHandler>>,
-        terminal_emulator_colors: &Rc<RefCell<Palette>>,
-        terminal_emulator_color_codes: &Rc<RefCell<HashMap<usize, String>>>,
-        character_cell_size: &Rc<RefCell<Option<SizeInPixels>>>,
-        connected_clients: &Rc<RefCell<HashMap<ClientId, bool>>>,
-        style: &Style,
-        display_area: &Rc<RefCell<Size>>, // includes all panes (including eg. the status bar and tab bar in the default layout)
-        tiled_panes: &'a mut TiledPanes,
-        floating_panes: &'a mut FloatingPanes,
+        shared: LayoutApplierShared,
+        targets: LayoutTargets<'a>,
+        appearance: crate::panes::GridAppearance,
+        protocols: crate::panes::GridProtocols,
         pane_frame_style: PaneFrameStyle,
-        focus_pane_id: &'a mut Option<PaneId>,
-        os_api: &Box<dyn ServerOsApi>,
-        debug: bool,
-        arrow_fonts: bool,
-        styled_underlines: bool,
-        osc8_hyperlinks: bool,
-        explicitly_disable_kitty_keyboard_protocol: bool,
         blocking_terminal: Option<(u32, NotificationEnd)>,
     ) -> Self {
-        let viewport = viewport.clone();
-        let senders = senders.clone();
-        let sixel_image_store = sixel_image_store.clone();
-        let kitty_image_store = kitty_image_store.clone();
-        let link_handler = link_handler.clone();
-        let terminal_emulator_colors = terminal_emulator_colors.clone();
-        let terminal_emulator_color_codes = terminal_emulator_color_codes.clone();
-        let character_cell_size = character_cell_size.clone();
-        let connected_clients = connected_clients.clone();
-        let style = style.clone();
-        let display_area = display_area.clone();
-        let os_api = os_api.clone();
+        let LayoutApplierShared {
+            viewport,
+            senders,
+            grid: resources,
+            connected_clients,
+            display_area,
+            os_api,
+        } = shared;
+        let crate::panes::GridResources {
+            sixel_image_store,
+            kitty_image_store,
+            link_handler,
+            terminal_emulator_colors,
+            terminal_emulator_color_codes,
+            character_cell_size,
+        } = resources;
+        let crate::panes::GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        } = appearance;
+        let crate::panes::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        } = protocols;
+        let LayoutTargets {
+            tiled_panes,
+            floating_panes,
+            focus_pane_id,
+        } = targets;
         LayoutApplier {
             viewport,
             senders,
@@ -119,13 +122,16 @@ impl<'a> LayoutApplier<'a> {
     }
     pub fn apply_layout(
         &mut self,
-        layout: TiledPaneLayout,
-        floating_panes_layout: Vec<FloatingPaneLayout>,
-        new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: HashMap<RunPluginOrAlias, Vec<u32>>,
+        application: crate::tab::LayoutApplication,
         client_id: ClientId,
     ) -> Result<(bool, HashMap<usize, StackListOrientation>)> {
+        let crate::tab::LayoutApplication {
+            layout,
+            floating_panes_layout,
+            new_terminal_ids,
+            new_floating_terminal_ids,
+            mut new_plugin_ids,
+        } = application;
         // true => should_show_floating_panes
         let hide_floating_panes = layout.hide_floating_panes;
         let result = self
@@ -157,19 +163,25 @@ impl<'a> LayoutApplier<'a> {
         self.unload_unused_plugin_ids(&new_plugin_ids);
         let (layout_has_floating_panes, stack_orientations) = result?;
         let should_show_floating_panes = layout_has_floating_panes && !hide_floating_panes;
-        return Ok((should_show_floating_panes, stack_orientations));
+        Ok((should_show_floating_panes, stack_orientations))
     }
     pub fn override_layout(
         &mut self,
-        tiled_panes_layout: TiledPaneLayout,
-        floating_panes_layout: Vec<FloatingPaneLayout>,
-        new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: HashMap<RunPluginOrAlias, Vec<u32>>,
-        retain_existing_terminal_panes: bool,
-        retain_existing_plugin_panes: bool,
+        application: crate::tab::LayoutApplication,
+        retain: crate::tab::RetainPanes,
         client_id: ClientId,
     ) -> Result<(bool, HashMap<usize, StackListOrientation>)> {
+        let crate::tab::LayoutApplication {
+            layout: tiled_panes_layout,
+            floating_panes_layout,
+            new_terminal_ids,
+            new_floating_terminal_ids,
+            mut new_plugin_ids,
+        } = application;
+        let crate::tab::RetainPanes {
+            terminal: retain_existing_terminal_panes,
+            plugin: retain_existing_plugin_panes,
+        } = retain;
         // true => should_show_floating_panes
         let hide_floating_panes = tiled_panes_layout.hide_floating_panes;
         let result = self
@@ -201,7 +213,7 @@ impl<'a> LayoutApplier<'a> {
         self.unload_unused_plugin_ids(&new_plugin_ids);
         let (layout_has_floating_panes, stack_orientations) = result?;
         let should_show_floating_panes = layout_has_floating_panes && !hide_floating_panes;
-        return Ok((should_show_floating_panes, stack_orientations));
+        Ok((should_show_floating_panes, stack_orientations))
     }
     pub fn apply_tiled_panes_layout_to_existing_panes(
         &mut self,
@@ -212,8 +224,8 @@ impl<'a> LayoutApplier<'a> {
         let mut existing_tab_state = ExistingTabState::new(self.tiled_panes.drain());
 
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
@@ -275,7 +287,7 @@ impl<'a> LayoutApplier<'a> {
         &mut self,
         tiled_panes_layout: &TiledPaneLayout,
         mut new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
+        new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
         retain_existing_terminal_panes: bool,
         retain_existing_plugin_panes: bool,
         client_id: ClientId,
@@ -286,8 +298,8 @@ impl<'a> LayoutApplier<'a> {
         let mut existing_tab_state = ExistingTabState::new(self.tiled_panes.drain());
 
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
@@ -322,15 +334,15 @@ impl<'a> LayoutApplier<'a> {
 
         let position_result = self.position_new_panes(
             &mut new_terminal_ids,
-            &mut new_plugin_ids,
+            new_plugin_ids,
             &mut positions_left_without_exact_matches,
         );
 
         // we do this because we have to add the remaining tiled pane ids ONLY AFTER positioning
         // the new panes, otherwise the layout might get borked
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
@@ -405,17 +417,14 @@ impl<'a> LayoutApplier<'a> {
         &self,
         layout: &TiledPaneLayout,
         has_existing_panes: bool,
-    ) -> Result<(
-        Vec<(TiledPaneLayout, PaneGeom)>,
-        HashMap<usize, StackListOrientation>,
-    )> {
+    ) -> Result<FlattenedLayout> {
         let free_space = self.total_space_for_tiled_panes();
         let tiled_panes_count = if has_existing_panes {
             Some(self.tiled_panes.visible_panes_count())
         } else {
             None
         };
-        let focus_layout_if_not_focused = if has_existing_panes { false } else { true };
+        let focus_layout_if_not_focused = !has_existing_panes;
         let mut stack_orientations = HashMap::new();
         let mut positions_in_layout = layout
             .position_panes_in_space(
@@ -439,10 +448,10 @@ impl<'a> LayoutApplier<'a> {
                 )
             })
             .map_err(|e| anyhow!(e))?;
-        let mut logical_position = 0;
-        for (_layout, position_and_size) in positions_in_layout.iter_mut() {
+        for (logical_position, (_layout, position_and_size)) in
+            positions_in_layout.iter_mut().enumerate()
+        {
             position_and_size.logical_position = Some(logical_position);
-            logical_position += 1;
         }
         Ok((positions_in_layout, stack_orientations))
     }
@@ -450,10 +459,10 @@ impl<'a> LayoutApplier<'a> {
         &mut self,
         layout: TiledPaneLayout,
         mut new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
+        new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
         client_id: ClientId,
     ) -> Result<HashMap<usize, StackListOrientation>> {
-        let err_context = || format!("failed to apply tiled panes layout");
+        let err_context = || "failed to apply tiled panes layout".to_string();
         let (mut positions_in_layout, stack_orientations) = self.flatten_layout(&layout, false)?;
         let run_instructions_without_a_location = self.position_run_instructions_to_ignore(
             &layout.run_instructions_to_ignore,
@@ -461,7 +470,7 @@ impl<'a> LayoutApplier<'a> {
         );
         let (focus_pane_id, pane_ids_expanded_in_stack) = self.position_new_panes(
             &mut new_terminal_ids,
-            &mut new_plugin_ids,
+            new_plugin_ids,
             &mut positions_in_layout,
         )?;
         self.handle_run_instructions_without_a_location(
@@ -479,7 +488,7 @@ impl<'a> LayoutApplier<'a> {
     }
     fn position_run_instructions_to_ignore(
         &mut self,
-        run_instructions_to_ignore: &Vec<Option<Run>>,
+        run_instructions_to_ignore: &[Option<Run>],
         positions_in_layout: &mut Vec<(TiledPaneLayout, PaneGeom)>,
     ) -> Vec<Option<Run>> {
         // here we try to find rooms for the panes that are already running (represented by
@@ -488,7 +497,7 @@ impl<'a> LayoutApplier<'a> {
         // (the new layout has a pane with None as its run instruction, eg. just `pane` in the
         // layout)
         let mut run_instructions_without_a_location = vec![];
-        for run_instruction in run_instructions_to_ignore.clone().drain(..) {
+        for run_instruction in run_instructions_to_ignore.to_owned().drain(..) {
             if self
                 .place_running_pane_in_exact_match_location(&run_instruction, positions_in_layout)
             {
@@ -526,8 +535,8 @@ impl<'a> LayoutApplier<'a> {
                 let pid = match self.new_tiled_plugin_pane(
                     run,
                     new_plugin_ids,
-                    &position_and_size,
-                    &layout,
+                    position_and_size,
+                    layout,
                 ) {
                     Ok(pid) => pid,
                     Err(e) => {
@@ -538,15 +547,15 @@ impl<'a> LayoutApplier<'a> {
                 if layout.is_expanded_in_stack {
                     pane_ids_expanded_in_stack.push(PaneId::Plugin(pid));
                 }
-                set_focus_pane_id(&layout, PaneId::Plugin(pid));
+                set_focus_pane_id(layout, PaneId::Plugin(pid));
             } else if !new_terminal_ids.is_empty() {
                 // there are still panes left to fill, use the pids we received in this method
                 let (pid, hold_for_command) = new_terminal_ids.remove(0);
-                self.new_terminal_pane(pid, &hold_for_command, &position_and_size, &layout)?;
+                self.new_terminal_pane(pid, &hold_for_command, position_and_size, layout)?;
                 if layout.is_expanded_in_stack {
                     pane_ids_expanded_in_stack.push(PaneId::Terminal(pid));
                 }
-                set_focus_pane_id(&layout, PaneId::Terminal(pid));
+                set_focus_pane_id(layout, PaneId::Terminal(pid));
             }
         }
         Ok((focus_pane_id, pane_ids_expanded_in_stack))
@@ -576,34 +585,47 @@ impl<'a> LayoutApplier<'a> {
         position_and_size: &PaneGeom,
         layout: &TiledPaneLayout,
     ) -> Result<u32> {
-        let err_context = || format!("Failed to start new plugin pane");
+        let err_context = || "Failed to start new plugin pane".to_string();
         let pane_title = run.location_string();
         let pid = new_plugin_ids
             .get_mut(&run)
             .and_then(|ids| ids.pop())
             .with_context(err_context)?;
+        let send_plugin_instructions = self
+            .senders
+            .to_plugin
+            .as_ref()
+            .with_context(err_context)?
+            .clone();
         let mut new_plugin = PluginPane::new(
-            pid,
-            *position_and_size,
-            self.senders
-                .to_plugin
-                .as_ref()
-                .with_context(err_context)?
-                .clone(),
-            pane_title,
-            layout.name.clone().unwrap_or_default(),
-            self.sixel_image_store.clone(),
-            self.kitty_image_store.clone(),
-            self.terminal_emulator_colors.clone(),
-            self.terminal_emulator_color_codes.clone(),
-            self.link_handler.clone(),
-            self.character_cell_size.clone(),
-            self.connected_clients.borrow().keys().copied().collect(),
-            self.style,
-            layout.run.clone(),
-            self.debug,
-            self.arrow_fonts,
-            self.styled_underlines,
+            crate::panes::PluginPaneInit {
+                pid,
+                position_and_size: *position_and_size,
+                title: pane_title,
+                pane_name: layout.name.clone().unwrap_or_default(),
+                currently_connected_clients: self
+                    .connected_clients
+                    .borrow()
+                    .keys()
+                    .copied()
+                    .collect(),
+                invoked_with: layout.run.clone(),
+            },
+            send_plugin_instructions,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                link_handler: self.link_handler.clone(),
+                character_cell_size: self.character_cell_size.clone(),
+                sixel_image_store: self.sixel_image_store.clone(),
+                kitty_image_store: self.kitty_image_store.clone(),
+            },
+            crate::panes::grid::GridAppearance {
+                style: self.style,
+                debug: self.debug,
+                arrow_fonts: self.arrow_fonts,
+                styled_underlines: self.styled_underlines,
+            },
         );
         if let Some(pane_initial_contents) = &layout.pane_initial_contents {
             new_plugin.handle_pty_bytes(pane_initial_contents.as_bytes().into());
@@ -627,34 +649,47 @@ impl<'a> LayoutApplier<'a> {
         floating_pane_layout: &FloatingPaneLayout,
     ) -> Result<Option<PaneId>> {
         let mut pid_to_focus = None;
-        let err_context = || format!("Failed to create new floating plugin pane");
+        let err_context = || "Failed to create new floating plugin pane".to_string();
         let pane_title = run.location_string();
         let pid = new_plugin_ids
             .get_mut(&run)
             .and_then(|ids| ids.pop())
             .with_context(err_context)?;
+        let send_plugin_instructions = self
+            .senders
+            .to_plugin
+            .as_ref()
+            .with_context(err_context)?
+            .clone();
         let mut new_pane = PluginPane::new(
-            pid,
-            position_and_size,
-            self.senders
-                .to_plugin
-                .as_ref()
-                .with_context(err_context)?
-                .clone(),
-            pane_title,
-            floating_pane_layout.name.clone().unwrap_or_default(),
-            self.sixel_image_store.clone(),
-            self.kitty_image_store.clone(),
-            self.terminal_emulator_colors.clone(),
-            self.terminal_emulator_color_codes.clone(),
-            self.link_handler.clone(),
-            self.character_cell_size.clone(),
-            self.connected_clients.borrow().keys().copied().collect(),
-            self.style,
-            floating_pane_layout.run.clone(),
-            self.debug,
-            self.arrow_fonts,
-            self.styled_underlines,
+            crate::panes::PluginPaneInit {
+                pid,
+                position_and_size,
+                title: pane_title,
+                pane_name: floating_pane_layout.name.clone().unwrap_or_default(),
+                currently_connected_clients: self
+                    .connected_clients
+                    .borrow()
+                    .keys()
+                    .copied()
+                    .collect(),
+                invoked_with: floating_pane_layout.run.clone(),
+            },
+            send_plugin_instructions,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                link_handler: self.link_handler.clone(),
+                character_cell_size: self.character_cell_size.clone(),
+                sixel_image_store: self.sixel_image_store.clone(),
+                kitty_image_store: self.kitty_image_store.clone(),
+            },
+            crate::panes::grid::GridAppearance {
+                style: self.style,
+                debug: self.debug,
+                arrow_fonts: self.arrow_fonts,
+                styled_underlines: self.styled_underlines,
+            },
         );
         if let Some(pane_initial_contents) = &floating_pane_layout.pane_initial_contents {
             new_pane.handle_pty_bytes(pane_initial_contents.as_bytes().into());
@@ -689,7 +724,7 @@ impl<'a> LayoutApplier<'a> {
     ) -> Result<Option<PaneId>> {
         let mut pane_id_to_focus = None;
         let next_terminal_position =
-            get_next_terminal_position(&self.tiled_panes, &self.floating_panes);
+            get_next_terminal_position(self.tiled_panes, self.floating_panes);
         let initial_title = match &floating_pane_layout.run {
             Some(Run::Command(run_command)) => Some(run_command.to_string()),
             _ => None,
@@ -765,7 +800,7 @@ impl<'a> LayoutApplier<'a> {
         layout: &TiledPaneLayout,
     ) -> Result<()> {
         let next_terminal_position =
-            get_next_terminal_position(&self.tiled_panes, &self.floating_panes);
+            get_next_terminal_position(self.tiled_panes, self.floating_panes);
         let initial_title = match &layout.run {
             Some(Run::Command(run_command)) => Some(run_command.to_string()),
             _ => None,
@@ -876,14 +911,13 @@ impl<'a> LayoutApplier<'a> {
         &mut self,
         mut floating_panes_layout: Vec<FloatingPaneLayout>,
         new_floating_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
+        new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
     ) -> Result<bool> {
         let layout_has_floating_panes = !floating_panes_layout.is_empty();
 
-        let mut logical_position = 0;
-        for floating_pane_layout in floating_panes_layout.iter_mut() {
+        for (logical_position, floating_pane_layout) in floating_panes_layout.iter_mut().enumerate()
+        {
             floating_pane_layout.logical_position = Some(logical_position);
-            logical_position += 1;
         }
 
         let floating_panes_layout = floating_panes_layout.iter();
@@ -892,7 +926,7 @@ impl<'a> LayoutApplier<'a> {
         for floating_pane_layout in floating_panes_layout {
             let position_and_size = self
                 .floating_panes
-                .position_floating_pane_layout_or_fill_viewport(&floating_pane_layout);
+                .position_floating_pane_layout_or_fill_viewport(floating_pane_layout);
             let pid_to_focus = if floating_pane_layout.already_running {
                 self.floating_panes.set_geom_for_pane_with_run(
                     floating_pane_layout.run.clone(),
@@ -902,9 +936,9 @@ impl<'a> LayoutApplier<'a> {
             } else if let Some(Run::Plugin(run)) = floating_pane_layout.run.clone() {
                 self.new_floating_plugin_pane(
                     run,
-                    &mut new_plugin_ids,
+                    new_plugin_ids,
                     position_and_size,
-                    &floating_pane_layout,
+                    floating_pane_layout,
                 )
                 .unwrap_or_else(|e| {
                     Err::<(), _>(e).non_fatal();
@@ -941,19 +975,18 @@ impl<'a> LayoutApplier<'a> {
     }
     pub fn apply_floating_panes_layout_to_existing_panes(
         &mut self,
-        floating_panes_layout: &Vec<FloatingPaneLayout>,
+        floating_panes_layout: &[FloatingPaneLayout],
     ) -> Result<bool> {
         let layout_has_floating_panes = self.floating_panes.has_panes();
-        let mut positions_in_layout = floating_panes_layout.clone();
-        let mut logical_position = 0;
-        for floating_pane_layout in positions_in_layout.iter_mut() {
+        let mut positions_in_layout = floating_panes_layout.to_owned();
+        let next_logical_position = positions_in_layout.len();
+        for (logical_position, floating_pane_layout) in positions_in_layout.iter_mut().enumerate() {
             floating_pane_layout.logical_position = Some(logical_position);
-            logical_position += 1;
         }
         let mut existing_tab_state = ExistingTabState::new(self.floating_panes.drain());
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
@@ -1000,7 +1033,7 @@ impl<'a> LayoutApplier<'a> {
 
         // here we apply positioning on a best-effort basis to any remaining panes we've got (these
         // are panes that exist in the tab state but not in the desired layout)
-        pane_applier.handle_remaining_floating_pane_ids(existing_tab_state, logical_position);
+        pane_applier.handle_remaining_floating_pane_ids(existing_tab_state, next_logical_position);
         pane_applier.finalize_floating_panes_state();
         self.floating_panes.discard_state_of_missing_panes();
 
@@ -1012,26 +1045,25 @@ impl<'a> LayoutApplier<'a> {
     }
     pub fn override_floating_panes_layout_for_existing_panes(
         &mut self,
-        floating_panes_layout: &Vec<FloatingPaneLayout>,
+        floating_panes_layout: &[FloatingPaneLayout],
         new_terminal_ids: Vec<(u32, HoldForCommand)>,
-        mut new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
+        new_plugin_ids: &mut HashMap<RunPluginOrAlias, Vec<u32>>,
         retain_existing_terminal_panes: bool,
         retain_existing_plugin_panes: bool,
     ) -> Result<bool> {
         let layout_has_floating_panes = !floating_panes_layout.is_empty();
-        let mut positions_in_layout = floating_panes_layout.clone();
-        let mut logical_position = 0;
-        for floating_pane_layout in positions_in_layout.iter_mut() {
+        let mut positions_in_layout = floating_panes_layout.to_owned();
+        let next_logical_position = positions_in_layout.len();
+        for (logical_position, floating_pane_layout) in positions_in_layout.iter_mut().enumerate() {
             floating_pane_layout.logical_position = Some(logical_position);
-            logical_position += 1;
         }
         self.floating_panes.unset_fullscreen();
         let mut existing_tab_state = ExistingTabState::new(self.floating_panes.drain());
         let mut positions_left = vec![];
 
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
@@ -1069,7 +1101,7 @@ impl<'a> LayoutApplier<'a> {
             let pid_to_focus = if let Some(Run::Plugin(run)) = floating_pane_layout.run.clone() {
                 self.new_floating_plugin_pane(
                     run,
-                    &mut new_plugin_ids,
+                    new_plugin_ids,
                     position_and_size,
                     &floating_pane_layout,
                 )
@@ -1100,12 +1132,12 @@ impl<'a> LayoutApplier<'a> {
         // we do this because we have to add the remaining tiled pane ids ONLY AFTER positioning
         // the new panes, otherwise the layout might get borked
         let mut pane_applier = PaneApplier::new(
-            &mut self.tiled_panes,
-            &mut self.floating_panes,
+            self.tiled_panes,
+            self.floating_panes,
             &self.senders,
             &self.character_cell_size,
         );
-        pane_applier.handle_remaining_floating_pane_ids(existing_tab_state, logical_position);
+        pane_applier.handle_remaining_floating_pane_ids(existing_tab_state, next_logical_position);
 
         self.floating_panes.discard_state_of_missing_panes();
         if let Some(focused_floating_pane) = focused_floating_pane {
@@ -1354,11 +1386,10 @@ impl ExistingTabState {
         if let Some(current_pane_id_with_same_logical_position) =
             self.find_pane_id_with_same_logical_position(&candidates, logical_position)
         {
-            return self
-                .existing_panes
-                .remove(&current_pane_id_with_same_logical_position);
+            self.existing_panes
+                .remove(&current_pane_id_with_same_logical_position)
         } else {
-            return None;
+            None
         }
     }
     pub fn find_and_extract_pane(
@@ -1369,11 +1400,10 @@ impl ExistingTabState {
         if let Some(current_pane_id_with_same_logical_position) =
             self.find_pane_id_with_same_logical_position(&candidates, logical_position)
         {
-            return self
-                .existing_panes
-                .remove(&current_pane_id_with_same_logical_position);
+            self.existing_panes
+                .remove(&current_pane_id_with_same_logical_position)
         } else {
-            match candidates.iter().next().map(|(pid, _p)| *pid).copied() {
+            match candidates.first().map(|(pid, _p)| *pid).copied() {
                 Some(first_candidate) => self.existing_panes.remove(&first_candidate),
                 None => None,
             }
@@ -1385,22 +1415,26 @@ impl ExistingTabState {
     pub fn remove_pane(&mut self, pane_id: &PaneId) -> Option<Box<dyn Pane>> {
         self.existing_panes.remove(pane_id)
     }
-    fn pane_candidates(&self) -> Vec<(&PaneId, &Box<dyn Pane>)> {
-        let mut candidates: Vec<_> = self.existing_panes.iter().collect();
+    fn pane_candidates(&self) -> Vec<(&PaneId, &dyn Pane)> {
+        let mut candidates: Vec<_> = self
+            .existing_panes
+            .iter()
+            .map(|(id, pane)| (id, pane.as_ref()))
+            .collect();
         candidates.sort_by(|(a_id, a), (b_id, b)| {
             let a_logical_position = a.position_and_size().logical_position;
             let b_logical_position = b.position_and_size().logical_position;
             if a_logical_position != b_logical_position {
                 a_logical_position.cmp(&b_logical_position)
             } else {
-                a_id.cmp(&b_id)
+                a_id.cmp(b_id)
             }
         });
         candidates
     }
     fn find_pane_id_with_same_contents(
         &self,
-        candidates: &Vec<(&PaneId, &Box<dyn Pane>)>,
+        candidates: &[(&PaneId, &dyn Pane)],
         run: &Option<Run>,
         pane_logical_position: Option<usize>,
     ) -> Option<PaneId> {
@@ -1419,22 +1453,20 @@ impl ExistingTabState {
                 .copied()
                 .or_else(|| {
                     panes_with_same_contents
-                        .iter()
-                        .next()
+                        .first()
                         .map(|(pid, _p)| *pid)
                         .copied()
                 })
         } else {
             panes_with_same_contents
-                .iter()
-                .next()
+                .first()
                 .map(|(pid, _p)| *pid)
                 .copied()
         }
     }
     fn find_pane_id_with_same_logical_position(
         &self,
-        candidates: &Vec<(&PaneId, &Box<dyn Pane>)>,
+        candidates: &[(&PaneId, &dyn Pane)],
         logical_position: Option<usize>,
     ) -> Option<PaneId> {
         candidates
@@ -1611,4 +1643,24 @@ impl<'a> PaneApplier<'a> {
             pane.set_title(pane_title.into());
         }
     }
+}
+
+pub type FlattenedLayout = (
+    Vec<(TiledPaneLayout, PaneGeom)>,
+    HashMap<usize, StackListOrientation>,
+);
+
+pub struct LayoutTargets<'a> {
+    pub tiled_panes: &'a mut TiledPanes,
+    pub floating_panes: &'a mut FloatingPanes,
+    pub focus_pane_id: &'a mut Option<PaneId>,
+}
+
+pub struct LayoutApplierShared {
+    pub viewport: Rc<RefCell<Viewport>>,
+    pub senders: ThreadSenders,
+    pub grid: crate::panes::GridResources,
+    pub connected_clients: Rc<RefCell<HashMap<ClientId, ()>>>,
+    pub display_area: Rc<RefCell<Size>>,
+    pub os_api: Box<dyn ServerOsApi>,
 }

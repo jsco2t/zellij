@@ -16,7 +16,7 @@ pub fn test(sh: &Shell, flags: flags::Test) -> anyhow::Result<()> {
             release: false,
             no_plugins: false,
             plugins_only: true,
-            no_web: flags.no_web,
+
             args: vec![],
         },
     )
@@ -49,9 +49,7 @@ pub fn test(sh: &Shell, flags: flags::Test) -> anyhow::Result<()> {
     }
 
     let mut excluded: Vec<&str> = Vec::new();
-    if flags.no_web {
-        excluded.push(metadata::WEB_FEATURE);
-    }
+
     if flags.no_terminal {
         excluded.push(metadata::TERMINAL_FEATURE);
     }
@@ -97,10 +95,7 @@ pub fn test(sh: &Shell, flags: flags::Test) -> anyhow::Result<()> {
         check_features_are_optional(sh, &cargo, &excluded, &[metadata::TERMINAL_FEATURE])
             .context(err_context)?;
     }
-    if !flags.no_web {
-        check_features_are_optional(sh, &cargo, &excluded, &[metadata::WEB_FEATURE])
-            .context(err_context)?;
-    }
+
     check_features_are_optional(sh, &cargo, &excluded, metadata::PACKAGING_FEATURES)
         .context(err_context)?;
 

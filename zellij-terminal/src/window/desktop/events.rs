@@ -52,7 +52,7 @@ impl ApplicationHandler<Wake> for Desktop {
                 }
             },
             Wake::Window(key, crate::window::WindowWake::Finished(Ending::Switched(to))) => {
-                self.switched(event_loop, key, to)
+                self.switched(event_loop, key, *to)
             },
             Wake::Window(key, wake) => {
                 let verdict = match self.windows.get_mut(&key) {

@@ -2,7 +2,7 @@
 source: zellij-integration-tests/tests/close_confirmation.rs
 expression: without_session_number(&normalized(&shown))
 ---
- Zellij (test)  Tab #1  + 
+ Tessera (test)  Tab #1  + 
 $
                           ╭─ Close this window? ────────────────────────────────────────────╮
                           │                                                                 │

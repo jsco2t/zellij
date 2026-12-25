@@ -1,6 +1,6 @@
-//! Builds and installs Zellij.app.
+//! Builds and installs Tessera.app.
 //!
-//! The app's executable has to be zellij itself, not a script that runs it, or macOS won't show
+//! The app's executable has to be tessera itself, not a script that runs it, or macOS won't show
 //! the menu-bar icon. It also has to be signed with the app's id, or notifications are refused.
 //! So we copy the binary into the bundle and ad-hoc sign it.
 
@@ -12,23 +12,23 @@ use anyhow::{bail, Context, Result};
 
 use crate::distribution::{app_id, display_name, distribution};
 
-const BINARY: &str = "zellij";
-const ICON: &str = "zellij.icns";
+const BINARY: &str = "tessera";
+const ICON: &str = "tessera.icns";
 const MINIMUM_SYSTEM_VERSION: &str = "11.0";
 const CODESIGN: &str = "/usr/bin/codesign";
-// Signing modifies the copied binary, so to tell later which zellij the app came from, we keep
+// Signing modifies the copied binary, so to tell later which tessera the app came from, we keep
 // the original's size and mtime in Info.plist.
-const SOURCE_LENGTH_KEY: &str = "ZellijSourceLength";
-const SOURCE_MODIFIED_KEY: &str = "ZellijSourceModified";
+const SOURCE_LENGTH_KEY: &str = "TesseraSourceLength";
+const SOURCE_MODIFIED_KEY: &str = "TesseraSourceModified";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub version: String,
-    /// The zellij the app was made from.
+    /// The tessera the app was made from.
     pub build: Build,
 }
 
-/// Tells builds of zellij apart by file size and mtime (in nanoseconds).
+/// Tells builds of tessera apart by file size and mtime (in nanoseconds).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Build {
     pub len: u64,
@@ -111,7 +111,7 @@ pub fn install(
         if binary.starts_with(&existing) {
             bail!(
                 "{:?} is the copy inside {:?}, so it cannot be installed over itself. Run this \
-                 from the zellij the app should be made from",
+                 from the tessera the app should be made from",
                 binary,
                 bundle
             );
@@ -226,7 +226,7 @@ fn ours_or_absent(bundle: &Path) -> Result<bool> {
     }
     if !is_ours(bundle) {
         bail!(
-            "{:?} exists but is not Zellij's app (its Info.plist does not name {}), so it is \
+            "{:?} exists but is not Tessera's app (its Info.plist does not name {}), so it is \
              left alone. Move it away and try again",
             bundle,
             app_id()
@@ -434,7 +434,7 @@ mod tests {
     impl Rig {
         fn new() -> Self {
             let dir = tempfile::TempDir::new().unwrap();
-            let binary = dir.path().join("bin").join("zellij");
+            let binary = dir.path().join("bin").join("tessera");
             std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
             std::fs::write(&binary, b"first build").unwrap();
             std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -484,10 +484,10 @@ mod tests {
         );
         let contents = bundle.join("Contents");
         assert!(contents.join("Info.plist").is_file());
-        let binary = contents.join("MacOS").join("zellij");
+        let binary = contents.join("MacOS").join("tessera");
         assert_eq!(std::fs::read(&binary).unwrap(), b"first build");
         assert_eq!(binary.metadata().unwrap().mode() & 0o111, 0o111);
-        let icon = std::fs::read(contents.join("Resources").join("zellij.icns")).unwrap();
+        let icon = std::fs::read(contents.join("Resources").join("tessera.icns")).unwrap();
         assert_eq!(&icon[..4], b"icns");
         assert_eq!(
             rig.entries(),
@@ -500,7 +500,7 @@ mod tests {
         let rig = Rig::new();
         let bundle = rig.install().unwrap();
         let plist = std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).unwrap();
-        assert_eq!(plist_string(&plist, "CFBundleExecutable"), Some("zellij"));
+        assert_eq!(plist_string(&plist, "CFBundleExecutable"), Some("tessera"));
         assert_eq!(
             plist_string(&plist, "CFBundleIdentifier"),
             Some(crate::distribution::app_id())
@@ -511,7 +511,7 @@ mod tests {
         );
         assert_eq!(
             plist_string(&plist, "CFBundleIconFile"),
-            Some("zellij.icns")
+            Some("tessera.icns")
         );
         assert_eq!(plist_string(&plist, "CFBundlePackageType"), Some("APPL"));
     }
@@ -575,7 +575,11 @@ mod tests {
         .unwrap();
         let signed = signed.into_inner();
         assert_eq!(signed.len(), 2);
-        assert!(signed[0].ends_with("Contents/MacOS/zellij"), "{:?}", signed);
+        assert!(
+            signed[0].ends_with("Contents/MacOS/tessera"),
+            "{:?}",
+            signed
+        );
         assert_eq!(
             Some(signed[1].as_path()),
             signed[0].ancestors().nth(3),
@@ -587,7 +591,7 @@ mod tests {
     fn reinstalling_replaces_by_rename() {
         let rig = Rig::new();
         let bundle = rig.install().unwrap();
-        let binary = bundle.join("Contents").join("MacOS").join("zellij");
+        let binary = bundle.join("Contents").join("MacOS").join("tessera");
         let held_open = std::fs::File::open(&binary).unwrap();
         let old_inode = held_open.metadata().unwrap().ino();
         std::fs::write(&rig.binary, b"second build").unwrap();
@@ -613,7 +617,7 @@ mod tests {
             anyhow::bail!("codesign said no")
         });
         assert!(result.is_err());
-        let binary = bundle.join("Contents").join("MacOS").join("zellij");
+        let binary = bundle.join("Contents").join("MacOS").join("tessera");
         assert_eq!(std::fs::read(binary).unwrap(), b"first build");
         assert_eq!(
             rig.entries(),
@@ -641,7 +645,7 @@ mod tests {
     fn installing_from_the_copy_inside_the_app_is_refused() {
         let rig = Rig::new();
         let bundle = rig.install().unwrap();
-        let inside = bundle.join("Contents").join("MacOS").join("zellij");
+        let inside = bundle.join("Contents").join("MacOS").join("tessera");
         assert!(install(&rig.applications(), &inside, |_| Ok(())).is_err());
         assert_eq!(std::fs::read(inside).unwrap(), b"first build");
     }
@@ -709,15 +713,15 @@ mod tests {
     #[test]
     fn a_binary_inside_an_app_bundle_is_recognised() {
         assert!(is_inside_a_bundle(Path::new(
-            "/x/Zellij.app/Contents/MacOS/zellij"
+            "/x/Tessera.app/Contents/MacOS/tessera"
         )));
         assert!(is_inside_a_bundle(Path::new(
-            "/Users/me/Applications/Other Name.app/Contents/MacOS/zellij"
+            "/Users/me/Applications/Other Name.app/Contents/MacOS/tessera"
         )));
-        assert!(!is_inside_a_bundle(Path::new("/opt/homebrew/bin/zellij")));
-        assert!(!is_inside_a_bundle(Path::new("/x/Zellij.app/zellij")));
+        assert!(!is_inside_a_bundle(Path::new("/opt/homebrew/bin/tessera")));
+        assert!(!is_inside_a_bundle(Path::new("/x/Tessera.app/tessera")));
         assert!(!is_inside_a_bundle(Path::new(
-            "/x/Zellij/Contents/MacOS/zellij"
+            "/x/Tessera/Contents/MacOS/tessera"
         )));
     }
 
@@ -742,10 +746,10 @@ mod tests {
     #[test]
     fn a_symlink_to_an_app_binary_is_recognised() {
         let dir = tempfile::TempDir::new().unwrap();
-        let inside = dir.path().join("Zellij.app/Contents/MacOS/zellij");
+        let inside = dir.path().join("Tessera.app/Contents/MacOS/tessera");
         std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
-        std::fs::write(&inside, b"zellij").unwrap();
-        let link = dir.path().join("zellij");
+        std::fs::write(&inside, b"tessera").unwrap();
+        let link = dir.path().join("tessera");
         std::os::unix::fs::symlink(&inside, &link).unwrap();
         assert!(is_inside_a_bundle(&link));
     }
@@ -776,10 +780,10 @@ mod tests {
         assert_eq!(
             installed(&rig.applications()).map(|app| app.build),
             build_of(&rig.binary),
-            "a signed app still matches the zellij it was made from"
+            "a signed app still matches the tessera it was made from"
         );
         for path in [
-            bundle.join("Contents").join("MacOS").join("zellij"),
+            bundle.join("Contents").join("MacOS").join("tessera"),
             bundle.clone(),
         ] {
             let output = Command::new(CODESIGN)
@@ -799,7 +803,7 @@ mod tests {
 
     #[test]
     fn codesign_runs_ad_hoc_with_the_app_id() {
-        let command = codesign_command(Path::new("/tmp/Zellij.app"));
+        let command = codesign_command(Path::new("/tmp/Tessera.app"));
         assert_eq!(command.get_program(), CODESIGN);
         let args: Vec<_> = command
             .get_args()
@@ -813,7 +817,7 @@ mod tests {
                 "-",
                 "--identifier",
                 crate::distribution::app_id(),
-                "/tmp/Zellij.app"
+                "/tmp/Tessera.app"
             ]
         );
     }

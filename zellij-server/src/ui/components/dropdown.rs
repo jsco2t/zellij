@@ -18,7 +18,7 @@ pub fn dropdown(
     let disabled = state.flag("d");
     let hovered = state.flag("h");
     let open = state.flag("o");
-    let label = decode_styled(fields.get(0));
+    let label = decode_styled(fields.first());
     let value = fields.get(1).map(|f| decode_text(f)).unwrap_or_default();
     let arrow_override = fields
         .get(2)

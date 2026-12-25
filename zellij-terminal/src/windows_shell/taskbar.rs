@@ -136,7 +136,7 @@ mod tests {
     fn a_pinned_window_relaunches_through_the_window_command_and_cleans_up_after_itself() {
         let _com = Com::initialize().unwrap();
         let window = HiddenWindow::new();
-        let exe = Path::new(r"C:\no\such\zellij.exe");
+        let exe = Path::new(r"C:\no\such\tessera.exe");
 
         let entry = describe_window(window.0, exe).unwrap();
         assert_eq!(
@@ -149,11 +149,11 @@ mod tests {
         );
         assert_eq!(
             window.property(&PKEY_AppUserModel_RelaunchIconResource),
-            r"C:\no\such\zellij.exe,0"
+            r"C:\no\such\tessera.exe,0"
         );
         assert_eq!(
             window.property(&PKEY_AppUserModel_ID),
-            "zellij.terminal",
+            "tessera.terminal",
             "the relaunch properties only count on a window with its own app id"
         );
 

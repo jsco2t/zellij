@@ -58,7 +58,7 @@ impl ZellijPlugin for State {
         if self.initial_cwd != self.file_list_view.path {
             change_host_folder(self.file_list_view.path.clone());
         } else {
-            scan_host_folder(&"/host");
+            scan_host_folder(&self.file_list_view.path);
         }
     }
 
@@ -70,7 +70,7 @@ impl ZellijPlugin for State {
                 should_render = true;
             },
             Event::HostFolderChanged(_new_host_folder) => {
-                scan_host_folder(&"/host");
+                scan_host_folder(&self.file_list_view.path);
                 should_render = true;
             },
             Event::Key(key) => match key.bare_key {
@@ -137,11 +137,9 @@ impl ZellijPlugin for State {
                     self.handle_left_click(line);
                     should_render = true;
                 },
-                Mouse::Hover(line, _) => {
-                    if line >= 0 {
-                        self.handle_mouse_hover(line);
-                        should_render = true;
-                    }
+                Mouse::Hover(line, _) if line >= 0 => {
+                    self.handle_mouse_hover(line);
+                    should_render = true;
                 },
                 _ => {},
             },
@@ -166,9 +164,7 @@ impl ZellijPlugin for State {
             } else {
                 // Filepicker callback mode: send result back to caller.
                 #[allow(unused_variables)]
-                // pipe_id is used inside #[cfg(target_family = "wasm")] block
                 if let PipeSource::Cli(pipe_id) = &pipe_message.source {
-                    #[cfg(target_family = "wasm")]
                     block_cli_pipe_input(pipe_id);
                 }
                 self.handling_filepick_request_from =

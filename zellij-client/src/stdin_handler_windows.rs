@@ -70,7 +70,7 @@ pub(crate) fn enable_vt_input() -> bool {
 ///
 /// `crossterm::terminal::disable_raw_mode()` only adds back LINE_INPUT,
 /// ECHO_INPUT and PROCESSED_INPUT — it never clears ENABLE_MOUSE_INPUT or
-/// ENABLE_VIRTUAL_TERMINAL_INPUT.  If those flags are left set after Zellij
+/// ENABLE_VIRTUAL_TERMINAL_INPUT.  If those flags are left set after Tessera
 /// exits, ConPTY continues to deliver mouse events as VT escape sequences
 /// into the shell's stdin, causing visible garbage like `[555;99;32M`.
 pub(crate) fn restore_vt_input() {

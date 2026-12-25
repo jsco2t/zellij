@@ -321,8 +321,8 @@ pub fn context_menu_statements_against(
 
 fn is_attention_action(action: &ContextMenuAction) -> bool {
     matches!(
-        action,
-        ContextMenuAction::Action(
+        action.as_action(),
+        Some(
             Action::MutePane
                 | Action::MutePaneByPaneId { .. }
                 | Action::IgnorePaneOutput
@@ -551,9 +551,9 @@ mod tests {
         use crate::data::{ClickedPaneAction, ClickedTabAction, Direction, PaneId};
         let close_pane = ContextMenuAction::ClickedPane(ClickedPaneAction::CloseFocus);
         let move_tab = ContextMenuAction::ClickedTab(ClickedTabAction::Move(Direction::Left));
-        let explicit = ContextMenuAction::Action(Action::CloseFocusByPaneId {
+        let explicit = ContextMenuAction::Action(Box::new(Action::CloseFocusByPaneId {
             pane_id: PaneId::Terminal(9),
-        });
+        }));
         assert_eq!(
             close_pane
                 .clone()

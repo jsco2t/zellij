@@ -253,8 +253,8 @@ fn new_pane_routing(
         } else {
             ClientTabIndexOrPaneId::TabIndex(tab_id)
         }
-    } else if (no_focus || near_current_pane) && pane_id.is_some() {
-        ClientTabIndexOrPaneId::PaneId(pane_id.unwrap())
+    } else if let (true, Some(pane_id)) = (no_focus || near_current_pane, pane_id) {
+        ClientTabIndexOrPaneId::PaneId(pane_id)
     } else if no_focus {
         ClientTabIndexOrPaneId::ClientIdNoFocus(client_id)
     } else {
@@ -291,7 +291,7 @@ fn spawns_command_pane(action: &Action) -> bool {
         | Action::NewStackedPane { command, .. }
         | Action::NewTiledPane { command, .. } => command
             .as_ref()
-            .map_or(false, |command| !command.requests_default_shell()),
+            .is_some_and(|command| !command.requests_default_shell()),
         Action::RunInBackground { .. } => true,
         _ => false,
     }
@@ -359,33 +359,6 @@ fn action_submits_input(action: &Action) -> bool {
     }
 }
 
-pub(crate) fn route_action(
-    action: Action,
-    client_id: ClientId,
-    cli_client_id: Option<ClientId>,
-    pane_id: Option<PaneId>,
-    senders: ThreadSenders,
-    default_shell: Option<TerminalAction>,
-    seen_cli_pipes: Option<&mut HashSet<String>>,
-    default_mode: InputMode,
-    os_input: Option<Box<dyn ServerOsApi>>,
-    is_cli_client: bool,
-) -> Result<(bool, Option<ActionCompletionResult>)> {
-    route_action_with_origin(
-        action,
-        client_id,
-        cli_client_id,
-        pane_id,
-        senders,
-        default_shell,
-        seen_cli_pipes,
-        default_mode,
-        os_input,
-        is_cli_client,
-        None,
-    )
-}
-
 pub(crate) fn route_bound_mouse_action(
     action: Action,
     client_id: ClientId,
@@ -404,34 +377,39 @@ pub(crate) fn route_bound_mouse_action(
     } else {
         None
     };
-    route_action_with_origin(
+    route_action(
         action,
-        client_id,
-        None,
-        None,
+        crate::route::ActionOrigin {
+            client_id,
+            cli_client_id: None,
+            pane_id: None,
+            is_cli_client: false,
+            origin_pane_id,
+        },
         senders,
         default_shell,
         None,
         default_mode,
         None,
-        false,
-        origin_pane_id,
     )
 }
 
-fn route_action_with_origin(
+pub(crate) fn route_action(
     action: Action,
-    client_id: ClientId,
-    cli_client_id: Option<ClientId>,
-    pane_id: Option<PaneId>,
+    origin: ActionOrigin,
     senders: ThreadSenders,
     default_shell: Option<TerminalAction>,
     mut seen_cli_pipes: Option<&mut HashSet<String>>,
     default_mode: InputMode,
     os_input: Option<Box<dyn ServerOsApi>>,
-    is_cli_client: bool,
-    origin_pane_id: Option<PaneId>,
 ) -> Result<(bool, Option<ActionCompletionResult>)> {
+    let ActionOrigin {
+        client_id,
+        cli_client_id,
+        pane_id,
+        is_cli_client,
+        origin_pane_id,
+    } = origin;
     let mut should_break = false;
     let err_context = || format!("failed to route action for client {client_id}");
     let action_name = action.to_string();
@@ -1119,8 +1097,7 @@ fn route_action_with_origin(
             tab_id,
         } => {
             let run_cmd = new_pane_terminal_action(run_command, &default_shell);
-            let explicit_pane_id_to_replace: Option<PaneId> = pane_id_to_replace
-                .and_then(|pane_id_to_replace| pane_id_to_replace.try_into().ok());
+            let explicit_pane_id_to_replace: Option<PaneId> = pane_id_to_replace.map(Into::into);
             let pane_id = explicit_pane_id_to_replace.or(pane_id);
             let client_tab_index_or_paneid = if let Some(tab_id) = tab_id {
                 if no_focus {
@@ -1170,8 +1147,7 @@ fn route_action_with_origin(
                         ClientTabIndexOrPaneId::TabIndex(tab_id)
                     },
                 )
-            } else if (no_focus || near_current_pane) && pane_id.is_some() {
-                let pane_id = pane_id.unwrap();
+            } else if let (true, Some(pane_id)) = (no_focus || near_current_pane, pane_id) {
                 (
                     NewPanePlacement::Stacked {
                         pane_id_to_stack_under: Some(pane_id.into()),
@@ -1344,7 +1320,6 @@ fn route_action_with_origin(
             first_pane_unblock_condition,
         } => {
             let shell = default_shell.clone();
-            let is_web_client = false; // actions cannot be initiated directly from the web
 
             // Construct completion_tx conditionally
             let (completion_tx, block_on_first_terminal) = if let Some(condition) =
@@ -1368,7 +1343,7 @@ fn route_action_with_origin(
                     initial_panes,
                     block_on_first_terminal,
                     should_change_focus_to_new_tab,
-                    (client_id, is_web_client),
+                    client_id,
                     Some(completion_tx),
                 ))
                 .with_context(err_context)?;
@@ -1785,8 +1760,8 @@ fn route_action_with_origin(
             if name != current_session_name {
                 let connect_to_session = ConnectToSession {
                     name: Some(name.clone()),
-                    tab_position: tab_position.clone(),
-                    pane_id: pane_id.clone(),
+                    tab_position,
+                    pane_id,
                     layout: layout.clone(),
                     cwd: cwd.clone(),
                     switch_context: None,
@@ -2373,11 +2348,11 @@ fn route_action_with_origin(
                     } else {
                         crate::diagnostics::format::as_text(&report)
                     };
-                    send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
+                    send_output_to_client(cli_client_id, os_input.as_deref(), output_lines);
                 },
                 None => send_error_to_client(
                     cli_client_id,
-                    os_input.as_ref(),
+                    os_input.as_deref(),
                     "Timed out waiting for the diagnostics report",
                 ),
             }
@@ -2412,9 +2387,9 @@ fn route_action_with_origin(
                     )
                 };
 
-                send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
+                send_output_to_client(cli_client_id, os_input.as_deref(), output_lines);
             } else {
-                send_error_to_client(cli_client_id, os_input.as_ref(), "Timeout listing panes");
+                send_error_to_client(cli_client_id, os_input.as_deref(), "Timeout listing panes");
             }
             drop(NotificationEnd::new(completion_tx));
         },
@@ -2442,9 +2417,9 @@ fn route_action_with_origin(
                     )
                 };
 
-                send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
+                send_output_to_client(cli_client_id, os_input.as_deref(), output_lines);
             } else {
-                send_error_to_client(cli_client_id, os_input.as_ref(), "Timeout listing tabs");
+                send_error_to_client(cli_client_id, os_input.as_deref(), "Timeout listing tabs");
             }
             drop(NotificationEnd::new(completion_tx));
         },
@@ -2459,12 +2434,12 @@ fn route_action_with_origin(
                     } else {
                         format_current_tab_info_plain(&tab_info)
                     };
-                    send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
+                    send_output_to_client(cli_client_id, os_input.as_deref(), output_lines);
                 },
                 None => {
                     send_error_to_client(
                         cli_client_id,
-                        os_input.as_ref(),
+                        os_input.as_deref(),
                         "No active tab found for current client",
                     );
                 },
@@ -3030,26 +3005,25 @@ pub(crate) fn route_thread_main(
                     let is_watcher = session_state.read().unwrap().is_watcher(&client_id);
                     if is_watcher {
                         match &instruction {
-                            ClientToServerMsg::Key { key, .. } => {
+                            ClientToServerMsg::Key { key, .. }
                                 if (key.bare_key == BareKey::Char('q')
                                     && key.key_modifiers.contains(&KeyModifier::Ctrl))
                                     || key.bare_key == BareKey::Esc
                                     || (key.bare_key == BareKey::Char('c')
-                                        && key.key_modifiers.contains(&KeyModifier::Ctrl))
-                                {
-                                    let _ = os_input.send_to_client(
+                                        && key.key_modifiers.contains(&KeyModifier::Ctrl)) =>
+                            {
+                                let _ = os_input.send_to_client(
+                                    client_id,
+                                    ServerToClientMsg::Exit {
+                                        exit_reason: ExitReason::Normal,
+                                    },
+                                );
+                                let _ = senders.as_ref().map(|s| {
+                                    s.send_to_screen(ScreenInstruction::RemoveWatcherClient(
                                         client_id,
-                                        ServerToClientMsg::Exit {
-                                            exit_reason: ExitReason::Normal,
-                                        },
-                                    );
-                                    let _ = senders.as_ref().map(|s| {
-                                        s.send_to_screen(ScreenInstruction::RemoveWatcherClient(
-                                            client_id,
-                                        ))
-                                    });
-                                    should_break = true;
-                                }
+                                    ))
+                                });
+                                should_break = true;
                             },
                             ClientToServerMsg::TerminalResize { new_size } => {
                                 // For watchers: send size to Screen for rendering adjustments, but
@@ -3143,15 +3117,7 @@ pub(crate) fn route_thread_main(
                                     let (kb, im, dim) =
                                         s.get_client_keybinds_and_mode(&client_id)?;
                                     let key_actions = popup_keys::key_dispatch(
-                                        kb,
-                                        im,
-                                        dim,
-                                        &key,
-                                        raw_bytes,
-                                        is_kitty_keyboard_protocol,
-                                        in_key_passthrough,
-                                        has_focused_popup,
-                                        popup_takes_all_keys,
+                                        kb, im, dim, &key, raw_bytes, is_kitty_keyboard_protocol, crate::route::popup_keys::PopupKeyState { in_key_passthrough, has_focused_popup, popup_takes_all_keys },
                                     );
                                     Some((
                                         s.senders.clone(),
@@ -3166,7 +3132,7 @@ pub(crate) fn route_thread_main(
                             {
                                 for key_action in key_actions {
                                     let action = match key_action {
-                                        PopupKeyAction::Route(action) => action,
+                                        PopupKeyAction::Route(action) => *action,
                                         PopupKeyAction::ClosePopup => {
                                             let _ = senders.send_to_screen(
                                                 ScreenInstruction::CloseTopPopup(client_id),
@@ -3223,6 +3189,12 @@ pub(crate) fn route_thread_main(
                                             continue;
                                         },
                                     };
+                                    // Pane-mode Enter normally only returns to Normal. A focused
+                                    // sidebar also activates its selected destination on that press.
+                                    if key.bare_key == BareKey::Enter && matches!(action,
+                                        Action::SwitchToMode { input_mode: InputMode::Normal }) {
+                                        let _ = senders.send_to_screen(ScreenInstruction::SidebarInput(client_id, BareKey::Enter));
+                                    }
                                     let _ = senders.send_to_plugin(PluginInstruction::UserInput {
                                         client_id,
                                         action: action.clone(),
@@ -3235,18 +3207,8 @@ pub(crate) fn route_thread_main(
                                     } else {
                                         None
                                     };
-                                    match route_action_with_origin(
-                                        action,
-                                        client_id,
-                                        None,
-                                        None,
-                                        senders.clone(),
-                                        default_shell.clone(),
-                                        Some(&mut seen_cli_pipes),
-                                        client_input_mode,
-                                        Some(os_input.clone()),
-                                        false,
-                                        origin_pane_id,
+                                    match route_action(
+                                        action, crate::route::ActionOrigin { client_id, cli_client_id: None, pane_id: None, is_cli_client: false, origin_pane_id }, senders.clone(), default_shell.clone(), Some(&mut seen_cli_pipes), client_input_mode, Some(os_input.clone()),
                                     ) {
                                         Ok(route_action_should_break) => {
                                             if route_action_should_break.0 {
@@ -3333,16 +3295,7 @@ pub(crate) fn route_thread_main(
                                 session_data_assets
                             {
                                 match route_action(
-                                    action,
-                                    client_id,
-                                    Some(cli_client_id),
-                                    maybe_pane_id.map(|p| PaneId::Terminal(p)),
-                                    senders,
-                                    default_shell,
-                                    Some(&mut seen_cli_pipes),
-                                    client_input_mode,
-                                    Some(os_input.clone()),
-                                    is_cli_client,
+                                    action, crate::route::ActionOrigin { client_id, cli_client_id: Some(cli_client_id), pane_id: maybe_pane_id.map(PaneId::Terminal), is_cli_client, origin_pane_id: None }, senders, default_shell, Some(&mut seen_cli_pipes), client_input_mode, Some(os_input.clone()),
                                 ) {
                                     Ok(route_action_should_break) => {
                                         if route_action_should_break.0 {
@@ -3529,11 +3482,11 @@ pub(crate) fn route_thread_main(
                         },
                         ClientToServerMsg::FirstClientConnected {
                             cli_assets,
-                            is_web_client,
+
                         } => {
                             let new_client_instruction = ServerInstruction::FirstClientConnected(
                                 cli_assets,
-                                is_web_client,
+
                                 client_id,
                             );
                             to_server
@@ -3541,75 +3494,13 @@ pub(crate) fn route_thread_main(
                                 .with_context(err_context)?;
                         },
                         ClientToServerMsg::AttachClient {
-                            cli_assets,
-                            tab_position_to_focus,
-                            pane_to_focus: pane_id_to_focus,
-                            is_web_client,
+                            cli_assets, tab_position_to_focus, pane_to_focus: pane_id_to_focus,
                         } => {
                             wait_for_session_to_be_ready(&session_data);
-                            let allow_web_connections = session_data
-                                .read()
-                                .ok()
-                                .and_then(|s| {
-                                    s.as_ref().map(|s| !s.web_sharing.sharing_is_disabled())
-                                })
-                                .unwrap_or(false);
-                            let should_allow_connection = !is_web_client || allow_web_connections;
-                            if should_allow_connection {
-                                let attach_client_instruction = ServerInstruction::AttachClient(
-                                    cli_assets,
-                                    tab_position_to_focus,
-                                    pane_id_to_focus.map(|p| (p.pane_id, p.is_plugin)),
-                                    is_web_client,
-                                    client_id,
-                                );
-                                to_server
-                                    .send(attach_client_instruction)
-                                    .with_context(err_context)?;
-                            } else {
-                                let error = "This session does not allow web connections.";
-                                let _ = to_server.send(ServerInstruction::LogError(
-                                    vec![error.to_owned()],
-                                    client_id,
-                                    None,
-                                ));
-                                let _ = to_server
-                                    .send(ServerInstruction::SendWebClientsForbidden(client_id));
-                            }
+                            to_server.send(ServerInstruction::AttachClient(cli_assets, tab_position_to_focus, pane_id_to_focus.map(|p| (p.pane_id, p.is_plugin)), client_id)).with_context(err_context)?;
                         },
-                        ClientToServerMsg::AttachWatcherClient {
-                            terminal_size,
-                            is_web_client,
-                        } => {
-                            let allow_web_connections = session_data
-                                .read()
-                                .ok()
-                                .and_then(|s| {
-                                    s.as_ref().map(|s| s.web_sharing.web_clients_allowed())
-                                })
-                                .unwrap_or(false);
-                            let should_allow_connection = !is_web_client || allow_web_connections;
-
-                            if should_allow_connection {
-                                let attach_watcher_instruction =
-                                    ServerInstruction::AttachWatcherClient(
-                                        client_id,
-                                        terminal_size,
-                                        is_web_client,
-                                    );
-                                to_server
-                                    .send(attach_watcher_instruction)
-                                    .with_context(err_context)?;
-                            } else {
-                                let error = "This session does not allow web connections.";
-                                let _ = to_server.send(ServerInstruction::LogError(
-                                    vec![error.to_owned()],
-                                    client_id,
-                                    None,
-                                ));
-                                let _ = to_server
-                                    .send(ServerInstruction::SendWebClientsForbidden(client_id));
-                            }
+                        ClientToServerMsg::AttachWatcherClient { terminal_size } => {
+                            to_server.send(ServerInstruction::AttachWatcherClient(client_id, terminal_size)).with_context(err_context)?;
                         },
                         ClientToServerMsg::ClientExited => {
                             return Ok(true);
@@ -3706,15 +3597,6 @@ pub(crate) fn route_thread_main(
                                 retry_queue
                             );
                         },
-                        ClientToServerMsg::SoftKeyboardVisibilityChanged { visible } => {
-                            if let Some(senders) = senders.as_ref() {
-                                let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
-                                    None,
-                                    Some(client_id),
-                                    Event::SoftKeyboardVisibilityChanged(visible),
-                                )]));
-                            }
-                        },
                         ClientToServerMsg::HostTerminalFocusChanged { focused } => {
                             if let Some(senders) = senders.as_ref() {
                                 let _ = senders.send_to_screen(
@@ -3807,39 +3689,6 @@ pub(crate) fn route_thread_main(
                                 ServerToClientMsg::SessionPreview { preview },
                             );
                         },
-                        ClientToServerMsg::RequestSessionList => {
-                            if let Some(senders) = senders.as_ref() {
-                                if let Some(scan_state) =
-                                    crate::background_jobs::session_scan_state()
-                                {
-                                    let (session_name, available_layouts, plugin_list) = {
-                                        let name =
-                                            scan_state.current_session_name.lock().unwrap().clone();
-                                        let info =
-                                            scan_state.current_session_info.lock().unwrap().clone();
-                                        let plugins = scan_state
-                                            .current_session_plugin_list
-                                            .lock()
-                                            .unwrap()
-                                            .clone();
-                                        (name, info.available_layouts, plugins)
-                                    };
-                                    let (live_sessions_map, resurrectable_sessions_map) =
-                                        crate::background_jobs::scan_session_list_default_dirs(
-                                            &session_name,
-                                            &available_layouts,
-                                            &plugin_list,
-                                        );
-                                    let _ = senders.send_to_screen(
-                                        ScreenInstruction::UpdateSessionInfos(
-                                            live_sessions_map,
-                                            resurrectable_sessions_map,
-                                            None,
-                                        ),
-                                    );
-                                }
-                            }
-                        },
                         ClientToServerMsg::RequestSessionAttention {
                             include_command_text,
                         } => {
@@ -3872,30 +3721,8 @@ pub(crate) fn route_thread_main(
                                 );
                             }
                         },
-                        ClientToServerMsg::SetWebSharing { share } => {
-                            let instruction = if share {
-                                ServerInstruction::ShareCurrentSession(client_id)
-                            } else {
-                                ServerInstruction::StopSharingCurrentSession(client_id)
-                            };
-                            if let Some(senders) = senders.as_ref() {
-                                let _ = senders.send_to_server(instruction);
-                            }
-                        },
                         ClientToServerMsg::PaneMirror { .. } => {
                             log::warn!("Ignoring a pane mirror message on a client connection");
-                        },
-                        ClientToServerMsg::SetMobileRenderPreferences { single_pane, fit } => {
-                            let _ = send_to_screen_or_retry_queue!(
-                                senders,
-                                ScreenInstruction::SetMobileRenderPreferences {
-                                    client_id,
-                                    single_pane,
-                                    fit,
-                                },
-                                instruction,
-                                retry_queue
-                            );
                         },
                     }
                     Ok(should_break)
@@ -4282,12 +4109,7 @@ fn extract_command(entry: &PaneListEntry) -> String {
 }
 
 fn extract_cwd(entry: &PaneListEntry) -> String {
-    entry
-        .pane_cwd
-        .as_ref()
-        .map(|s| s.as_str())
-        .unwrap_or("-")
-        .to_string()
+    entry.pane_cwd.as_deref().unwrap_or("-").to_string()
 }
 
 fn format_tabs_as_json(tab_infos: &[TabInfo]) -> Vec<String> {
@@ -4425,7 +4247,7 @@ fn format_current_tab_info_plain(tab_info: &TabInfo) -> Vec<String> {
 
 fn send_error_to_client(
     cli_client_id: Option<ClientId>,
-    os_input: Option<&Box<dyn ServerOsApi>>,
+    os_input: Option<&dyn ServerOsApi>,
     error_message: &str,
 ) {
     if let Some(cli_client_id) = cli_client_id {
@@ -4442,7 +4264,7 @@ fn send_error_to_client(
 
 fn send_output_to_client(
     cli_client_id: Option<ClientId>,
-    os_input: Option<&Box<dyn ServerOsApi>>,
+    os_input: Option<&dyn ServerOsApi>,
     output_lines: Vec<String>,
 ) {
     if let Some(cli_client_id) = cli_client_id {
@@ -4481,6 +4303,14 @@ fn type_into_popup(senders: &ThreadSenders, client_id: ClientId, chars: &str) {
         ));
         let _ = wait_for_action_completion(completion_rx, "KeyToPopup", false);
     }
+}
+
+pub struct ActionOrigin {
+    pub client_id: ClientId,
+    pub cli_client_id: Option<ClientId>,
+    pub pane_id: Option<PaneId>,
+    pub is_cli_client: bool,
+    pub origin_pane_id: Option<PaneId>,
 }
 
 #[cfg(test)]

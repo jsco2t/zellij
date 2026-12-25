@@ -32,7 +32,7 @@ fn open_dialog(zellij: &TestSession) {
     zellij.wait_until("the remote machines dialog opens", |grid_snapshot| {
         grid_snapshot.contains(DIALOG_TITLE)
             && grid_snapshot.contains("Remote servers (0)")
-            && grid_snapshot.contains("Share this machine")
+            && !grid_snapshot.contains("Share this machine")
             && grid_snapshot.contains(ADD_SERVER)
             && grid_snapshot.contains("<→> - open")
     });
@@ -47,13 +47,9 @@ fn open_dialog(zellij: &TestSession) {
 fn the_tab_line_entry_and_ctrl_e_open_the_remote_machines_dialog() {
     let zellij = session();
     open_dialog(&zellij);
-    zellij.send_stdin(&keys::TAB);
-    zellij.wait_until("tab shows the share page", |grid_snapshot| {
-        grid_snapshot.contains("+ New login token") && grid_snapshot.contains("Web server")
-    });
     zellij.send_stdin(&keys::ESC);
     zellij.wait_until("escape closes the dialog", |grid_snapshot| {
-        !grid_snapshot.contains("+ New login token") && grid_snapshot.contains(TAB_LINE_ENTRY)
+        !grid_snapshot.contains(DIALOG_TITLE) && grid_snapshot.contains(TAB_LINE_ENTRY)
     });
 }
 
@@ -80,34 +76,4 @@ fn escape_clears_the_typed_address_before_it_cancels_the_form() {
         "escape on the empty field cancels the form",
         |grid_snapshot| !grid_snapshot.contains(FORM_TITLE) && grid_snapshot.contains(ADD_SERVER),
     );
-}
-
-#[test]
-fn a_new_login_token_is_named_first_and_then_shown_once_with_copy_buttons() {
-    let zellij = session();
-    open_dialog(&zellij);
-    zellij.send_stdin(&keys::TAB);
-    zellij.wait_until("tab shows the share page", |grid_snapshot| {
-        grid_snapshot.contains("+ New login token")
-    });
-    zellij.send_stdin(&keys::DOWN);
-    zellij.send_stdin(&keys::ENTER);
-    zellij.wait_until("enter asks for the token name", |grid_snapshot| {
-        grid_snapshot.contains("New login token")
-            && grid_snapshot.contains("[ Create ]")
-            && grid_snapshot.contains("<Enter> - create")
-    });
-    zellij.send_stdin(b"work-laptop");
-    zellij.send_stdin(&keys::ENTER);
-    zellij.wait_until("the token is shown once", |grid_snapshot| {
-        grid_snapshot.contains("Login token created")
-            && grid_snapshot.contains("Shown only once")
-            && grid_snapshot.contains("work-laptop")
-            && grid_snapshot.contains("[ Copy token ]")
-    });
-    zellij.send_stdin(&keys::ESC);
-    zellij.wait_until("escape closes the token", |grid_snapshot| {
-        !grid_snapshot.contains("Login token created")
-            && grid_snapshot.contains("+ New login token")
-    });
 }

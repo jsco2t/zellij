@@ -399,7 +399,7 @@ impl TryFrom<ProtobufAction> for Action {
                 Some(OptionalPayload::EditFilePayload(payload)) => {
                     let file_to_edit = PathBuf::from(payload.file_to_edit);
                     let line_number: Option<usize> = payload.line_number.map(|l| l as usize);
-                    let cwd: Option<PathBuf> = payload.cwd.map(|p| PathBuf::from(p));
+                    let cwd: Option<PathBuf> = payload.cwd.map(PathBuf::from);
                     let direction: Option<Direction> = payload
                         .direction
                         .and_then(|d| ProtobufResizeDirection::try_from(d).ok())
@@ -934,7 +934,7 @@ impl TryFrom<ProtobufAction> for Action {
                             .and_then(|p| PluginUserConfiguration::try_from(p).ok())
                             .unwrap_or_default();
                         let run_plugin_or_alias = RunPluginOrAlias::from_url(
-                            &payload.plugin_url.as_str(),
+                            payload.plugin_url.as_str(),
                             &Some(configuration.inner().clone()),
                             None,
                             None,
@@ -964,7 +964,7 @@ impl TryFrom<ProtobufAction> for Action {
                         .and_then(|p| PluginUserConfiguration::try_from(p).ok())
                         .unwrap_or_default();
                     let run_plugin_or_alias = RunPluginOrAlias::from_url(
-                        &payload.plugin_url.as_str(),
+                        payload.plugin_url.as_str(),
                         &Some(configuration.inner().clone()),
                         None,
                         None,
@@ -1159,7 +1159,7 @@ impl TryFrom<ProtobufAction> for Action {
                 match protobuf_action.optional_payload {
                     Some(OptionalPayload::StartOrReloadPluginPayload(payload)) => {
                         let run_plugin_or_alias =
-                            RunPluginOrAlias::from_url(&payload.as_str(), &None, None, None)
+                            RunPluginOrAlias::from_url(payload.as_str(), &None, None, None)
                                 .map_err(|_| "Malformed LaunchOrFocusPlugin payload")?;
 
                         Ok(Action::StartOrReloadPlugin {
@@ -1920,7 +1920,7 @@ impl TryFrom<Action> for ProtobufAction {
                 let command = run_command_action.and_then(|r| {
                     let mut protobuf_run_command_action: ProtobufRunCommandAction =
                         r.try_into().ok()?;
-                    let pane_name = pane_name.and_then(|n| n.try_into().ok());
+                    let pane_name = pane_name;
                     protobuf_run_command_action.pane_name = pane_name;
                     Some(protobuf_run_command_action)
                 });
@@ -2038,26 +2038,27 @@ impl TryFrom<Action> for ProtobufAction {
                     .transpose()?
                     .unwrap_or_default();
 
-                let protobuf_first_pane_unblock_condition = first_pane_unblock_condition
-                    .map(|uc| {
+                let protobuf_first_pane_unblock_condition =
+                    first_pane_unblock_condition.and_then(|uc| {
                         let protobuf_uc: ProtobufUnblockCondition = uc.try_into().ok()?;
                         Some(protobuf_uc as i32)
-                    })
-                    .flatten();
+                    });
 
                 Ok(ProtobufAction {
                     name: ProtobufActionName::NewTab as i32,
-                    optional_payload: Some(OptionalPayload::NewTabPayload(NewTabPayload {
-                        tiled_layout: protobuf_tiled_layout,
-                        floating_layouts: protobuf_floating_layouts,
-                        swap_tiled_layouts: protobuf_swap_tiled_layouts,
-                        swap_floating_layouts: protobuf_swap_floating_layouts,
-                        tab_name: tab_name.clone(),
-                        should_change_focus_to_new_tab,
-                        cwd: cwd_string,
-                        initial_panes: protobuf_initial_panes,
-                        first_pane_unblock_condition: protobuf_first_pane_unblock_condition,
-                    })),
+                    optional_payload: Some(OptionalPayload::NewTabPayload(Box::new(
+                        NewTabPayload {
+                            tiled_layout: protobuf_tiled_layout,
+                            floating_layouts: protobuf_floating_layouts,
+                            swap_tiled_layouts: protobuf_swap_tiled_layouts,
+                            swap_floating_layouts: protobuf_swap_floating_layouts,
+                            tab_name: tab_name.clone(),
+                            should_change_focus_to_new_tab,
+                            cwd: cwd_string,
+                            initial_panes: protobuf_initial_panes,
+                            first_pane_unblock_condition: protobuf_first_pane_unblock_condition,
+                        },
+                    ))),
                 })
             },
             Action::GoToNextTab => Ok(ProtobufAction {
@@ -2531,15 +2532,15 @@ impl TryFrom<Action> for ProtobufAction {
                 name: ProtobufActionName::KeybindPipe as i32,
                 optional_payload: None,
             }),
-            Action::TogglePanePinned { .. } => Ok(ProtobufAction {
+            Action::TogglePanePinned => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePanePinned as i32,
                 optional_payload: None,
             }),
-            Action::TogglePaneInGroup { .. } => Ok(ProtobufAction {
+            Action::TogglePaneInGroup => Ok(ProtobufAction {
                 name: ProtobufActionName::TogglePaneInGroup as i32,
                 optional_payload: None,
             }),
-            Action::ToggleGroupMarking { .. } => Ok(ProtobufAction {
+            Action::ToggleGroupMarking => Ok(ProtobufAction {
                 name: ProtobufActionName::ToggleGroupMarking as i32,
                 optional_payload: None,
             }),
@@ -2565,12 +2566,10 @@ impl TryFrom<Action> for ProtobufAction {
                     let protobuf_command: ProtobufRunCommandAction = c.try_into().ok()?;
                     Some(protobuf_command)
                 });
-                let unblock_condition = unblock_condition
-                    .map(|uc| {
-                        let protobuf_uc: ProtobufUnblockCondition = uc.try_into().ok()?;
-                        Some(protobuf_uc as i32)
-                    })
-                    .flatten();
+                let unblock_condition = unblock_condition.and_then(|uc| {
+                    let protobuf_uc: ProtobufUnblockCondition = uc.try_into().ok()?;
+                    Some(protobuf_uc as i32)
+                });
                 Ok(ProtobufAction {
                     name: ProtobufActionName::NewBlockingPane as i32,
                     optional_payload: Some(OptionalPayload::NewBlockingPanePayload(
@@ -2595,7 +2594,7 @@ impl TryFrom<Action> for ProtobufAction {
                 let command = run_command_action.and_then(|r| {
                     let mut protobuf_run_command_action: ProtobufRunCommandAction =
                         r.try_into().ok()?;
-                    let pane_name = pane_name.and_then(|n| n.try_into().ok());
+                    let pane_name = pane_name;
                     protobuf_run_command_action.pane_name = pane_name;
                     Some(protobuf_run_command_action)
                 });
@@ -2733,7 +2732,7 @@ impl TryFrom<ProtobufRunCommandAction> for RunCommandAction {
     ) -> Result<Self, &'static str> {
         let command = PathBuf::from(protobuf_run_command_action.command);
         let args: Vec<String> = protobuf_run_command_action.args;
-        let cwd: Option<PathBuf> = protobuf_run_command_action.cwd.map(|c| PathBuf::from(c));
+        let cwd: Option<PathBuf> = protobuf_run_command_action.cwd.map(PathBuf::from);
         let direction: Option<Direction> = protobuf_run_command_action
             .direction
             .and_then(|d| ProtobufResizeDirection::try_from(d).ok())
@@ -2800,22 +2799,22 @@ impl TryFrom<ProtobufMouseEventPayload> for MouseEvent {
     type Error = &'static str;
     fn try_from(protobuf_event: ProtobufMouseEventPayload) -> Result<Self, &'static str> {
         Ok(MouseEvent {
-            event_type: match protobuf_event.event_type as u32 {
+            event_type: match protobuf_event.event_type {
                 0 => MouseEventType::Press,
                 1 => MouseEventType::Release,
                 _ => MouseEventType::Motion,
             },
-            left: protobuf_event.left as bool,
-            right: protobuf_event.right as bool,
-            middle: protobuf_event.middle as bool,
-            wheel_up: protobuf_event.wheel_up as bool,
-            wheel_down: protobuf_event.wheel_down as bool,
-            wheel_left: protobuf_event.wheel_left as bool,
-            wheel_right: protobuf_event.wheel_right as bool,
+            left: protobuf_event.left,
+            right: protobuf_event.right,
+            middle: protobuf_event.middle,
+            wheel_up: protobuf_event.wheel_up,
+            wheel_down: protobuf_event.wheel_down,
+            wheel_left: protobuf_event.wheel_left,
+            wheel_right: protobuf_event.wheel_right,
             wheel_lines: u16::try_from(protobuf_event.wheel_lines).unwrap_or(u16::MAX),
-            shift: protobuf_event.shift as bool,
-            alt: protobuf_event.alt as bool,
-            ctrl: protobuf_event.ctrl as bool,
+            shift: protobuf_event.shift,
+            alt: protobuf_event.alt,
+            ctrl: protobuf_event.ctrl,
             position: Position::new(protobuf_event.line as i32, protobuf_event.column as u16),
         })
     }
@@ -2830,17 +2829,17 @@ impl TryFrom<MouseEvent> for ProtobufMouseEventPayload {
                 MouseEventType::Release => 1,
                 MouseEventType::Motion => 2,
             } as u32,
-            left: event.left as bool,
-            right: event.right as bool,
-            middle: event.middle as bool,
-            wheel_up: event.wheel_up as bool,
-            wheel_down: event.wheel_down as bool,
-            wheel_left: event.wheel_left as bool,
-            wheel_right: event.wheel_right as bool,
+            left: event.left,
+            right: event.right,
+            middle: event.middle,
+            wheel_up: event.wheel_up,
+            wheel_down: event.wheel_down,
+            wheel_left: event.wheel_left,
+            wheel_right: event.wheel_right,
             wheel_lines: u32::from(event.wheel_lines),
-            shift: event.shift as bool,
-            alt: event.alt as bool,
-            ctrl: event.ctrl as bool,
+            shift: event.shift,
+            alt: event.alt,
+            ctrl: event.ctrl,
             line: event.position.line.0 as i64,
             column: event.position.column.0 as i64,
         })

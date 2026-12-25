@@ -1,3 +1,9 @@
+# Tessera architecture
+
+Internal crate and directory names retain their `zellij` spelling for source API
+compatibility. See [migration](MIGRATION.md) for the public identity and retained
+interfaces.
+
 This document details the different components of the code base in plain English. The intention is to provide a high level description rather than a more detailed drill-down of each internal mechanism.
 
 ## Screen (zellij-server/src/screen.rs)

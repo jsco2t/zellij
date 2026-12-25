@@ -10,7 +10,7 @@ use zellij_utils::data::{client_slot_to_colors, BorderStyle, InputMode, PaletteC
 use zellij_utils::errors::prelude::*;
 use zellij_utils::pane_size::PaneGeom;
 
-pub fn dim_character_chunks(character_chunks: &mut Vec<CharacterChunk>) {
+pub fn dim_character_chunks(character_chunks: &mut [CharacterChunk]) {
     for chunk in character_chunks.iter_mut() {
         for terminal_character in chunk.terminal_characters.iter_mut() {
             terminal_character.styles.update(|styles| {
@@ -52,22 +52,28 @@ impl<'a> PaneContentsAndUi<'a> {
     pub fn new(
         pane: &'a mut Box<dyn Pane>,
         output: &'a mut Output,
-        style: Style,
-        active_panes: &HashMap<ClientId, PaneId>,
-        multiple_users_exist_in_session: bool,
-        z_index: Option<usize>,
-        pane_is_stacked_under: bool,
-        pane_is_stacked_over: bool,
-        should_draw_pane_frames: bool,
-        mouse_hover_pane_id: &HashMap<ClientId, PaneId>,
-        current_pane_group: HashMap<ClientId, Vec<PaneId>>,
-        show_help_text: bool,
-        omit_title: bool,
-        mouse_scroll_resize: bool,
-        mouse_hover_tips: bool,
-        dimmed_for_clients: HashSet<ClientId>,
-        client_display_slots: &HashMap<ClientId, usize>,
+        options: PaneUiOptions,
+        clients: PaneRenderClients<'_>,
     ) -> Self {
+        let PaneRenderClients {
+            active_panes,
+            client_display_slots,
+            multiple_users_exist_in_session,
+            mouse_hover_pane_id,
+            current_pane_group,
+            dimmed_for_clients,
+        } = clients;
+        let PaneUiOptions {
+            style,
+            z_index,
+            pane_is_stacked_under,
+            pane_is_stacked_over,
+            should_draw_pane_frames,
+            show_help_text,
+            omit_title,
+            mouse_scroll_resize,
+            mouse_hover_tips,
+        } = options;
         let mut focused_clients: Vec<ClientId> = active_panes
             .iter()
             .filter(|(_c_id, p_id)| **p_id == pane.pid())
@@ -291,10 +297,12 @@ impl<'a> PaneContentsAndUi<'a> {
         let content_y = self.pane.get_content_y();
         let shortcuts = self.pane.guest_modal_shortcuts();
         let chunks = crate::panes::nested_session_modal::guest_modal_chunks(
-            columns,
-            rows,
-            content_x,
-            content_y,
+            zellij_utils::pane_size::Viewport {
+                x: content_x,
+                y: content_y,
+                rows,
+                cols: columns,
+            },
             &self.style,
             &session_name,
             selection,
@@ -358,18 +366,20 @@ impl<'a> PaneContentsAndUi<'a> {
         &mut self,
         client_id: ClientId,
         client_mode: InputMode,
-        previous_title: &mut Option<String>,
+        previous_titles: &mut HashMap<ClientId, String>,
     ) {
         if !self.focused_clients.contains(&client_id) {
             return;
         }
-        let vte_output = self.pane.render_terminal_title(client_mode);
-        if let Some(previous_title) = previous_title {
+        let vte_output = self
+            .pane
+            .render_terminal_title(client_mode, self.output.window_title_hostname.as_deref());
+        if let Some(previous_title) = previous_titles.get(&client_id) {
             if *previous_title == vte_output {
                 return;
             }
         }
-        *previous_title = Some(vte_output.clone());
+        previous_titles.insert(client_id, vte_output.clone());
         self.output
             .add_post_vte_instruction_to_client(client_id, &vte_output);
     }
@@ -533,11 +543,14 @@ impl<'a> PaneContentsAndUi<'a> {
             self.pane.as_ref(),
             color,
             self.border_style(pane_is_floating),
-            pane_is_on_top_of_stack,
-            pane_is_on_bottom_of_stack,
-            self.pane_is_stacked_under,
-            self.stacked_render_override
-                .unwrap_or_else(|| self.pane.current_geom().is_stacked()),
+            crate::ui::boundaries::StackBoundaryState {
+                is_on_top_of_stack: pane_is_on_top_of_stack,
+                is_on_bottom_of_stack: pane_is_on_bottom_of_stack,
+                is_stacked_under: self.pane_is_stacked_under,
+                is_stacked: self
+                    .stacked_render_override
+                    .unwrap_or_else(|| self.pane.current_geom().is_stacked()),
+            },
         );
     }
     fn frame_color(
@@ -589,4 +602,25 @@ impl<'a> PaneContentsAndUi<'a> {
                 .map(|frame| (frame.base, 0))
         }
     }
+}
+
+pub struct PaneRenderClients<'a> {
+    pub active_panes: &'a HashMap<ClientId, PaneId>,
+    pub client_display_slots: &'a HashMap<ClientId, usize>,
+    pub multiple_users_exist_in_session: bool,
+    pub mouse_hover_pane_id: &'a HashMap<ClientId, PaneId>,
+    pub current_pane_group: HashMap<ClientId, Vec<PaneId>>,
+    pub dimmed_for_clients: HashSet<ClientId>,
+}
+
+pub struct PaneUiOptions {
+    pub style: Style,
+    pub z_index: Option<usize>,
+    pub pane_is_stacked_under: bool,
+    pub pane_is_stacked_over: bool,
+    pub should_draw_pane_frames: bool,
+    pub show_help_text: bool,
+    pub omit_title: bool,
+    pub mouse_scroll_resize: bool,
+    pub mouse_hover_tips: bool,
 }

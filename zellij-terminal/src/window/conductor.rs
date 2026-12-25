@@ -22,7 +22,7 @@ pub(crate) trait Facts {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Input {
     Started {
-        first: Option<Intent>,
+        first: Option<Box<Intent>>,
     },
     Intents(Vec<Intent>),
     OpenAbandoned {
@@ -43,7 +43,7 @@ pub(crate) enum Input {
     PanelGone,
     PanelEnded,
     PanelSwitched {
-        to: ConnectToSession,
+        to: Box<ConnectToSession>,
         token: Option<String>,
     },
     HandedOver {
@@ -59,7 +59,7 @@ pub(crate) enum Input {
 pub(crate) enum Effect {
     OpenWindow {
         ticket: u64,
-        request: OpenWindowRequest,
+        request: Box<OpenWindowRequest>,
         token: Option<String>,
     },
     OpenPanel {
@@ -96,7 +96,7 @@ pub(crate) enum Effect {
     },
     SendAction {
         key: u64,
-        action: Action,
+        action: Box<Action>,
     },
     Notify {
         text: String,
@@ -194,7 +194,7 @@ impl Conductor {
                 }
                 self.started = true;
                 if let Some(intent) = first {
-                    self.intents(vec![intent], now, facts, &mut effects);
+                    self.intents(vec![*intent], now, facts, &mut effects);
                 }
                 self.follow_window_count(&mut effects);
             },
@@ -236,7 +236,7 @@ impl Conductor {
                 }
             },
             Input::PanelSwitched { to, token } => {
-                self.panel_switched(to, token, now, facts, &mut effects)
+                self.panel_switched(*to, token, now, facts, &mut effects)
             },
             Input::HandedOver { handover, from } => {
                 if self.windows.contains_key(&handover.window) {
@@ -364,7 +364,7 @@ impl Conductor {
                     if let Some(key) = self.most_recent() {
                         effects.push(Effect::SendAction {
                             key,
-                            action: Action::ToggleSession,
+                            action: Box::new(Action::ToggleSession),
                         });
                     }
                 },
@@ -373,7 +373,7 @@ impl Conductor {
                     for key in self.windows.keys() {
                         effects.push(Effect::SendAction {
                             key: *key,
-                            action: Action::Detach,
+                            action: Box::new(Action::Detach),
                         });
                     }
                 },
@@ -442,7 +442,7 @@ impl Conductor {
         }
         effects.push(Effect::OpenWindow {
             ticket,
-            request,
+            request: Box::new(request),
             token,
         });
     }
@@ -982,11 +982,11 @@ mod tests {
         let window = rig.window_on("api");
         rig.open_panel(0, PopupView::Inbox);
         let effects = rig.feed(Input::PanelSwitched {
-            to: ConnectToSession {
+            to: Box::new(ConnectToSession {
                 name: Some("api".to_owned()),
                 pane_id: Some((3, false)),
                 ..Default::default()
-            },
+            }),
             token: Some("t".to_owned()),
         });
         assert_eq!(
@@ -1013,11 +1013,11 @@ mod tests {
         rig.window_on("docs");
         rig.open_panel(0, PopupView::Sessions);
         let effects = rig.feed(Input::PanelSwitched {
-            to: ConnectToSession {
+            to: Box::new(ConnectToSession {
                 name: Some("api".to_owned()),
                 pane_id: Some((2, true)),
                 ..Default::default()
-            },
+            }),
             token: None,
         });
         assert_eq!(effects[0], Effect::ReleasePanel);
@@ -1042,7 +1042,7 @@ mod tests {
             ..Default::default()
         };
         let effects = rig.feed(Input::PanelSwitched {
-            to: to.clone(),
+            to: Box::new(to.clone()),
             token: Some("t".to_owned()),
         });
         assert_eq!(
@@ -1051,14 +1051,14 @@ mod tests {
                 Effect::ReleasePanel,
                 Effect::OpenWindow {
                     ticket: 2,
-                    request: OpenWindowRequest {
+                    request: Box::new(OpenWindowRequest {
                         session: Some("fresh".to_owned()),
                         create: true,
                         pane_id: Some((1, false)),
                         cwd: Some(PathBuf::from("/tmp/somewhere")),
                         layout: None,
                         ..Default::default()
-                    },
+                    }),
                     token: Some("t".to_owned())
                 }
             ]
@@ -1083,7 +1083,7 @@ mod tests {
         });
         assert_eq!(rig.conductor.panel_view(), Some(Some(PopupView::Quit)));
         let effects = rig.feed(Input::PanelSwitched {
-            to: switch_to(APP_QUIT_REQUEST),
+            to: Box::new(switch_to(APP_QUIT_REQUEST)),
             token: None,
         });
         assert_eq!(
@@ -1203,11 +1203,11 @@ mod tests {
             effects,
             vec![Effect::OpenWindow {
                 ticket: 2,
-                request: OpenWindowRequest {
+                request: Box::new(OpenWindowRequest {
                     session: Some("api".to_owned()),
                     pane_id: Some((7, false)),
                     ..Default::default()
-                },
+                }),
                 token: Some("t".to_owned())
             }]
         );
@@ -1235,7 +1235,7 @@ mod tests {
             effects,
             vec![Effect::OpenWindow {
                 ticket: 2,
-                request,
+                request: Box::new(request),
                 token: None
             }]
         );
@@ -1266,7 +1266,7 @@ mod tests {
             first,
             vec![Effect::OpenWindow {
                 ticket: 1,
-                request: request.clone(),
+                request: Box::new(request.clone()),
                 token: Some("one".to_owned())
             }]
         );
@@ -1274,7 +1274,7 @@ mod tests {
             second,
             vec![Effect::OpenWindow {
                 ticket: 2,
-                request,
+                request: Box::new(request),
                 token: Some("two".to_owned())
             }]
         );
@@ -1324,7 +1324,7 @@ mod tests {
             first,
             vec![Effect::OpenWindow {
                 ticket: 1,
-                request: configured("main"),
+                request: Box::new(configured("main")),
                 token: Some("one".to_owned())
             }]
         );
@@ -1354,20 +1354,24 @@ mod tests {
             token: Some("launch".to_owned()),
         };
         let effects = rig.feed(Input::Started {
-            first: Some(first.clone()),
+            first: Some(Box::new(first.clone())),
         });
         assert_eq!(
             effects,
             vec![
                 Effect::OpenWindow {
                     ticket: 1,
-                    request: OpenWindowRequest::default(),
+                    request: Box::new(OpenWindowRequest::default()),
                     token: Some("launch".to_owned())
                 },
                 Effect::SetAccessory(true)
             ]
         );
-        assert!(rig.feed(Input::Started { first: Some(first) }).is_empty());
+        assert!(rig
+            .feed(Input::Started {
+                first: Some(Box::new(first))
+            })
+            .is_empty());
         assert_eq!(
             rig.feed(Input::Connected {
                 ticket: 1,
@@ -1384,10 +1388,10 @@ mod tests {
     fn starting_with_a_panel_shortcut_opens_only_the_panel_with_the_launch_token() {
         let mut rig = Rig::hosted();
         let effects = rig.feed(Input::Started {
-            first: Some(Intent::TogglePanel {
+            first: Some(Box::new(Intent::TogglePanel {
                 view: PopupView::Inbox,
                 token: Some("launch".to_owned()),
-            }),
+            })),
         });
         assert_eq!(
             effects,
@@ -1498,11 +1502,11 @@ mod tests {
             vec![
                 Effect::SendAction {
                     key: first,
-                    action: Action::Detach
+                    action: Box::new(Action::Detach)
                 },
                 Effect::SendAction {
                     key: second,
-                    action: Action::Detach
+                    action: Box::new(Action::Detach)
                 },
             ]
         );
@@ -1518,7 +1522,7 @@ mod tests {
             rig.intent(0, Intent::Back),
             vec![Effect::SendAction {
                 key: first,
-                action: Action::ToggleSession
+                action: Box::new(Action::ToggleSession)
             }]
         );
     }
@@ -1653,5 +1657,26 @@ mod tests {
         rig.open_panel(0, PopupView::Inbox);
         assert_eq!(rig.feed(Input::PanelClosedByUser), vec![Effect::ClosePanel]);
         assert!(opened_panel(&rig.intent(10, toggle(PopupView::Inbox))).is_some());
+    }
+}
+
+#[cfg(test)]
+mod payload_representation_tests {
+    use super::*;
+    #[test]
+    fn conductor_inputs_keep_session_transfers_out_of_other_variants() {
+        assert!(
+            std::mem::size_of::<Input>() <= 256,
+            "input size: {}",
+            std::mem::size_of::<Input>()
+        );
+    }
+    #[test]
+    fn conductor_effects_keep_actions_out_of_other_variants() {
+        assert!(
+            std::mem::size_of::<Effect>() <= 256,
+            "effect size: {}",
+            std::mem::size_of::<Effect>()
+        );
     }
 }

@@ -68,7 +68,7 @@ extern "C-unwind" fn open_urls(
         if !opener
             .poster
             .post(crate::app::AppEvent::Request(AppRequest::OpenWindow(
-                request,
+                Box::new(request),
             )))
         {
             log::warn!("{} could not be opened: the app is closing", path);

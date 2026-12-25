@@ -52,7 +52,7 @@ pub(crate) mod xdg {
         if let Ok(existing) = std::fs::read_to_string(&entry) {
             if !has_marker(&existing) && !written_by_an_older_zellij(&existing) {
                 bail!(
-                    "{} exists and was not written by Zellij, so it was left alone",
+                    "{} exists and was not written by Tessera, so it was left alone",
                     entry.display()
                 );
             }
@@ -113,7 +113,7 @@ pub(crate) mod xdg {
             },
             Ok(_) => {
                 println!(
-                    "{} was not written by Zellij, so it was left alone",
+                    "{} was not written by Tessera, so it was left alone",
                     entry.display()
                 );
             },
@@ -361,7 +361,7 @@ pub(crate) mod xdg {
 
         const SHIPPED_ASSET: &str = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../assets/dev.zellij.Zellij.desktop"
+            "/../assets/org.tessera.Tessera.desktop"
         ));
 
         fn keys(entry: &str) -> Vec<(String, String)> {
@@ -388,14 +388,14 @@ pub(crate) mod xdg {
         #[test]
         fn install_writes_an_entry_and_every_icon_size_under_the_given_data_home() {
             let dir = tempfile::TempDir::new().unwrap();
-            let exe = PathBuf::from("/opt/zellij/bin/zellij");
+            let exe = PathBuf::from("/opt/tessera/bin/tessera");
             let installed = install_into(dir.path(), &exe).unwrap();
 
             assert_eq!(
                 installed.entry,
                 dir.path()
                     .join("applications")
-                    .join("dev.zellij.Zellij.desktop")
+                    .join("org.tessera.Tessera.desktop")
             );
             assert_eq!(
                 installed.icons,
@@ -404,18 +404,18 @@ pub(crate) mod xdg {
                     .map(|size| dir
                         .path()
                         .join(icon_dir(size))
-                        .join("dev.zellij.Zellij.png"))
+                        .join("org.tessera.Tessera.png"))
                     .collect::<Vec<_>>()
             );
 
             let entry = std::fs::read_to_string(&installed.entry).unwrap();
             assert_eq!(entry.lines().next(), Some("[Desktop Entry]"));
             assert_eq!(value(&entry, "Type"), "Application");
-            assert_eq!(value(&entry, "Name"), "Zellij");
+            assert_eq!(value(&entry, "Name"), "Tessera");
             assert_eq!(value(&entry, "Terminal"), "false");
-            assert_eq!(value(&entry, "Icon"), "dev.zellij.Zellij");
-            assert_eq!(value(&entry, "Exec"), "/opt/zellij/bin/zellij terminal");
-            assert_eq!(value(&entry, "TryExec"), "/opt/zellij/bin/zellij");
+            assert_eq!(value(&entry, "Icon"), "org.tessera.Tessera");
+            assert_eq!(value(&entry, "Exec"), "/opt/tessera/bin/tessera terminal");
+            assert_eq!(value(&entry, "TryExec"), "/opt/tessera/bin/tessera");
             assert_eq!(value(&entry, "Categories"), "System;TerminalEmulator;");
             assert_eq!(value(&entry, "X-TerminalArgExec"), "-e");
             assert_eq!(value(&entry, "X-TerminalArgDir"), "--working-directory=");
@@ -436,8 +436,9 @@ pub(crate) mod xdg {
         #[test]
         fn the_entry_passes_desktop_file_validate_where_it_exists() {
             let dir = tempfile::TempDir::new().unwrap();
-            let installed = install_into(dir.path(), Path::new("/opt/zellij/bin/zellij")).unwrap();
-            let shipped = dir.path().join("dev.zellij.Zellij.desktop");
+            let installed =
+                install_into(dir.path(), Path::new("/opt/tessera/bin/tessera")).unwrap();
+            let shipped = dir.path().join("org.tessera.Tessera.desktop");
             std::fs::write(&shipped, SHIPPED_ASSET).unwrap();
             for entry in [&installed.entry, &shipped] {
                 let outcome = Command::new("desktop-file-validate").arg(entry).output();
@@ -458,11 +459,12 @@ pub(crate) mod xdg {
         #[test]
         fn the_names_agree() {
             let dir = tempfile::TempDir::new().unwrap();
-            let installed = install_into(dir.path(), Path::new("/opt/zellij/bin/zellij")).unwrap();
+            let installed =
+                install_into(dir.path(), Path::new("/opt/tessera/bin/tessera")).unwrap();
             let entry = std::fs::read_to_string(&installed.entry).unwrap();
 
             let app_id = application_id();
-            assert_eq!(app_id, "dev.zellij.Zellij");
+            assert_eq!(app_id, "org.tessera.Tessera");
             assert_eq!(
                 installed.entry.file_stem().unwrap().to_str().unwrap(),
                 app_id
@@ -477,7 +479,8 @@ pub(crate) mod xdg {
         #[test]
         fn uninstall_removes_what_install_wrote_and_nothing_else() {
             let dir = tempfile::TempDir::new().unwrap();
-            let installed = install_into(dir.path(), Path::new("/opt/zellij/bin/zellij")).unwrap();
+            let installed =
+                install_into(dir.path(), Path::new("/opt/tessera/bin/tessera")).unwrap();
             let decoy_entry = dir.path().join("applications").join("other.desktop");
             let decoy_icon = dir.path().join(icon_dir("128x128")).join("other.png");
             write(&decoy_entry, b"[Desktop Entry]\n").unwrap();
@@ -499,7 +502,7 @@ pub(crate) mod xdg {
             let dir = tempfile::TempDir::new().unwrap();
             let entry = entry_path(dir.path());
             write(&entry, b"[Desktop Entry]\nName=Mine\n").unwrap();
-            assert!(install_into(dir.path(), Path::new("/opt/zellij")).is_err());
+            assert!(install_into(dir.path(), Path::new("/opt/tessera")).is_err());
             assert!(uninstall_from(dir.path()).unwrap().is_empty());
             assert_eq!(
                 std::fs::read_to_string(&entry).unwrap(),
@@ -510,20 +513,24 @@ pub(crate) mod xdg {
         #[test]
         fn installing_replaces_the_old_launcher_only_when_zellij_wrote_it() {
             let dir = tempfile::TempDir::new().unwrap();
-            let old_entry = dir.path().join("applications").join("zellij.desktop");
-            let old_icon = dir.path().join(icon_dir("128x128")).join("zellij.png");
-            write(&old_entry, older_render("/opt/zellij", "zellij").as_bytes()).unwrap();
+            let old_entry = dir.path().join("applications").join("tessera.desktop");
+            let old_icon = dir.path().join(icon_dir("128x128")).join("tessera.png");
+            write(
+                &old_entry,
+                older_render("/opt/tessera", "tessera").as_bytes(),
+            )
+            .unwrap();
             write(&old_icon, ICON_PNG).unwrap();
-            let installed = install_into(dir.path(), Path::new("/opt/zellij")).unwrap();
+            let installed = install_into(dir.path(), Path::new("/opt/tessera")).unwrap();
             assert_eq!(installed.removed, vec![old_entry.clone(), old_icon.clone()]);
             assert!(!old_entry.exists());
 
             write(
                 &old_entry,
-                b"[Desktop Entry]\nName=Hand written\nExec=zellij\n",
+                b"[Desktop Entry]\nName=Hand written\nExec=tessera\n",
             )
             .unwrap();
-            let installed = install_into(dir.path(), Path::new("/opt/zellij")).unwrap();
+            let installed = install_into(dir.path(), Path::new("/opt/tessera")).unwrap();
             assert!(installed.removed.is_empty());
             assert!(old_entry.exists());
         }
@@ -531,11 +538,11 @@ pub(crate) mod xdg {
         #[test]
         fn a_second_install_overwrites_and_a_second_uninstall_removes_nothing() {
             let dir = tempfile::TempDir::new().unwrap();
-            install_into(dir.path(), Path::new("/first/zellij")).unwrap();
-            let installed = install_into(dir.path(), Path::new("/second/zellij")).unwrap();
+            install_into(dir.path(), Path::new("/first/tessera")).unwrap();
+            let installed = install_into(dir.path(), Path::new("/second/tessera")).unwrap();
             let entry = std::fs::read_to_string(&installed.entry).unwrap();
-            assert_eq!(value(&entry, "Exec"), "/second/zellij terminal");
-            assert_eq!(value(&entry, "TryExec"), "/second/zellij");
+            assert_eq!(value(&entry, "Exec"), "/second/tessera terminal");
+            assert_eq!(value(&entry, "TryExec"), "/second/tessera");
 
             assert_eq!(uninstall_from(dir.path()).unwrap().len(), 4);
             assert!(uninstall_from(dir.path()).unwrap().is_empty());
@@ -544,20 +551,20 @@ pub(crate) mod xdg {
         #[test]
         fn an_exec_path_needing_quotes_is_quoted_and_escaped() {
             assert_eq!(
-                exec_argument("/opt/zellij/bin/zellij"),
-                "/opt/zellij/bin/zellij"
+                exec_argument("/opt/tessera/bin/tessera"),
+                "/opt/tessera/bin/tessera"
             );
-            assert_eq!(exec_argument("/home/a b/zellij"), "\"/home/a b/zellij\"");
-            assert_eq!(exec_argument("/opt/100%/zellij"), "/opt/100%%/zellij");
+            assert_eq!(exec_argument("/home/a b/tessera"), "\"/home/a b/tessera\"");
+            assert_eq!(exec_argument("/opt/100%/tessera"), "/opt/100%%/tessera");
             assert_eq!(
-                exec_argument("/opt/a$b`c\"d/zellij"),
-                "\"/opt/a\\$b\\`c\\\"d/zellij\""
+                exec_argument("/opt/a$b`c\"d/tessera"),
+                "\"/opt/a\\$b\\`c\\\"d/tessera\""
             );
         }
 
         #[test]
         fn the_entry_offers_inbox_sessions_and_new_window_actions() {
-            let entry = render("/opt/zellij", "/opt/zellij");
+            let entry = render("/opt/tessera", "/opt/tessera");
             assert_eq!(value(&entry, "Actions"), "inbox;sessions;new-window;");
             let section = |name: &str| {
                 let header = format!("[Desktop Action {}]", name);
@@ -572,22 +579,22 @@ pub(crate) mod xdg {
             };
             assert_eq!(
                 value(&section("inbox"), "Exec"),
-                "/opt/zellij terminal --inbox"
+                "/opt/tessera terminal --inbox"
             );
             assert_eq!(value(&section("inbox"), "Name"), "Show Inbox");
             assert_eq!(
                 value(&section("sessions"), "Exec"),
-                "/opt/zellij terminal --sessions"
+                "/opt/tessera terminal --sessions"
             );
             assert_eq!(
                 value(&section("new-window"), "Exec"),
-                "/opt/zellij terminal --new-session"
+                "/opt/tessera terminal --new-session"
             );
         }
 
         #[test]
         fn the_marker_sits_in_the_main_group() {
-            let entry = render_installed("/opt/zellij", "/opt/zellij");
+            let entry = render_installed("/opt/tessera", "/opt/tessera");
             let main_group = entry.split("\n\n[").next().unwrap();
             assert!(main_group.contains(MARKER_KEY));
             assert!(main_group.contains(FINGERPRINT_KEY));
@@ -598,8 +605,8 @@ pub(crate) mod xdg {
         fn the_shipped_asset_is_the_packaged_entry_without_a_marker() {
             assert_eq!(SHIPPED_ASSET, render_packaged());
             assert!(!has_marker(SHIPPED_ASSET));
-            assert_eq!(value(SHIPPED_ASSET, "Exec"), "zellij terminal");
-            assert_eq!(value(SHIPPED_ASSET, "TryExec"), "zellij");
+            assert_eq!(value(SHIPPED_ASSET, "Exec"), "tessera terminal");
+            assert_eq!(value(SHIPPED_ASSET, "TryExec"), "tessera");
         }
     }
 }
@@ -699,7 +706,7 @@ pub(crate) mod start_menu {
 
         fn launcher_in(dir: &Path) -> TerminalCommand {
             TerminalCommand {
-                program: dir.join("zellij-terminal.exe"),
+                program: dir.join("tessera-terminal.exe"),
                 arguments: "",
             }
         }
@@ -713,13 +720,13 @@ pub(crate) mod start_menu {
 
             let path = install_into(&dir.path().join("Programs"), &command, &home).unwrap();
 
-            assert_eq!(path, dir.path().join("Programs").join("Zellij.lnk"));
+            assert_eq!(path, dir.path().join("Programs").join("Tessera.lnk"));
             let shortcut = read(&path);
             assert_eq!(shortcut.target, command.program.to_string_lossy());
             assert_eq!(shortcut.arguments, "");
             assert_eq!(shortcut.start_in, home.to_string_lossy());
             assert_eq!(
-                shortcut.app_id, "zellij.terminal",
+                shortcut.app_id, "tessera.terminal",
                 "the shortcut and the window it opens must share one taskbar button"
             );
         }
@@ -729,7 +736,7 @@ pub(crate) mod start_menu {
             let _com = Com::initialize().unwrap();
             let dir = tempfile::TempDir::new().unwrap();
             let command = TerminalCommand {
-                program: dir.path().join("zellij.exe"),
+                program: dir.path().join("tessera.exe"),
                 arguments: "terminal",
             };
             let path = install_into(dir.path(), &command, dir.path()).unwrap();
@@ -750,7 +757,7 @@ pub(crate) mod start_menu {
             let path = install_into(dir.path(), &launcher_in(&second), dir.path()).unwrap();
             assert_eq!(
                 read(&path).target,
-                second.join("zellij-terminal.exe").to_string_lossy()
+                second.join("tessera-terminal.exe").to_string_lossy()
             );
 
             assert_eq!(uninstall_from(dir.path()).unwrap(), Some(path.clone()));

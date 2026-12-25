@@ -303,7 +303,7 @@ impl MenuList {
         widget_dcs("menu", x, y, Some(width), Some(height), &state, &fields)
     }
     pub fn render(&mut self, x: usize, y: usize, width: usize, max_height: usize) {
-        print!("{}", self.serialize(x, y, width, max_height));
+        crate::component_print!("{}", self.serialize(x, y, width, max_height));
     }
     fn first_item_line(&self) -> Option<usize> {
         let area = self.area?;

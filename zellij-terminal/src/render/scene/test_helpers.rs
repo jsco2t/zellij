@@ -35,12 +35,12 @@ pub fn build_at(
 ) -> Scene {
     let scene = build_once(
         SceneInputs {
-            state: state,
-            phase: phase,
-            paints: paints,
-            cursor: cursor,
-            hovered_link: hovered_link,
-            preedit: preedit,
+            state,
+            phase,
+            paints,
+            cursor,
+            hovered_link,
+            preedit,
         },
         cache,
     );
@@ -50,12 +50,12 @@ pub fn build_at(
     cache.flush();
     build_once(
         SceneInputs {
-            state: state,
-            phase: phase,
-            paints: paints,
-            cursor: cursor,
-            hovered_link: hovered_link,
-            preedit: preedit,
+            state,
+            phase,
+            paints,
+            cursor,
+            hovered_link,
+            preedit,
         },
         cache,
     )

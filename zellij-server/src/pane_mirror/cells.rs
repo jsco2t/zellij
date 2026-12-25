@@ -153,7 +153,7 @@ pub fn terminal_character(
 }
 
 fn blank_characters(count: usize) -> impl Iterator<Item = TerminalCharacter> {
-    std::iter::repeat(EMPTY_TERMINAL_CHARACTER).take(count)
+    std::iter::repeat_n(EMPTY_TERMINAL_CHARACTER, count)
 }
 
 pub fn blank_row_chunk(x: usize, y: usize, cols: usize) -> CharacterChunk {
@@ -184,7 +184,7 @@ pub fn screen_row_chunk(
         if cell.text.is_some() || cell.cell.has(ATTR_GROUP_CONTINUE) {
             may_have_groups = true;
         }
-        let link_anchor = cell.link.as_deref().and_then(|uri| link_for(uri));
+        let link_anchor = cell.link.as_deref().and_then(&mut *link_for);
         let styles = cell_styles(&cell.cell, link_anchor, styled_underlines);
         characters.push(terminal_character(cell, width, styles));
         column += width;

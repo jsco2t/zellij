@@ -18,7 +18,6 @@ struct Prompt {
 
 register_plugin!(Prompt);
 
-#[cfg(target_family = "wasm")]
 fn apply(effects: Vec<Effect>) {
     for effect in effects {
         match effect {
@@ -36,9 +35,6 @@ fn apply(effects: Vec<Effect>) {
         }
     }
 }
-
-#[cfg(not(target_family = "wasm"))]
-fn apply(_effects: Vec<Effect>) {}
 
 impl Prompt {
     fn flush(&mut self) {

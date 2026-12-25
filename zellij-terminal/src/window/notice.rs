@@ -46,9 +46,9 @@ pub fn exit_status(status: i32) -> String {
 
 fn disconnected(session_name: &str) -> String {
     let reattach = if session_name.is_empty() {
-        "see `zellij ls` and `zellij attach`".to_owned()
+        "see `tessera ls` and `tessera attach`".to_owned()
     } else {
-        format!("`zellij attach {}`", session_name)
+        format!("`tessera attach {}`", session_name)
     };
     format!(
         "This window lost its connection to the session and was disconnected as a safety \
@@ -87,7 +87,7 @@ pub fn described(error: &ConfigError) -> String {
         .with_width(text_width(NOTICE_COLS))
         .with_links(false);
     let mut text = String::new();
-    match handler.render_report(&mut text, kdl) {
+    match handler.render_report(&mut text, kdl.as_ref()) {
         Ok(()) => text.trim_end().to_owned(),
         Err(_) => error.to_string(),
     }
@@ -385,13 +385,7 @@ mod tests {
                 reason
             );
         }
-        assert_eq!(
-            trouble(
-                &Ending::Switched(zellij_utils::data::ConnectToSession::default()),
-                "work"
-            ),
-            None
-        );
+        assert_eq!(trouble(&Ending::Switched(Box::default()), "work"), None);
     }
 
     #[test]
@@ -399,7 +393,6 @@ mod tests {
         for reason in [
             ExitReason::ForceDetached,
             ExitReason::CannotAttach,
-            ExitReason::WebClientsForbidden,
             ExitReason::KickedByHost,
             ExitReason::Error("the screen thread failed".to_owned()),
         ] {
@@ -452,10 +445,10 @@ mod tests {
     #[test]
     fn a_disconnect_names_the_session_to_reattach_to() {
         let explained = trouble(&Ending::Exited(ExitReason::Disconnect), "work").unwrap();
-        assert!(explained.contains("`zellij attach work`"), "{}", explained);
+        assert!(explained.contains("`tessera attach work`"), "{}", explained);
         assert!(!explained.contains("terminal emulator"), "{}", explained);
         let unnamed = trouble(&Ending::Exited(ExitReason::Disconnect), "").unwrap();
-        assert!(unnamed.contains("`zellij ls`"), "{}", unnamed);
+        assert!(unnamed.contains("`tessera ls`"), "{}", unnamed);
     }
 
     #[test]
@@ -479,7 +472,7 @@ mod tests {
     fn a_config_error_shows_where_the_mistake_is() {
         let source = "keybinds {\n    normal {\n        bind \"a\" { Nope; }\n    }\n}\n";
         let offset = source.find("Nope").unwrap();
-        let error = ConfigError::KdlError(
+        let error = ConfigError::from(
             KdlError {
                 error_message: "Unknown action: Nope".to_owned(),
                 src: None,
@@ -491,7 +484,7 @@ mod tests {
         );
         let text = described(&error);
         assert!(
-            text.contains("Failed to parse Zellij configuration"),
+            text.contains("Failed to parse Tessera configuration"),
             "{}",
             text
         );
@@ -505,7 +498,7 @@ mod tests {
 
     #[test]
     fn a_config_error_without_its_source_still_says_what_is_wrong() {
-        let error = ConfigError::KdlError(KdlError {
+        let error = ConfigError::from(KdlError {
             error_message: "Invalid mode: 'nope'".to_owned(),
             src: None,
             offset: Some(3),

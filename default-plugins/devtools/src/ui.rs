@@ -208,9 +208,9 @@ fn waiting_for_report(y: usize, rows: usize, cols: usize) {
     );
 }
 
-/// The warning for sections this Zellij couldn't fill in.
+/// The warning for sections this Tessera couldn't fill in.
 fn unsupported_line(sections: &str) -> Text {
-    Text::from(format!("This Zellij can't report: {sections}")).error_color_all()
+    Text::from(format!("This Tessera can't report: {sections}")).error_color_all()
 }
 
 pub struct Overview<'a> {
@@ -254,7 +254,8 @@ pub fn overview(
         .unwrap_or_else(|| "this plugin".to_string());
     let c = &o.counts;
     let mut top = vec![
-        Text::from(format!("Zellij {}{server_pid}", o.zellij_version)).color_substring(2, "Zellij"),
+        Text::from(format!("Tessera {}{server_pid}", o.zellij_version))
+            .color_substring(2, "Tessera"),
         Text::from(format!(
             "{} tabs · {} terminals · {} plugins · {} floating · {} exited{}",
             o.tab_count,
@@ -554,12 +555,7 @@ pub fn plugins(
         return waiting_for_report(y, rows, cols);
     };
     let plugins = view.plugins;
-    let total: u64 = plugins.iter().map(|plugin| plugin.bytes).sum();
     let workers: u32 = plugins.iter().map(|plugin| plugin.workers).sum();
-    let limit = plugins
-        .first()
-        .map(|plugin| format!(" · limit {} per wasm memory", memory_bytes(plugin.limit)))
-        .unwrap_or_default();
     let mut executor =
         Text::from(format!("Executor: {}", view.executor)).color_substring(2, "Executor");
     if view.contended {
@@ -572,10 +568,9 @@ pub fn plugins(
     }
     let mut top = vec![
         Text::from(format!(
-            "{} plugins · {} workers · linear memory {}{limit}",
+            "{} native components · {} workers",
             plugins.len(),
             workers,
-            memory_bytes(total)
         ))
         .color_substring(2, "plugins"),
         executor,
@@ -604,8 +599,6 @@ pub fn plugins(
                         None => plugin.instances.to_string(),
                     }),
                     Cell::plain(plugin.workers.to_string()),
-                    Cell::plain(memory_bytes(plugin.bytes)),
-                    fill_bar(plugin.fill_percent, crate::plugins::MEMORY_ALARM_PERCENT),
                     Cell::plain(
                         plugin
                             .thread
@@ -619,8 +612,6 @@ pub fn plugins(
                 SortKey::text(&plugin.name),
                 SortKey::number(plugin.shared_slots.unwrap_or(plugin.instances as usize) as f64),
                 SortKey::number(plugin.workers),
-                SortKey::number(plugin.bytes as f64),
-                SortKey::number(plugin.fill_percent as f64),
                 plugin.thread.map_or(SortKey::None, SortKey::number),
             ])
         })
@@ -629,15 +620,7 @@ pub fn plugins(
     table::draw(
         state,
         Interactive {
-            header: &[
-                "Plugin",
-                "Name",
-                "Instances",
-                "Workers",
-                "Memory",
-                "Largest of limit",
-                "Thread",
-            ],
+            header: &["Plugin", "Name", "Instances", "Workers", "Thread"],
             rows,
             follow_first: false,
         },
@@ -660,19 +643,6 @@ fn plugin_details(plugin: &PluginRow) -> Details {
             },
         )
         .field("Workers", plugin.workers.to_string())
-        .field(
-            "Memory",
-            format!("{}, instances and workers", memory_bytes(plugin.bytes)),
-        )
-        .field(
-            "Largest",
-            format!(
-                "{} of the {} limit ({}%)",
-                memory_bytes(plugin.largest),
-                memory_bytes(plugin.limit),
-                plugin.fill_percent
-            ),
-        )
         .field(
             "Thread",
             plugin
@@ -726,7 +696,7 @@ pub fn plugin_errors(
         Some(sections) => unsupported_line(sections),
         None if view.rows_per_plugin.is_some() => Text::from(
             "Failed, denied, forbidden and unreadable commands, and crashes. \
-             `zellij action dump-diagnostics` lists all kept.",
+             `tessera action dump-diagnostics` lists all kept.",
         )
         .dim_all(),
         None => {

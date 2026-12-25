@@ -104,8 +104,9 @@ impl FromStr for ResizeDirection {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum SearchDirection {
+    #[default]
     Down,
     Up,
 }
@@ -124,8 +125,9 @@ impl FromStr for SearchDirection {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Default)]
 pub enum SearchOption {
+    #[default]
     CaseSensitivity,
     WholeWord,
     Wrap,
@@ -165,8 +167,9 @@ impl FromStr for SearchOption {
     strum_macros::EnumIter,
 )]
 #[strum(ascii_case_insensitive)]
+#[derive(Default)]
 pub enum Action {
-    /// Quit Zellij.
+    /// Quit Tessera.
     Quit,
     /// Write to the terminal.
     Write {
@@ -390,6 +393,7 @@ pub enum Action {
         first_pane_unblock_condition: Option<UnblockCondition>,
     },
     /// Do nothing.
+    #[default]
     NoOp,
     /// Go to the next tab.
     GoToNextTab,
@@ -843,30 +847,12 @@ pub enum Action {
     },
 }
 
-impl Default for Action {
-    fn default() -> Self {
-        Action::NoOp
-    }
-}
-
 fn parse_cli_pane_id(pane_id_str: &str) -> Result<PaneId, String> {
     PaneId::from_str(pane_id_str).map_err(|_| {
         format!(
             "Malformed pane id: {pane_id_str}, expecting either a bare integer (eg. 1), a terminal pane id (eg. terminal_1) or a plugin pane id (eg. plugin_1)"
         )
     })
-}
-
-impl Default for SearchDirection {
-    fn default() -> Self {
-        SearchDirection::Down
-    }
-}
-
-impl Default for SearchOption {
-    fn default() -> Self {
-        SearchOption::CaseSensitivity
-    }
 }
 
 impl Action {
@@ -1064,13 +1050,10 @@ impl Action {
 
                     match &pane_id {
                         Some(pane_id_str) => {
-                            #[cfg(not(target_family = "wasm"))]
                             let bytes = key
                                 .serialize_non_kitty()
                                 .map(|s| s.into_bytes())
                                 .unwrap_or_else(Vec::new);
-                            #[cfg(target_family = "wasm")]
-                            let bytes = vec![];
                             let parsed_pane_id = PaneId::from_str(pane_id_str)
                                 .map_err(|_| format!(
                                     "Malformed pane id: {}, expecting either a bare integer (eg. 1), a terminal pane id (eg. terminal_1) or a plugin pane id (eg. plugin_1)",
@@ -1082,13 +1065,10 @@ impl Action {
                             });
                         },
                         None => {
-                            #[cfg(not(target_family = "wasm"))]
                             let bytes = key
                                 .serialize_kitty()
                                 .map(|s| s.into_bytes())
                                 .unwrap_or_else(Vec::new);
-                            #[cfg(target_family = "wasm")]
-                            let bytes = vec![];
                             actions.push(Action::Write {
                                 key_with_modifier: Some(key),
                                 bytes,
@@ -1389,7 +1369,7 @@ impl Action {
                 let cwd = cwd
                     .map(|cwd| current_dir.join(cwd))
                     .or_else(|| Some(current_dir.clone()));
-                let unblock_condition = unblock_condition.or_else(|| {
+                let unblock_condition = unblock_condition.or({
                     if block_until_exit_success {
                         Some(UnblockCondition::OnExitSuccess)
                     } else if block_until_exit_failure {
@@ -1652,9 +1632,7 @@ impl Action {
                     BorderStyleOverride::from_optional_cli_string(border_style.as_deref())?;
                 let mut file = file;
                 let current_dir = get_current_dir();
-                let cwd = cwd
-                    .map(|cwd| current_dir.join(cwd))
-                    .or_else(|| Some(current_dir));
+                let cwd = cwd.map(|cwd| current_dir.join(cwd)).or(Some(current_dir));
                 if file.is_relative() {
                     if let Some(cwd) = cwd.as_ref() {
                         file = cwd.join(file);
@@ -1928,7 +1906,7 @@ impl Action {
                     let mut layout = Layout::from_str(&raw_layout, path_to_raw_layout, swap_layouts.as_ref().map(|(f, p)| (f.as_str(), p.as_str())), cwd).map_err(|e| {
                         let stringified_error = match e {
                             ConfigError::KdlError(kdl_error) => {
-                                let error = kdl_error.add_src(layout_source_name.clone(), String::from(raw_layout));
+                                let error = kdl_error.add_src(layout_source_name.clone(), raw_layout);
                                 let report: Report = error.into();
                                 format!("{:?}", report)
                             }
@@ -1945,7 +1923,7 @@ impl Action {
                                 };
                                 let kdl_error = KdlError {
                                     error_message,
-                                    src: Some(NamedSource::new(layout_source_name.clone(), String::from(raw_layout))),
+                                    src: Some(NamedSource::new(layout_source_name.clone(), raw_layout)),
                                     offset: Some(kdl_error.span.offset()),
                                     len: Some(kdl_error.span.len()),
                                     help_message: None,
@@ -2104,8 +2082,7 @@ impl Action {
                 .map_err(|e| {
                     let stringified_error = match e {
                         ConfigError::KdlError(kdl_error) => {
-                            let error = kdl_error
-                                .add_src(layout_source_name.clone(), String::from(raw_layout));
+                            let error = kdl_error.add_src(layout_source_name.clone(), raw_layout);
                             let report: Report = error.into();
                             format!("{:?}", report)
                         },
@@ -2207,7 +2184,7 @@ impl Action {
             } => {
                 let current_dir = get_current_dir();
                 let run_plugin_or_alias = RunPluginOrAlias::from_url(
-                    &url.as_str(),
+                    url.as_str(),
                     &configuration.map(|c| c.inner().clone()),
                     None,
                     Some(current_dir.clone()),
@@ -2244,7 +2221,7 @@ impl Action {
                 let current_dir = get_current_dir();
                 let cwd = plugin_cwd
                     .map(|cwd| current_dir.join(cwd))
-                    .or_else(|| Some(current_dir));
+                    .or(Some(current_dir));
                 let skip_cache = skip_plugin_cache;
                 let pipe_id = Uuid::new_v4().to_string();
                 Ok(vec![Action::CliPipe {
@@ -2393,7 +2370,7 @@ impl Action {
                     FloatingPaneCoordinates::new(x, y, width, height, pinned, borderless),
                     border_style,
                 ) else {
-                    return Err(format!("Failed to parse floating pane coordinates"));
+                    return Err("Failed to parse floating pane coordinates".to_string());
                 };
                 let parsed_pane_id = PaneId::from_str(&pane_id);
                 match parsed_pane_id {
@@ -2635,7 +2612,7 @@ impl Action {
                     .map_err(|e| {
                         match e {
                             ConfigError::KdlError(kdl_error) => {
-                                let report: Report = kdl_error.into();
+                                let report: Report = (*kdl_error).into();
                                 format!("{:?}", report)
                             },
                             ConfigError::KdlDeserializationError(kdl_error) => {
@@ -2669,7 +2646,7 @@ impl Action {
 
                 Ok(vec![Action::SwitchSession {
                     name: name.clone(),
-                    tab_position: tab_position.clone(),
+                    tab_position,
                     pane_id,
                     layout: layout_info,
                     cwd,
@@ -2685,9 +2662,9 @@ impl Action {
             | Action::NewTiledPane { command, .. }
             | Action::NewInPlacePane { command, .. }
             | Action::NewStackedPane { command, .. } => {
-                command
-                    .as_mut()
-                    .map(|c| c.populate_originating_plugin(originating_plugin));
+                if let Some(c) = command.as_mut() {
+                    c.populate_originating_plugin(originating_plugin)
+                }
             },
             Action::Run { command, .. } | Action::RunInBackground { command } => {
                 command.populate_originating_plugin(originating_plugin);
@@ -2698,11 +2675,8 @@ impl Action {
             Action::NewTab { initial_panes, .. } => {
                 if let Some(initial_panes) = initial_panes.as_mut() {
                     for pane in initial_panes.iter_mut() {
-                        match pane {
-                            CommandOrPlugin::Command(run_command) => {
-                                run_command.populate_originating_plugin(originating_plugin.clone());
-                            },
-                            _ => {},
+                        if let CommandOrPlugin::Command(run_command) = pane {
+                            run_command.populate_originating_plugin(originating_plugin.clone());
                         }
                     }
                 }
@@ -2712,8 +2686,8 @@ impl Action {
     }
     pub fn launches_plugin(&self, plugin_url: &str) -> bool {
         match self {
-            Action::LaunchPlugin { plugin, .. } => &plugin.location_string() == plugin_url,
-            Action::LaunchOrFocusPlugin { plugin, .. } => &plugin.location_string() == plugin_url,
+            Action::LaunchPlugin { plugin, .. } => plugin.location_string() == plugin_url,
+            Action::LaunchOrFocusPlugin { plugin, .. } => plugin.location_string() == plugin_url,
             _ => false,
         }
     }
@@ -2903,7 +2877,7 @@ mod tests {
                 assert_eq!(key.bare_key, BareKey::Enter);
                 assert!(key.key_modifiers.is_empty());
                 assert!(!bytes.is_empty());
-                assert_eq!(*is_kitty_keyboard_protocol, true);
+                assert!(*is_kitty_keyboard_protocol);
             },
             _ => panic!("Expected Write action"),
         }
@@ -2929,7 +2903,7 @@ mod tests {
                 let key = key_with_modifier.as_ref().unwrap();
                 assert_eq!(key.bare_key, BareKey::Char('a'));
                 assert!(key.key_modifiers.contains(&KeyModifier::Ctrl));
-                assert_eq!(*is_kitty_keyboard_protocol, true);
+                assert!(*is_kitty_keyboard_protocol);
             },
             _ => panic!("Expected Write action"),
         }
@@ -2951,7 +2925,7 @@ mod tests {
                     is_kitty_keyboard_protocol,
                     ..
                 } => {
-                    assert_eq!(*is_kitty_keyboard_protocol, true);
+                    assert!(*is_kitty_keyboard_protocol);
                 },
                 _ => panic!("Expected Write action"),
             }
@@ -4287,7 +4261,7 @@ mod tests {
         }
     }
 
-    // The command of the new pane action that `zellij action new-pane` sends, run from /tmp.
+    // The command of the new pane action that `tessera action new-pane` sends, run from /tmp.
     fn new_pane_command(
         cwd: Option<&str>,
         floating: bool,

@@ -503,7 +503,7 @@ mod tests {
 
     fn media_dir() -> tempfile::TempDir {
         tempfile::Builder::new()
-            .prefix("zellij-terminal-media-test")
+            .prefix("tessera-terminal-media-test")
             .tempdir_in(std::env::temp_dir())
             .unwrap()
     }
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn a_control_sequence_longer_than_the_parameter_budget_is_still_forwarded() {
         let mut stream = b"\x1b[".to_vec();
-        stream.extend(std::iter::repeat(b'1').take(MAX_CSI_PARAMS * 2));
+        stream.extend(std::iter::repeat_n(b'1', MAX_CSI_PARAMS * 2));
         stream.extend_from_slice(b"J");
         let (text, clears) = observed(&stream);
         assert_eq!(text, stream);

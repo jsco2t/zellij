@@ -65,7 +65,7 @@ fn a_command_run_from_a_focused_plugin_pane_gets_a_plugin_origin() {
     zellij.send_stdin(&keys::ctrl('o'));
     zellij.send_stdin(&keys::key('a'));
     zellij.wait_until("about plugin shown", |grid_snapshot| {
-        grid_snapshot.contains("About Zellij")
+        grid_snapshot.contains("About Tessera")
     });
 
     zellij.send_stdin(&keys::alt('y'));

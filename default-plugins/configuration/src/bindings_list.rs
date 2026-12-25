@@ -1191,7 +1191,17 @@ impl<E: ListEntry> BindingsList<E> {
                         cursor_shown && *index == self.selected
                     };
                     let look = RowLook::new(selected, self.scroll.is_hovered(item_index));
-                    layout.print_styled(columns, marker, x, screen_y, row_width, look, styles);
+                    layout.print_styled(
+                        columns,
+                        marker,
+                        crate::page::RowBounds {
+                            x,
+                            y: screen_y,
+                            width: row_width,
+                        },
+                        look,
+                        styles,
+                    );
                 },
             }
         }

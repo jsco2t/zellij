@@ -40,8 +40,7 @@ impl From<ProtobufCommandText> for CommandText {
     fn from(command: ProtobufCommandText) -> Self {
         CommandText {
             text: command.text,
-            source: CommandTextSource::from_str(&command.source)
-                .unwrap_or(CommandTextSource::Shell),
+            source: CommandTextSource::parse(&command.source).unwrap_or(CommandTextSource::Shell),
         }
     }
 }
@@ -64,7 +63,7 @@ impl From<AttentionDetail> for ProtobufAttentionDetail {
 impl From<ProtobufAttentionDetail> for AttentionDetail {
     fn from(detail: ProtobufAttentionDetail) -> Self {
         AttentionDetail {
-            kind: detail.kind.as_deref().and_then(BlockedKind::from_str),
+            kind: detail.kind.as_deref().and_then(BlockedKind::parse),
             progress: detail.progress.map(|p| p.min(100) as u8),
             app: detail.app,
             title: detail.title,
@@ -102,22 +101,19 @@ impl From<PaneAttention> for ProtobufPaneAttention {
 impl From<ProtobufPaneAttention> for PaneAttention {
     fn from(attention: ProtobufPaneAttention) -> Self {
         PaneAttention {
-            status: AttentionStatus::from_str(&attention.status).unwrap_or_default(),
-            source: attention
-                .source
-                .as_deref()
-                .and_then(AttentionSource::from_str),
+            status: AttentionStatus::parse(&attention.status).unwrap_or_default(),
+            source: attention.source.as_deref().and_then(AttentionSource::parse),
             text: attention.text,
             detail: attention.detail.map(|d| d.into()).unwrap_or_default(),
             since_ms: attention.since_ms,
             changed_ms: attention.changed_ms,
             seen: attention.seen,
-            muted: attention.muted.as_deref().and_then(MuteScope::from_str),
+            muted: attention.muted.as_deref().and_then(MuteScope::parse),
             ignore_output: attention.ignore_output,
             watched: attention.watched,
             from_watch: attention.from_watch,
             remembered: attention.remembered.map(|r| RememberedStatus {
-                status: AttentionStatus::from_str(&r.status).unwrap_or_default(),
+                status: AttentionStatus::parse(&r.status).unwrap_or_default(),
                 text: r.text,
                 since_ms: r.since_ms,
             }),
@@ -141,7 +137,7 @@ impl From<CommandOutcome> for ProtobufCommandOutcome {
 impl From<ProtobufCommandOutcome> for CommandOutcome {
     fn from(outcome: ProtobufCommandOutcome) -> Self {
         CommandOutcome {
-            result: CommandResult::from_str(&outcome.result).unwrap_or(CommandResult::Unknown),
+            result: CommandResult::parse(&outcome.result).unwrap_or(CommandResult::Unknown),
             exit_code: outcome.exit_code,
             err: outcome.err,
             duration_ms: outcome.duration_ms,
@@ -184,7 +180,7 @@ impl From<ProtobufReportedCwd> for ReportedCwd {
     fn from(cwd: ProtobufReportedCwd) -> Self {
         ReportedCwd {
             path: cwd.path,
-            source: CwdSource::from_str(&cwd.source).unwrap_or(CwdSource::Poll),
+            source: CwdSource::parse(&cwd.source).unwrap_or(CwdSource::Poll),
             host: cwd.host,
             is_local: cwd.is_local,
         }
@@ -206,7 +202,7 @@ impl From<CommandState> for ProtobufCommandState {
 impl From<ProtobufCommandState> for CommandState {
     fn from(state: ProtobufCommandState) -> Self {
         CommandState {
-            phase: CommandPhase::from_str(&state.phase).unwrap_or_default(),
+            phase: CommandPhase::parse(&state.phase).unwrap_or_default(),
             running: state.running.map(|r| r.into()),
             last: state.last.map(|l| l.into()),
             cwd: state.cwd.map(|c| c.into()),
@@ -234,8 +230,8 @@ impl From<ProtobufProgramStatusRecord> for ProgramStatusRecord {
     fn from(record: ProtobufProgramStatusRecord) -> Self {
         ProgramStatusRecord {
             id: record.id,
-            state: record.state.as_deref().and_then(ProgramState::from_str),
-            kind: record.kind.as_deref().and_then(BlockedKind::from_str),
+            state: record.state.as_deref().and_then(ProgramState::parse),
+            kind: record.kind.as_deref().and_then(BlockedKind::parse),
             progress: record.progress.map(|p| p.min(100) as u8),
             app: record.app,
             title: record.title,
@@ -286,7 +282,7 @@ impl From<TabAttention> for ProtobufTabAttention {
 impl From<ProtobufTabAttention> for TabAttention {
     fn from(attention: ProtobufTabAttention) -> Self {
         TabAttention {
-            status: AttentionStatus::from_str(&attention.status).unwrap_or_default(),
+            status: AttentionStatus::parse(&attention.status).unwrap_or_default(),
             counts: attention.counts.map(|c| c.into()).unwrap_or_default(),
             muted: attention.muted,
         }
@@ -345,7 +341,7 @@ impl TryFrom<ProtobufSessionAttention> for SessionAttention {
     type Error = &'static str;
     fn try_from(attention: ProtobufSessionAttention) -> Result<Self, &'static str> {
         Ok(SessionAttention {
-            status: AttentionStatus::from_str(&attention.status).unwrap_or_default(),
+            status: AttentionStatus::parse(&attention.status).unwrap_or_default(),
             counts: attention.counts.map(|c| c.into()).unwrap_or_default(),
             muted: attention.muted,
             top: attention.top.map(|t| t.try_into()).transpose()?,
@@ -415,7 +411,7 @@ impl TryFrom<GlobalAttentionUpdatePayload> for GlobalAttention {
             .badge_colors
             .iter()
             .filter_map(|color| {
-                let status = AttentionStatus::from_str(&color.status)?;
+                let status = AttentionStatus::parse(&color.status)?;
                 let rgb = color.rgb;
                 Some((status, [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]))
             })

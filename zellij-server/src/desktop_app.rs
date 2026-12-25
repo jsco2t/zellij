@@ -16,7 +16,7 @@ pub fn can_open_window() -> bool {
 }
 
 pub fn open_window(request: OpenWindowRequest) -> Result<(), String> {
-    match send_app_request(&AppRequest::OpenWindow(request.clone())) {
+    match send_app_request(&AppRequest::OpenWindow(Box::new(request.clone()))) {
         Ok(AppReply::Refused(reason)) => Err(reason),
         Ok(_) => Ok(()),
         Err(_) => start_app_with(&request),

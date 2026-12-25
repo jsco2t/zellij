@@ -356,17 +356,15 @@ impl State {
                         .with_args(args.clone())
                         .with_payload(host_path),
                 );
-                #[cfg(target_family = "wasm")]
+
                 close_self();
             },
             #[allow(unused_variables)]
-            // pipe_id is used inside #[cfg(target_family = "wasm")] blocks
             Some((PipeSource::Cli(pipe_id), _args)) => {
-                #[cfg(target_family = "wasm")]
                 cli_pipe_output(pipe_id, &host_path);
-                #[cfg(target_family = "wasm")]
+
                 unblock_cli_pipe_input(pipe_id);
-                #[cfg(target_family = "wasm")]
+
                 close_self();
             },
             _ => {},

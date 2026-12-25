@@ -1,31 +1,20 @@
-# Contributing to Zellij
+# Contributing to Tessera
 
-Thanks for considering contributing to Zellij!
+Tessera is a fork of [Zellij](https://github.com/zellij-org/zellij), built on the
+excellent work of its authors and contributors. Please discuss Tessera changes
+and report bugs in [this fork's repository](https://github.com/jsco2t/zellij/issues).
+Upstream community channels and roadmaps describe upstream work.
 
-**First**: if you're unsure of anything, feel free to ask on our [Discord
-server](https://discord.gg/MHV3n76PDq), or on [Matrix](https://matrix.to/#/#zellij_general:matrix.org). We're a friendly and welcoming bunch!
-
-# Code of Conduct
-
-Before contributing please read our [Code of Conduct](CODE_OF_CONDUCT.md) which
-all contributors are expected to adhere to.
-
-## Status of Code Contributions (PRs)
-At the moment, the Zellij maintainers are very much overloaded implementing our [Roadmap](https://zellij.dev/roadmap) - and so while we very much welcome and appreciate the community's willingness to contribute - we are only able to accept code contributions for larger projects as they appear in said Roadmap.
-
-For those willing to take up such large projects, please check with the maintainers first (eg. by asking on the general chat in one of our chat platforms) to make sure there is both willingness and availability on our sides.
-
-If you're still eager to contribute minor fixes, please note that we might take a long while to get to them.
-
-### LLM Generated Issues/PR Descriptions
-Please avoid using LLMs to generate the description text of issues/PRs. These descriptions tend to be needlessly wordy and force the maintainers to spend time reading large swaths of text that do little aside from describing minor adjustments.
+Read our [Code of Conduct](CODE_OF_CONDUCT.md) before contributing. Keep changes
+focused, describe the observed behavior and verification, and discuss larger
+changes with the fork maintainers before starting.
 
 ## Building
 
-To build Zellij, we're using cargo xtask. This is a standalone package shipped
+To build Tessera, we're using cargo xtask. This is a standalone package shipped
 inside the repository, so you don't have to install additional dependencies.
 
-To build zellij, you'll need [`protoc`](https://github.com/protocolbuffers/protobuf#protobuf-compiler-installation) installed. This is used to compile the .proto files into Rust assets. These protocol buffers are used for communication between Zellij and its plugins across the wasm boundary.
+Plain Cargo builds use checked-in protocol definitions. [`protoc`](https://github.com/protocolbuffers/protobuf#protobuf-compiler-installation) is needed when regenerating those definitions, including xtask workflows that detect newer protocol sources. Native components call Rust interfaces directly.
 
 Here are some of the commands currently supported by the build system:
 
@@ -36,13 +25,11 @@ cargo xtask
 cargo xtask format
 cargo xtask build
 cargo xtask test
-# Run Zellij (optionally with additional arguments)
+# Run Tessera (optionally with additional arguments)
 cargo xtask run
 cargo xtask run -- -l strider
-# Install Zellij to some directory
-cargo xtask install /path/of/zellij/binary
-# Publish the zellij and zellij-tile crates
-cargo xtask publish
+# Install Tessera to some directory
+cargo xtask install /path/of/tessera/binary
 ```
 
 You can see a list of all commands (with supported arguments) with `cargo xtask
@@ -50,56 +37,94 @@ You can see a list of all commands (with supported arguments) with `cargo xtask
 
 To run `test`, you will need the package `pkg-config` and a version of `openssl`.
 
-### The cargo target directory
+### Make target families
 
-Debug builds embed the plugins from `<repository>/target/wasm32-wasip1/debug`, which is
-resolved at compile time. `.cargo/config.toml` therefore pins `build.target-dir` to
-`target`, so that a `target-dir` configured globally in `~/.cargo/config.toml` does not
-move the plugins out of reach. Removing that pin breaks debug builds for everyone who
-configures a shared target directory.
+From the repository root, GNU Make provides a common entry point to Cargo and
+the existing xtask workflows. It requires a POSIX shell (on Windows, use an
+environment such as MSYS2). `make` and `make help` list targets grouped by family.
+Plain Make builds use Cargo's debug or release profile and the checked-in protocol
+definitions; `cargo xtask build` retains its optimized development profile.
 
-If you want to share compilation artifacts between projects anyway, symlink the folder
-instead of pointing cargo elsewhere:
+| Family | Targets | Purpose |
+| --- | --- | --- |
+| Build and run | `build`, `build-release`, `build-cli`, `build-check`, `build-e2e`, `run` | Build default binaries, CLI-only or SSH-test binaries; check workspace targets; launch Tessera. |
+| Test | `test`, `test-unit`, `test-integration`, `test-integration-debug`, `test-desktop`, `test-e2e`, `test-smoke`, `test-packaging`, `test-fish` | Choose unit, whole-app, desktop, SSH, PTY, packaging or shell integration coverage. |
+| Lint and format | `lint`, `lint-format`, `lint-clippy`, `format` | Check formatting and Clippy, or explicitly apply formatting. |
+| Dependencies | `dependencies`, `dependencies-tools`, `dependencies-test` | Fetch locked Rust dependencies; install toolchain format/lint components or cargo-nextest. |
+| Generate | `generate-proto`, `generate-manpages`, `generate-icons` | Regenerate protocol bindings, man pages or application artwork. |
+| Clean | `clean`, `clean-release` | Remove Cargo artifacts, optionally only the release profile. |
+
+`make build` produces `target/debug/tessera` and `tessera-terminal` (with `.exe`
+on Windows). `make build-release` uses `target/release`. Native components are
+linked automatically. `build-cli` omits the desktop terminal while keeping
+vendored curl. `CARGO_TARGET_DIR` selects another output directory and is also
+used by the smoke, packaging and Fish targets.
+
+`make test` aliases `test-unit`: it tests workspace crates while excluding the
+whole-app integration package. Ordinary ignored tests stay ignored. Integration
+targets require **cargo-nextest** to keep each case in its own process; install it
+with `make dependencies-test`. They reuse xtask's optimized development profile;
+`test-integration-debug` uses the ordinary debug profile. Desktop tests require
+Linux, Xvfb and the desktop libraries described in the CI workflow; `test-desktop`
+requires that environment rather than silently accepting skipped desktop cases.
+
+`test-e2e` builds the platform-specific test binary and runs the **five active root
+SSH cases**. Start the disposable Docker or Podman SSH container as described
+[below](#running-the-end-to-end-tests) first. Its bind mount must expose the selected
+Cargo target directory at `/usr/src/tessera`. This target does not run the separately
+ignored legacy server plugin tests. `test-smoke` uses Unix PTYs, `test-packaging`
+needs Python 3.11+ and Debian's `dpkg-deb`, and `test-fish` needs Python 3 and Fish.
+These three targets build the current debug binaries before checking them.
+
+Use variables to pass arguments to the underlying tools:
 
 ```sh
-ln -s /path/to/shared/target /path/to/zellij/target
+make build ARGS='--jobs 4'
+make build-release CARGO_FLAGS='--locked --offline'
+make run ARGS='--session work'
+make test TEST_ARGS='socket_recovery_keeps_the_tessera_namespace --nocapture'
+make test-unit TEST_SCOPE='-p zellij-utils --lib'
+make test-integration ARGS="--test app_panel"
+make lint-clippy ARGS='-p zellij-utils'
+make test-fish FISH=/path/to/fish
+make test-smoke CARGO_TARGET_DIR=/tmp/tessera-build
 ```
 
-Setting the `CARGO_TARGET_DIR` environment variable takes precedence over
-`.cargo/config.toml` and will break debug builds for the same reason. Release builds are
-unaffected, since they embed the plugins from `zellij-utils/assets/plugins`.
+`ARGS` supplies extra Cargo options for build, unit-test and Clippy targets,
+application arguments for `run`, or nextest arguments for integration targets.
+`TEST_ARGS` goes after Cargo's `--` for unit and SSH tests; `CLIPPY_ARGS` goes after
+`--` for Clippy and defaults to `-D warnings`. `TEST_SCOPE` overrides the default workspace selection for unit
+tests, for example to choose one package. `CARGO_FLAGS` defaults to `--locked` for
+direct Cargo commands and the xtask bootstrap. Set `CARGO_NET_OFFLINE=true` when
+every nested Cargo command in an xtask workflow must run offline.
+`CARGO`, `RUSTUP`, `PYTHON` and `FISH` can
+select tool executables. Dependency targets do not install operating-system
+packages: Rust/rustup, GNU Make and any platform libraries must already be available.
+Protocol generation needs `protoc`; SSH-test builds need the musl/zig prerequisites
+described below. `make lint` checks formatting and rejects all Clippy warnings across
+workspace targets. Use the pinned toolchain so local and CI diagnostics agree.
 
-## Packaging Zellij for a distribution
+### Native components and distribution packaging
 
-Builtin plugins (`bars`, `strider`, ...) are `.wasm` files that are embedded into
-the Zellij binary at compile time. Pre-built copies live in `zellij-utils/assets/plugins`
-so that `cargo install zellij` works without further tooling. Distributions that forbid
-pre-built binaries in source packages can strip that folder and build the plugins from
-source instead:
+Bundled components (`bars`, `strider`, configuration screens and others) are ordinary
+Rust library crates linked into the application. Cargo rebuilds them when their source
+changes; no separate target, binary asset staging, or runtime plugin directory is needed.
 
 ```sh
-# 1. build the plugins from source (repeat for every plugin, or use `cargo x build --release`)
-cargo build --release --target wasm32-wasip1 \
-  -p bars -p strider -p session-manager \
-  -p configuration -p plugin-manager -p about -p share -p multiple-select \
-  -p layout-manager
-
-# 2. install the resulting artifacts from <target-dir>/wasm32-wasip1/release/*.wasm
-#    into $PREFIX/share/zellij/plugins/
-
-# 3. build zellij without bundled plugins
-PREFIX=/usr cargo build --release --bin zellij \
-  --no-default-features --features disable_automatic_asset_installation
+cargo build --release --bin tessera
+cargo test -p bars
 ```
 
-With the `disable_automatic_asset_installation` feature no plugin is embedded into the
-binary and `zellij setup --dump-plugins` is unavailable. At runtime builtin plugins are
-looked up in the configured plugin directory and then in `$PREFIX/share/zellij/plugins`.
-`zellij setup --check` prints both locations.
+Custom distributions supply a native component descriptor through
+`Distribution::with_plugin`, alongside bundled configuration and layouts. See
+`example/distribution` for a factory-based example. Builtins can be removed or replaced
+using `without_plugin` and a descriptor under the same name.
 
-`protoc` is required to regenerate the protobuf definitions in `zellij-utils/assets/prost*`
-via `cargo x proto`. The `web_server_capability` and `vendored_curl` features are optional
-and may be dropped with `--no-default-features`.
+Plain `cargo build` uses checked-in protocol definitions. `protoc` is required for
+`cargo x proto`, the `regenerate_protobuf` feature, and xtask workflows when protocol
+sources are newer than generated files.
+The `terminal` and `vendored_curl` features are optional and
+may be dropped with `--no-default-features`.
 
 ### Linux release builds
 
@@ -113,12 +138,12 @@ every glibc-based distribution. To build one locally, install `zig` and
 
 ```sh
 cargo xtask ci cross x86_64-unknown-linux-gnu
-bash .github/scripts/check-gnu-binary.sh target/x86_64-unknown-linux-gnu/release/zellij
+bash .github/scripts/check-gnu-binary.sh target/x86_64-unknown-linux-gnu/release/tessera
 ```
 
 ## Running the end-to-end tests
-Zellij includes some end-to-end tests which test the whole application as a black-box from the outside.
-These tests work by running a docker container which contains the Zellij binary, connecting to it via ssh, sending some commands and comparing the output received against predefined snapshots.
+Tessera includes some end-to-end tests which test the whole application as a black-box from the outside.
+These tests connect over SSH to a disposable container containing the Tessera binary, send commands, and compare the terminal output against predefined snapshots. Docker and Podman both work: the Rust harness uses SSH rather than either runtime's API. The container isolates test cleanup, including killing Tessera processes and clearing temporary files.
 
 <details>
 <summary>macOS prerequisites (expand here):</summary>
@@ -130,17 +155,31 @@ The build uses `cargo-zigbuild` to cross-compile a native musl binary (arm64 on 
 </details>
 
 
-To run these tests locally, you'll need to have either `docker` or `podman` and also `docker compose` installed.
-Once you do, in the repository root:
+With Docker and Docker Compose installed, run these commands in the repository root:
 
 1. `docker compose up -d` will start up the docker container
-2. `cargo xtask ci e2e --build` will build the Zellij binary in the target folder, which is shared with the container
+2. `cargo xtask ci e2e --build` will build the Tessera binary in the target folder, which is shared with the container
 3. `cargo xtask ci e2e --test` will run the tests
 
 To re-run the tests after you've changed something in the code base, be sure to repeat steps 2 and 3.
 
+For rootless Podman on Linux, replace step 1 with the following command; Compose is not required. The user mapping lets the SSH test account write to `target` while preserving host file ownership. The test port is exposed only on localhost. Run only one of the Docker or Podman containers at a time.
+
+```sh
+mkdir -p target
+podman run -d --name tessera-e2e --hostname tessera-e2e \
+  --userns=keep-id --user 0:0 \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" -e TZ=Europe/Vienna \
+  -e PASSWORD_ACCESS=true -e USER_PASSWORD=test -e USER_NAME=test \
+  -v "$PWD/target:/usr/src/tessera" \
+  -v "$PWD/src/tests/fixtures:/usr/src/tessera/fixtures:ro" \
+  -p 127.0.0.1:2222:2222 ghcr.io/linuxserver/openssh-server
+```
+
+On Linux, the build also needs `musl-gcc` (provided by `musl-tools` on Debian). After testing, remove the disposable container with `podman rm -f tessera-e2e`, or use `docker compose down` for Docker. Never direct this harness at a host SSH server: its cleanup assumes a disposable filesystem and process namespace.
+
 ## Debugging / Troubleshooting while developing
-Zellij uses the excellent [`log`](https://crates.io/crates/log) crate to handle its internal logging. The output of these logs will go to `/$temp_dir/zellij-<UID>/zellij-log/zellij.log` which `$temp_dir` refers to [std::env::temp_dir()](https://doc.rust-lang.org/std/env/fn.temp_dir.html). On most of operating systems it points to `/tmp`, but there are exceptions, such as `/var/folders/dr/xxxxxxxxxxxxxx/T/` for Mac.
+Tessera uses the excellent [`log`](https://crates.io/crates/log) crate to handle its internal logging. The output of these logs will go to `/$temp_dir/tessera-<UID>/tessera-log/tessera.log` which `$temp_dir` refers to [std::env::temp_dir()](https://doc.rust-lang.org/std/env/fn.temp_dir.html). On most of operating systems it points to `/tmp`, but there are exceptions, such as `/var/folders/dr/xxxxxxxxxxxxxx/T/` for Mac.
 
 Example:
 ```rust
@@ -148,15 +187,16 @@ let my_variable = some_function();
 log::info!("my variable is: {:?}", my_variable);
 ```
 
-Note that the output is truncated at 100KB. This can be adjusted for the purposes of debugging through the `LOG_MAX_BYTES` constant, at the time of writing here: https://github.com/zellij-org/zellij/blob/main/zellij-utils/src/logging.rs#L24
+Logs rotate at 16 MiB per file, controlled by `LOG_MAX_BYTES` in
+[zellij-utils/src/logging.rs](zellij-utils/src/logging.rs).
 
-When running Zellij with the `--debug` flag, Zellij will dump a copy of all bytes received over the pty for each pane in: `/$temp_dir/zellij-<UID>/zellij-log/zellij-<pane_id>.log`. These might be useful when troubleshooting terminal issues.
+When running Tessera with the `--debug` flag, Tessera will dump a copy of all bytes received over the pty for each pane in: `/$temp_dir/tessera-<UID>/tessera-log/tessera-<pane_id>.log`. These might be useful when troubleshooting terminal issues.
 
 ## Toolchain Versions and MSRV
 
 Development aims to track the current stable Rust toolchain version, although
 with a slight delay. The reason behind this is that users running `cargo
-install --locked zellij` will use whatever toolchain version they have
+install --path . --locked` will use whatever toolchain version they have
 installed locally and we cannot influence this (except for terminating
 compilation on a "mismatch" from our expectation). By using current toolchain
 versions we hope to ensure that bugs are caught before users experience them.
@@ -169,23 +209,18 @@ performed afterward.
 At this point in time, there is no MSRV policy. As our resources are limited,
 we try to focus on making the code work with whatever development toolchain is
 currently mentioned in `rust-toolchain.toml`. While it may still be possible to
-compile Zellij with older Rust versions, we cannot offer support in such
+compile Tessera with older Rust versions, we cannot offer support in such
 situations.
 
-For questions and suggestions regarding the currently used Rust toolchain
-version, please mention @har7an in your issue or pull request.
+For questions about the toolchain, open an issue in this fork's repository.
 
 
 ## Looking for something to work on?
 
-If you are new contributor to `Zellij` going through
-[beginners][good-first-issue] should be a good start or you can join our public
-[Discord server][discord-invite-link], we would be happy to help finding
-something interesting to work on and guide through.
-
-[discord-invite-link]: https://discord.gg/feHDHahHCz
-[good-first-issue]: https://github.com/zellij-org/zellij/labels/good%20first%20issue
-
+Review [this fork's issues](https://github.com/jsco2t/zellij/issues) and discuss
+the intended behavior and verification before taking on a larger change.
+Internal crate paths retain their `zellij` spelling. Rust source consumers must
+follow the API cleanup notes in [migration](docs/MIGRATION.md#rust-source-consumers).
 
 ## Tips for Code Contributions
 
@@ -210,24 +245,24 @@ something interesting to work on and guide through.
 - Use `anyhow::Error::downcast_ref::<ZellijError>()` to recover underlying errors
 - *Further reading*: [See here][error-docs-zellijerror]
 
-[error-docs-context]: https://github.com/zellij-org/zellij/blob/main/docs/ERROR_HANDLING.md#attaching-context
-[error-docs-result]: https://github.com/zellij-org/zellij/blob/main/docs/ERROR_HANDLING.md#converting-a-function-to-return-a-result-type
-[error-docs-logging]: https://github.com/zellij-org/zellij/blob/main/docs/ERROR_HANDLING.md#logging-errors
-[error-docs-zellijerror]: https://github.com/zellij-org/zellij/blob/main/docs/ERROR_HANDLING.md#adding-concrete-errors-handling-specific-errors
+[error-docs-context]: docs/ERROR_HANDLING.md#attaching-context
+[error-docs-result]: docs/ERROR_HANDLING.md#converting-a-function-to-return-a-result-type
+[error-docs-logging]: docs/ERROR_HANDLING.md#logging-errors
+[error-docs-zellijerror]: docs/ERROR_HANDLING.md#adding-concrete-errors-handling-specific-errors
 
 
 ## Filing Issues
 
 Bugs and enhancement suggestions are tracked as GitHub issues.
 
-### Lacking API for plugin in Zellij?
+### Lacking API for plugin in Tessera?
 
-If you have a plugin idea, but Zellij still doesn't have API required to make
-the plugin consider opening [an issue][plugin-issue] and describing your
-requirements.
+Native components are linked into the executable; standalone WASM plugins are
+not loaded by this fork. If an API is missing for a native component, open
+[an issue][plugin-issue] describing the required behavior.
 
 [plugin-issue]:
-https://github.com/zellij-org/zellij/issues/new?assignees=&labels=plugin%20system
+https://github.com/jsco2t/zellij/issues/new
 
 ### How Do I Submit A (Good) Bug Report?
 

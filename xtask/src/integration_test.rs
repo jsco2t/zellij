@@ -12,18 +12,16 @@ pub fn integration_test(sh: &Shell, flags: flags::IntegrationTest) -> anyhow::Re
     crate::status(msg);
     println!("{}", msg);
 
-    crate::build::ensure_plugin_assets(sh).context(err_context)?;
-
     let profile = if flags.no_opt { "dev" } else { "dev-opt" };
 
     if desktop_tests_wanted(&flags.args) {
-        let msg = ">> Building the zellij executable for the desktop app tests";
+        let msg = ">> Building the tessera executable for the desktop app tests";
         crate::status(msg);
         println!("{}", msg);
         let features = DESKTOP_BINARY_FEATURES;
         cmd!(
             sh,
-            "{cargo} build --profile {profile} -p zellij --bin zellij --no-default-features --features {features}"
+            "{cargo} build --profile {profile} -p tessera --bin tessera --no-default-features --features {features}"
         )
         .run()
         .context(err_context)?;
@@ -62,7 +60,7 @@ pub fn integration_test(sh: &Shell, flags: flags::IntegrationTest) -> anyhow::Re
 }
 
 const DESKTOP_TESTS: &str = "desktop_app";
-const DESKTOP_BINARY_FEATURES: &str = "vendored_curl,web_server_capability,terminal";
+const DESKTOP_BINARY_FEATURES: &str = "vendored_curl,terminal";
 const REQUIRE_DESKTOP_TESTS: &str = "ZELLIJ_REQUIRE_DESKTOP_TESTS";
 
 fn desktop_tests_wanted(args: &[std::ffi::OsString]) -> bool {

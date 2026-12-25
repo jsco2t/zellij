@@ -213,7 +213,7 @@ fn mode_from_proto(mode: &str) -> Option<InputMode> {
 /// Keybindings travel as an encoded plugin-API payload rather than as part of this
 /// contract, so that describing them here does not mean restating the whole `Action`
 /// schema. Anything the reading side cannot understand is dropped, which is what lets a
-/// host and a guest built from different Zellij versions still exchange the bindings they
+/// host and a guest built from different Tessera versions still exchange the bindings they
 /// have in common.
 fn keybinds_to_proto(keybinds: KeybindsVec) -> Vec<u8> {
     let payload = ProtobufInitialKeybindsPayload {
@@ -236,7 +236,7 @@ fn keybinds_from_proto(payload_bytes: &[u8]) -> Option<KeybindsVec> {
 /// Nothing this side can read is authenticated: a guest's frames travel in the terminal
 /// stream of the pane it runs in, so any program with that pane can write them. A host that
 /// draws these bindings puts their keys on its own screen, and a control character there is
-/// a terminal escape in the host's output rather than a key anyone could press. Zellij
+/// a terminal escape in the host's output rather than a key anyone could press. Tessera
 /// spells the control keys that do exist as their own [`BareKey`] variants ([`BareKey::Esc`],
 /// [`BareKey::Tab`], [`BareKey::Enter`], [`BareKey::Backspace`]), so a `Char` holding one
 /// describes no real binding and is dropped.

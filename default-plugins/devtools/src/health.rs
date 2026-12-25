@@ -4,7 +4,7 @@
 use zellij_tile::prelude::*;
 
 use crate::memory::{bytes, thousands};
-use crate::plugins::{self, age, error_kind_name, short_name, PluginRow};
+use crate::plugins::{self, age, error_kind_name, short_name};
 use crate::tabs::{PluginsPage, Tab};
 use crate::threads::{self, duration, ClientRow};
 
@@ -86,7 +86,7 @@ pub fn checks(
         checks.push(plugin_errors(report, own_plugin, now_ms));
     }
     if has(DiagnosticsSection::Plugins) {
-        checks.push(plugin_memory(report, own_plugin));
+        checks.push(native_components(report, own_plugin));
         checks.push(plugin_threads(report));
     }
     if has(DiagnosticsSection::Queues) {
@@ -150,62 +150,15 @@ fn plugin_errors(report: &DiagnosticsReport, own_plugin: Option<u32>, now_ms: u6
         .detail("Latest", latest.message.clone())
 }
 
-fn plugin_memory(report: &DiagnosticsReport, own_plugin: Option<u32>) -> Check {
-    let check = Check::new("Plugin memory", Tab::Plugins, Some(PluginsPage::Memory));
-    // Fullest first.
+fn native_components(report: &DiagnosticsReport, own_plugin: Option<u32>) -> Check {
     let rows = plugins::plugin_rows(report, own_plugin);
-    let Some(fullest) = rows.first() else {
-        return check.is(Level::Info, "no plugins loaded");
-    };
-    let total: u64 = rows.iter().map(|row| row.bytes).sum();
-    let near: Vec<&PluginRow> = rows
-        .iter()
-        .filter(|row| row.fill_percent >= plugins::MEMORY_ALARM_PERCENT)
-        .collect();
-    let fullest_three: Vec<String> = rows
-        .iter()
-        .take(3)
-        .map(|row| {
-            format!(
-                "{} {}% ({})",
-                row.name,
-                row.fill_percent,
-                bytes(row.largest)
-            )
-        })
-        .collect();
-    let check = if near.is_empty() {
-        check.is(
-            Level::Ok,
-            format!(
-                "{} plugin{}, {} · the fullest, {}, at {}% of its limit",
-                rows.len(),
-                plural(rows.len()),
-                bytes(total),
-                fullest.name,
-                fullest.fill_percent
-            ),
-        )
-    } else {
-        let more = match near.len() {
-            1 => String::new(),
-            n => format!(", and {} more", n - 1),
-        };
-        check.is(
-            Level::Alarm,
-            format!(
-                "{} at {}% of its {} limit{more}",
-                fullest.name,
-                fullest.fill_percent,
-                bytes(fullest.limit)
-            ),
-        )
-    };
-    check.detail("Fullest", fullest_three.join(", ")).detail(
-        "Limit",
+    let instances: u32 = rows.iter().map(|row| row.instances).sum();
+    let workers: u32 = rows.iter().map(|row| row.workers).sum();
+    Check::new("Components", Tab::Plugins, Some(PluginsPage::Components)).is(
+        Level::Ok,
         format!(
-            "{} per wasm memory: a plugin whose memory grows past it traps",
-            bytes(fullest.limit)
+            "{} native components, {instances} instances, {workers} workers",
+            rows.len()
         ),
     )
 }
@@ -340,9 +293,8 @@ fn memory_use(report: &DiagnosticsReport, memory: &MemoryDiagnostics) -> Check {
         .count();
     let dropped_lines = grids().filter(|grid| grid.lines_discarded > 0).count();
     let mut summary = format!(
-        "process {process} · scrollback {} · plugins {}",
+        "process {process} · scrollback {}",
         bytes(memory.scrollback_bytes_estimate),
-        bytes(memory.plugin_linear_memory_bytes)
     );
     if at_limit > 0 {
         summary.push_str(&format!(
@@ -388,14 +340,11 @@ mod tests {
 
     const MIB: u64 = 1024 * 1024;
 
-    fn plugin(id: u32, location: &str, largest: u64) -> PluginDiagnostics {
+    fn plugin(id: u32, location: &str, _largest: u64) -> PluginDiagnostics {
         PluginDiagnostics {
             plugin_id: id,
             location: location.to_string(),
             instances: 1,
-            linear_memory_bytes: largest,
-            largest_linear_memory_bytes: largest,
-            linear_memory_limit_bytes: 16 * MIB,
             executor_thread: Some(0),
             ..Default::default()
         }
@@ -406,7 +355,7 @@ mod tests {
             sections: sections.to_vec(),
             plugins: vec![
                 plugin(1, "zellij:tab-bar", 2 * MIB),
-                plugin(2, "file:/p/zjstatus.wasm", 4 * MIB),
+                plugin(2, "file:/p/zjstatus", 4 * MIB),
             ],
             plugin_executor_threads: vec![ExecutorThreadDiagnostics {
                 index: 0,
@@ -448,7 +397,7 @@ mod tests {
             levels(&checks),
             vec![
                 ("Plugin errors", Level::Ok),
-                ("Plugin memory", Level::Ok),
+                ("Components", Level::Ok),
                 ("Plugin threads", Level::Ok),
                 ("Queues", Level::Ok),
                 ("Clients", Level::Ok),
@@ -457,7 +406,7 @@ mod tests {
         );
         assert_eq!(
             checks[1].summary,
-            "2 plugins, 6.0 MiB · the fullest, zjstatus, at 25% of its limit"
+            "2 native components, 2 instances, 0 workers"
         );
         assert_eq!(checks[3].summary, "3 messages waiting in 1 queue");
         assert_eq!(checks[4].summary, "1 client keeping up");
@@ -478,9 +427,7 @@ mod tests {
     #[test]
     fn trouble_raises_the_level_and_names_it() {
         let mut report = report(&SECTIONS);
-        report
-            .plugins
-            .push(plugin(3, "file:/p/leaky.wasm", 15 * MIB));
+        report.plugins.push(plugin(3, "file:/p/leaky", 15 * MIB));
         report.queues.push(QueueDiagnostics {
             name: "screen_bounded".to_string(),
             depth: 50,
@@ -490,7 +437,7 @@ mod tests {
         report.plugin_executor_threads[0].jobs_in_flight = 2;
         report.plugin_errors = vec![PluginErrorLog {
             plugin_id: 2,
-            location: "file:/p/zjstatus.wasm".to_string(),
+            location: "file:/p/zjstatus".to_string(),
             total: 3,
             records: vec![PluginErrorRecord {
                 unix_time_ms: 100_000,
@@ -506,7 +453,7 @@ mod tests {
             levels(&checks)[..5],
             [
                 ("Plugin errors", Level::Alarm),
-                ("Plugin memory", Level::Alarm),
+                ("Components", Level::Ok),
                 ("Plugin threads", Level::Warning),
                 ("Queues", Level::Alarm),
                 ("Clients", Level::Alarm),
@@ -516,7 +463,10 @@ mod tests {
             checks[0].summary,
             "3 in 1 plugin · latest 30s ago: zjstatus denied RunCommand (needs RunCommands)"
         );
-        assert_eq!(checks[1].summary, "leaky at 93% of its 16.0 MiB limit");
+        assert_eq!(
+            checks[1].summary,
+            "3 native components, 3 instances, 0 workers"
+        );
         assert_eq!(
             checks[3].summary,
             "screen_bounded full: their senders are blocked"

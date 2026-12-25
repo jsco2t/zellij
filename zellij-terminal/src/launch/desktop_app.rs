@@ -63,7 +63,7 @@ pub(crate) fn launch_app(
                 configured.apply(&mut request);
             }
             (
-                AppRequest::OpenWindow(request.clone()),
+                AppRequest::OpenWindow(Box::new(request.clone())),
                 first_window_intent(request, token),
             )
         },
@@ -80,7 +80,7 @@ pub(crate) fn launch_app(
         },
         Some(version) => {
             report!(
-                "an older Zellij app ({}) is running and keeps handling this request",
+                "an older Tessera app ({}) is running and keeps handling this request",
                 version
             );
             app::control::instance::claim(&dir, &handed, app::control::instance::HANDOFF_WAIT)
@@ -165,7 +165,7 @@ fn relaunch() -> Result<()> {
         use std::os::unix::process::CommandExt;
         let error = command.exec();
         bail!(
-            "Zellij could not start again after closing the older app: {}",
+            "Tessera could not start again after closing the older app: {}",
             error
         )
     }
@@ -174,7 +174,7 @@ fn relaunch() -> Result<()> {
         os::detach_from_terminal(&mut command);
         command.spawn().map_err(|e| {
             anyhow!(
-                "Zellij could not start again after closing the older app: {}",
+                "Tessera could not start again after closing the older app: {}",
                 e
             )
         })?;
@@ -184,7 +184,7 @@ fn relaunch() -> Result<()> {
 
 fn older_app_question(version: &str) -> String {
     format!(
-        "An older Zellij app ({}) is running.\n\n\
+        "An older Tessera app ({}) is running.\n\n\
          Press Enter to close it and continue. Your sessions keep running.\n\n\
          Press Escape, or close this window, to cancel.",
         version
@@ -222,7 +222,7 @@ pub(crate) fn run_app(
                 if poster.post(app::AppEvent::Request(request)) {
                     AppReply::Done
                 } else {
-                    AppReply::Refused("The Zellij app is closing.".to_owned())
+                    AppReply::Refused("The Tessera app is closing.".to_owned())
                 }
             },
         })?
@@ -296,11 +296,11 @@ pub(crate) fn run_app(
 pub(crate) fn describe(poster: &window::AppPoster) -> AppReply {
     let (answer, answered) = std::sync::mpsc::channel();
     if !poster.post(app::AppEvent::Describe(answer)) {
-        return AppReply::Refused("The Zellij app is closing.".to_owned());
+        return AppReply::Refused("The Tessera app is closing.".to_owned());
     }
     match answered.recv_timeout(Duration::from_secs(1)) {
         Ok(state) => AppReply::State(state),
-        Err(_) => AppReply::Refused("The Zellij app did not answer in time.".to_owned()),
+        Err(_) => AppReply::Refused("The Tessera app did not answer in time.".to_owned()),
     }
 }
 
@@ -340,7 +340,7 @@ impl Dialer {
                 remote::watched_config(&self.opts),
             ),
             None => (
-                Reach::Local(self.client_info_with(request, &options)?),
+                Reach::Local(Box::new(self.client_info_with(request, &options)?)),
                 Default::default(),
             ),
         };
@@ -353,9 +353,15 @@ impl Dialer {
             &self.opts,
             &options,
             geometry,
-            (None, request.pane_id),
+            {
+                let (tab_position_to_focus, pane_id_to_focus) = (None, request.pane_id);
+                zellij_client::SessionFocus {
+                    tab_position_to_focus,
+                    pane_id_to_focus,
+                    switch_context: None,
+                }
+            },
             local_config,
-            None,
             Some(&request.env).filter(|env| !env.is_empty()),
         )
     }
@@ -478,7 +484,7 @@ impl Dialer {
             )
         };
         let target = Target {
-            reach: Reach::Local(info),
+            reach: Reach::Local(Box::new(info)),
             opening: Opening::Participant(self.capabilities),
         };
         connect(
@@ -486,9 +492,15 @@ impl Dialer {
             &self.opts,
             &options,
             geometry,
-            (None, None),
+            {
+                let (tab_position_to_focus, pane_id_to_focus) = (None, None);
+                zellij_client::SessionFocus {
+                    tab_position_to_focus,
+                    pane_id_to_focus,
+                    switch_context: None,
+                }
+            },
             Default::default(),
-            None,
             None,
         )
     }

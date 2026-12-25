@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "layout-manager"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -11,3 +13,6 @@ miette = { workspace = true }
 strip-ansi-escapes = { workspace = true }
 unicode-width = { workspace = true }
 fuzzy-matcher = { workspace = true }
+
+[lib]
+path = "src/main.rs"

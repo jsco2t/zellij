@@ -1,3 +1,8 @@
+> This technical guide was inherited from upstream Zellij. Its historical
+> examples, issue/commit links and published API-documentation links describe
+> upstream work. Tessera retains the Rust crate/type names shown here; consult
+> this checkout for current implementations and use this fork for new issues.
+
 # Help wanted
 
 As the zellij code-base changed, a lot of places where a call to `unwrap()`

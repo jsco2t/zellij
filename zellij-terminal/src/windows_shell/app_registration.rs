@@ -93,22 +93,22 @@ mod tests {
     fn the_app_id_is_registered_under_the_classes_key_for_unpackaged_apps() {
         assert_eq!(
             registration_key(&identity()),
-            r"Software\Classes\AppUserModelId\zellij.terminal"
+            r"Software\Classes\AppUserModelId\tessera.terminal"
         );
     }
 
     #[test]
     fn the_registration_names_the_app_and_points_at_its_icon_in_the_cache() {
-        let cache = Path::new(r"C:\Users\me\AppData\Local\Zellij\cache");
+        let cache = Path::new(r"C:\Users\me\AppData\Local\Tessera\cache");
         let icon = icon_path(cache, &identity());
-        assert_eq!(icon, cache.join("zellij.png"));
+        assert_eq!(icon, cache.join("tessera.png"));
         assert_eq!(
             registration_values(&identity(), &icon),
             [
-                ("DisplayName", "Zellij".to_owned()),
+                ("DisplayName", "Tessera".to_owned()),
                 (
                     "IconUri",
-                    r"C:\Users\me\AppData\Local\Zellij\cache\zellij.png".to_owned()
+                    r"C:\Users\me\AppData\Local\Tessera\cache\tessera.png".to_owned()
                 ),
             ]
         );

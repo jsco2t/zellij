@@ -127,13 +127,15 @@ impl Harness {
         let fonts = options.font.stack(1.0).unwrap();
         let startup = Startup::windowed(geometry().rows, geometry().cols);
         let app = Rendering::bring_up(&options, fonts, startup).into_app(
-            Some(connection.sender.clone()),
-            connection.role,
-            connection.geometry.clone(),
+            crate::window::run::WindowAttachment {
+                sender: Some(connection.sender.clone()),
+                role: connection.role,
+                geometry: connection.geometry.clone(),
+                session: None,
+            },
             "test".to_owned(),
             settings(TerminalConfig::default()),
             clipboard.clone(),
-            None,
         );
 
         Self {
@@ -166,8 +168,8 @@ impl Harness {
     fn actions(self) -> Vec<Action> {
         self.sent()
             .into_iter()
-            .filter_map(|msg| match msg {
-                ClientToServerMsg::Action { action, .. } => Some(action),
+            .map(|msg| match msg {
+                ClientToServerMsg::Action { action, .. } => action,
                 other => panic!("expected an action, got {:?}", other),
             })
             .collect()
@@ -441,10 +443,15 @@ fn a_disconnect_names_the_session_the_window_was_showing() {
         .app
         .session_ended(Ending::Exited(ExitReason::Disconnect));
     assert!(
-        shown(&harness).contains("`zellij attach work`"),
+        shown(&harness).contains("`tessera attach work`"),
         "{}",
         shown(&harness)
     );
+}
+
+#[test]
+fn session_window_titles_use_tessera_brand() {
+    assert_eq!(super::run::window_title("work"), "Tessera: work");
 }
 
 #[test]
@@ -456,12 +463,12 @@ fn a_renamed_session_is_what_the_window_reports_and_names() {
         Verdict::Keep
     );
     assert_eq!(harness.app.session_name(), Some("play"));
-    assert_eq!(harness.app.title, super::run::window_title("play"));
+    assert_eq!(harness.app.title, "Tessera: play");
     harness
         .app
         .session_ended(Ending::Exited(ExitReason::Disconnect));
     assert!(
-        shown(&harness).contains("`zellij attach play`"),
+        shown(&harness).contains("`tessera attach play`"),
         "{}",
         shown(&harness)
     );
@@ -1382,7 +1389,7 @@ fn a_title_a_bell_and_a_notification_are_all_drained_by_a_frame() {
         size.rows,
         size.cols,
         0,
-        b"\x1b]0;zellij - pane\x07\x07\x1b]99;i=1:d=0;body\x1b\\",
+        b"\x1b]0;tessera - pane\x07\x07\x1b]99;i=1:d=0;body\x1b\\",
     );
     harness.app.on_frame(&frame);
     assert_eq!(harness.app.state.take_title(), None);
@@ -3378,10 +3385,10 @@ mod damage {
         let preedit = harness.app.ime.composition.shown();
         retained.refresh(
             SceneInputs {
-                state: state,
+                state,
                 phase: blink,
-                paints: paints,
-                cursor: cursor,
+                paints,
+                cursor,
                 hovered_link: hovered,
                 preedit: preedit.as_ref(),
             },
@@ -3501,10 +3508,10 @@ mod pacing {
         let preedit = harness.app.ime.composition.shown();
         retained.refresh(
             SceneInputs {
-                state: state,
+                state,
                 phase: blink,
-                paints: paints,
-                cursor: cursor,
+                paints,
+                cursor,
                 hovered_link: hovered,
                 preedit: preedit.as_ref(),
             },
@@ -3775,6 +3782,8 @@ mod scroll_momentum {
     const OVER_LEFT: (f64, f64) = (100.0, 200.0);
     const OVER_RIGHT: (f64, f64) = (800.0, 200.0);
 
+    type FlingInterruption<'a> = (&'a str, Box<dyn Fn(&mut Fling)>);
+
     struct Fling {
         harness: Harness,
         seq: u64,
@@ -3948,7 +3957,7 @@ mod scroll_momentum {
 
     #[test]
     fn every_interruption_stops_the_glide_with_nothing_further_sent() {
-        let interruptions: Vec<(&str, Box<dyn Fn(&mut Fling)>)> = vec![
+        let interruptions: Vec<FlingInterruption<'_>> = vec![
             (
                 "fingers back down",
                 Box::new(|f: &mut Fling| f.wheel(pixels(0.0), TouchPhase::Started, 80)),

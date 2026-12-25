@@ -1,8 +1,8 @@
-//! Zellij.app started from Finder, the Dock or Spotlight. `double_click` turns that start into
+//! Tessera.app started from Finder, the Dock or Spotlight. `double_click` turns that start into
 //! a window; this gives it the environment launchd leaves out: the login shell's variables, and
 //! a UTF-8 LANG when none is set.
 //!
-//! If a `zellij terminal` started outside the app is already running, the app hands over to
+//! If a `tessera terminal` started outside the app is already running, the app hands over to
 //! it. Notifications then won't work until that one is quit, because macOS only allows them
 //! for the signed binary inside the app.
 

@@ -2,8 +2,8 @@
 source: default-plugins/bars/src/render_tests/tab_bar.rs
 expression: "bar.screen(1, 80)"
 ---
- 0 │ Zellij (my-session)  ← +many  Tab #10001  Tab #10002  +many →  +     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccccccdbccccccccccccdeffffffffffffgbcccccccccdbcccdhhhh│
+ 0 │ Tessera (my-session)  ← +many  Tab #10001  Tab #10002  +many →  +    │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccccccdbccccccccccccdeffffffffffffgbcccccccccdbcccdhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold

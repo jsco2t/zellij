@@ -10,8 +10,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == Rgb, CopyToClipboard(Command), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -31,8 +31,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == Rgb, CopyToClipboard(System), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -52,8 +52,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == Rgb, SystemClipboardFailure, then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -73,8 +73,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == EightBit, CopyToClipboard(Command), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -94,8 +94,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == EightBit, CopyToClipboard(System), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -115,8 +115,8 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == EightBit, SystemClipboardFailure, then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold

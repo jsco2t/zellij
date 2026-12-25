@@ -26,7 +26,7 @@ pub struct Snapshot {
 pub enum Job {
     Pushed {
         session: String,
-        attention: Option<SessionAttention>,
+        attention: Option<Box<SessionAttention>>,
     },
     Refresh,
     Exit,
@@ -142,6 +142,7 @@ impl WatchState {
                 Ok(Job::Pushed { session, .. })
                     if zellij_utils::consts::is_app_socket_name(&session) => {},
                 Ok(Job::Pushed { session, attention }) => {
+                    let attention = attention.map(|attention| *attention);
                     match attention {
                         Some(attention) => {
                             self.sessions.insert(session, attention);
@@ -226,15 +227,14 @@ pub fn pull(names: &[String], details: bool) -> BTreeMap<String, SessionAttentio
     let workers = WORKERS.min(names.len());
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                let Some(name) = queue.lock().ok().and_then(|mut q| q.next()) else {
-                    break;
-                };
-                if let Ok(attention) =
-                    request_session_attention_with(&name, details, PEER_REPLY_TIMEOUT)
-                {
-                    if let Ok(mut answers) = answers.lock() {
-                        answers.insert(name, attention);
+            scope.spawn(|| {
+                while let Some(name) = queue.lock().ok().and_then(|mut q| q.next()) {
+                    if let Ok(attention) =
+                        request_session_attention_with(&name, details, PEER_REPLY_TIMEOUT)
+                    {
+                        if let Ok(mut answers) = answers.lock() {
+                            answers.insert(name, attention);
+                        }
                     }
                 }
             });
@@ -299,7 +299,7 @@ fn receive_push(
         } => {
             let _ = jobs.send(Job::Pushed {
                 session: session_name,
-                attention,
+                attention: (attention).map(Box::new),
             });
             let _ = sender.send_server_msg(ServerToClientMsg::Connected);
         },
@@ -332,7 +332,7 @@ mod tests {
                 attention: Some(pushed),
             } => {
                 assert_eq!(session, "b");
-                assert_eq!(pushed, attention);
+                assert_eq!(pushed, Box::new(attention));
             },
             other => panic!("{:?}", other),
         }
@@ -373,6 +373,6 @@ mod tests {
     #[test]
     fn a_folder_with_no_sessions_pulls_nothing() {
         assert!(pull(&[], true).is_empty());
-        assert!(pull(&["zellij-terminal-no-such-session".to_owned()], true).is_empty());
+        assert!(pull(&["tessera-terminal-no-such-session".to_owned()], true).is_empty());
     }
 }

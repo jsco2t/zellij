@@ -674,7 +674,7 @@ impl MirrorView {
             )
         ) {
             lines.push(
-                "The session may be running an older or unsupported version of Zellij".to_owned(),
+                "The session may be running an older or unsupported version of Tessera".to_owned(),
             );
         }
         if let Some(target) = target {

@@ -49,7 +49,7 @@ impl ActiveComponent {
         columns: usize,
         extend_hit_area_to_end_of_line: bool,
     ) -> usize {
-        // Links are also opened by the terminal showing Zellij, on the user's
+        // Links are also opened by the terminal showing Tessera, on the user's
         // own machine. Our own click handler can't open them on every system,
         // nor where the user is when the session is remote.
         let link = self.link_destination();

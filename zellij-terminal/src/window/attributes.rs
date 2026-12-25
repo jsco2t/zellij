@@ -25,7 +25,7 @@ pub(super) fn popup_attributes(
         .with_decorations(false)
         .with_resizable(true)
         .with_window_level(WindowLevel::AlwaysOnTop)
-        .with_title("Zellij");
+        .with_title("Tessera");
     let attributes = skip_taskbar(attributes);
     match position {
         Some(position) => attributes.with_position(position),

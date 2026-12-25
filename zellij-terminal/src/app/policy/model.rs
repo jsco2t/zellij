@@ -117,14 +117,14 @@ pub fn tray_state(global: &GlobalAttention, menu: MenuState) -> TrayState {
         tooltip: if menu.attention {
             tooltip(global, menu.paused, menu.badge.statuses)
         } else {
-            "Zellij".to_owned()
+            "Tessera".to_owned()
         },
         menu,
     }
 }
 
 pub fn tooltip(global: &GlobalAttention, paused: bool, badge: StatusSet) -> String {
-    let mut parts = vec!["Zellij".to_owned()];
+    let mut parts = vec!["Tessera".to_owned()];
     let needs_you = global.counts.needs_you;
     if needs_you > 0 {
         parts.push(if needs_you == 1 {
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(pill(&mixed, &nothing), None);
         assert_eq!(
             tooltip(&mixed, false, badge.statuses),
-            "Zellij · 1 needs you · 2 quiet · 1 running"
+            "Tessera · 1 needs you · 2 quiet · 1 running"
         );
     }
 
@@ -354,7 +354,7 @@ mod tests {
         };
         let state = tray_state(&global, menu);
         assert_eq!(state.look.pill, None);
-        assert_eq!(state.tooltip, "Zellij");
+        assert_eq!(state.tooltip, "Tessera");
     }
 
     #[test]
@@ -375,17 +375,17 @@ mod tests {
         let badge = BadgeSettings::default().statuses;
         assert_eq!(
             tooltip(&global, false, badge),
-            "Zellij · 2 need you · 5 running"
+            "Tessera · 2 need you · 5 running"
         );
         let one =
             super::fixtures::global(vec![("a", vec![item(1, AttentionStatus::NeedsYou, "", 1)])]);
         assert_eq!(
             tooltip(&one, false, badge),
-            "Zellij · 1 needs you · 1 running"
+            "Tessera · 1 needs you · 1 running"
         );
         assert_eq!(
             tooltip(&GlobalAttention::default(), true, badge),
-            "Zellij · 0 running · notifications paused"
+            "Tessera · 0 running · notifications paused"
         );
     }
 }

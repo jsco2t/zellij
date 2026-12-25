@@ -1133,8 +1133,11 @@ fn see_through_padding_paints_only_cells_with_their_own_background() {
         });
         painter.text(0, 1, "b");
     });
-    let mut paints = Paints::default();
-    paints.background = color::test_helpers::indexed(1);
+    let paints = Paints {
+        background: color::test_helpers::indexed(1),
+        ..Paints::default()
+    };
+
     let metrics = cache().metrics();
     let see_through = Transparency {
         opacity: 0.5,

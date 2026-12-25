@@ -59,7 +59,7 @@ pub fn step<T: Copy + PartialEq>(items: &[T], current: T, delta: isize) -> T {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PluginsPage {
     #[default]
-    Memory,
+    Components,
     Errors,
     Trace,
     Summary,
@@ -67,7 +67,7 @@ pub enum PluginsPage {
 
 impl PluginsPage {
     pub const ALL: [PluginsPage; 4] = [
-        PluginsPage::Memory,
+        PluginsPage::Components,
         PluginsPage::Errors,
         PluginsPage::Trace,
         PluginsPage::Summary,
@@ -76,7 +76,7 @@ impl PluginsPage {
     /// Each title starts with the view's key.
     pub fn title(self) -> &'static str {
         match self {
-            PluginsPage::Memory => "Memory",
+            PluginsPage::Components => "Native",
             PluginsPage::Errors => "Errors",
             PluginsPage::Trace => "Trace",
             PluginsPage::Summary => "Summary",
@@ -84,6 +84,9 @@ impl PluginsPage {
     }
 
     pub fn from_key(c: char) -> Option<PluginsPage> {
+        if c.eq_ignore_ascii_case(&'m') {
+            return Some(PluginsPage::Components);
+        }
         PluginsPage::ALL
             .into_iter()
             .find(|page| page.title().starts_with(c.to_ascii_uppercase()))
@@ -154,11 +157,13 @@ mod tests {
 
     #[test]
     fn plugins_views_go_by_their_keys() {
+        assert_eq!(PluginsPage::from_key('n'), Some(PluginsPage::Components));
+        assert_eq!(PluginsPage::from_key('m'), Some(PluginsPage::Components));
         assert_eq!(PluginsPage::from_key('e'), Some(PluginsPage::Errors));
         assert_eq!(PluginsPage::from_key('s'), Some(PluginsPage::Summary));
         assert_eq!(PluginsPage::from_key('x'), None);
         assert_eq!(
-            step(&PluginsPage::ALL, PluginsPage::Memory, -1),
+            step(&PluginsPage::ALL, PluginsPage::Components, -1),
             PluginsPage::Summary
         );
     }

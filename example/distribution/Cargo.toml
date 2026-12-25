@@ -4,10 +4,10 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-build = "build.rs"
 
 [dependencies]
-zellij = { path = "../.." }
+zellij = { package = "tessera", path = "../.." }
+example-distribution-plugin = { path = "plugin" }
 
 [workspace]
 members = ["plugin"]

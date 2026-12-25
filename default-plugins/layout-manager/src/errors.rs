@@ -14,7 +14,7 @@ pub fn format_kdl_error(error: LayoutParsingError) -> String {
 
             kdl_error.help_message =
                 Some("https://zellij.dev/documentation/creating-a-layout.html".to_owned());
-            let report: Report = kdl_error.into();
+            let report: Report = (*kdl_error).into();
             let report = report.with_source_code(NamedSource::new(file_name, source_code));
 
             let handler = GraphicalReportHandler::new();
@@ -99,7 +99,12 @@ impl ErrorDetailScreen {
             // All lines fit, show them all
             for (i, line) in error_lines.iter().enumerate() {
                 let truncated = truncate_line_with_ansi(line, available_cols);
-                print!("\u{1b}[{};{}H{}", header_height + i + 1, 2, truncated);
+                zellij_tile::component_print!(
+                    "\u{1b}[{};{}H{}",
+                    header_height + i + 1,
+                    2,
+                    truncated
+                );
             }
         } else {
             // Need to truncate middle - show beginning, indicator, and end
@@ -117,7 +122,7 @@ impl ErrorDetailScreen {
             // Render beginning lines
             for line in error_lines.iter().take(beginning_lines) {
                 let truncated = truncate_line_with_ansi(line, available_cols);
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[{};{}H{}",
                     header_height + current_row + 1,
                     2,
@@ -142,7 +147,7 @@ impl ErrorDetailScreen {
             let start_index = total_lines.saturating_sub(end_lines);
             for line in error_lines.iter().skip(start_index) {
                 let truncated = truncate_line_with_ansi(line, available_cols);
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[{};{}H{}",
                     header_height + current_row + 1,
                     2,

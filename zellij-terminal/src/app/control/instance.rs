@@ -51,7 +51,7 @@ pub fn claim(dir: &Path, request: &AppRequest, wait: Duration) -> Result<Claim> 
             Ok(reply) => return Ok(Claim::Handed(reply)),
             Err(e) if Instant::now() >= deadline => {
                 return Err(anyhow!(
-                    "another Zellij app holds {} but does not answer: {}",
+                    "another Tessera app holds {} but does not answer: {}",
                     lock_path.display(),
                     e
                 ))
@@ -70,12 +70,12 @@ pub fn older_app(dir: &Path) -> Option<String> {
 pub fn close_running(dir: &Path, wait: Duration) -> Result<()> {
     match send_app_request_to(&dir.join(APP_CONTROL_SOCKET_NAME), &AppRequest::QuitApp) {
         Ok(AppReply::Done) => wait_for_release(dir, wait),
-        Ok(AppReply::Refused(reason)) => bail!("the older Zellij app did not close: {}", reason),
+        Ok(AppReply::Refused(reason)) => bail!("the older Tessera app did not close: {}", reason),
         Ok(other) => bail!(
-            "the older Zellij app answered {:?} instead of closing",
+            "the older Tessera app answered {:?} instead of closing",
             other
         ),
-        Err(e) => bail!("the older Zellij app could not be asked to close: {}", e),
+        Err(e) => bail!("the older Tessera app could not be asked to close: {}", e),
     }
 }
 
@@ -90,7 +90,7 @@ fn wait_for_release(dir: &Path, wait: Duration) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(100))
             },
             Err(TryLockError::WouldBlock) => bail!(
-                "the older Zellij app did not close within {} seconds",
+                "the older Tessera app did not close within {} seconds",
                 wait.as_secs()
             ),
             Err(TryLockError::Error(e)) => {
@@ -190,7 +190,7 @@ mod tests {
     use std::sync::mpsc::channel;
 
     fn request() -> AppRequest {
-        AppRequest::OpenWindow(Default::default())
+        AppRequest::OpenWindow(Box::default())
     }
 
     #[test]
@@ -207,10 +207,11 @@ mod tests {
                 AppReply::Done
             })
             .unwrap();
-        let wanted = AppRequest::OpenWindow(zellij_utils::app_control::OpenWindowRequest {
-            session: Some("api".to_owned()),
-            ..Default::default()
-        });
+        let wanted =
+            AppRequest::OpenWindow(Box::new(zellij_utils::app_control::OpenWindowRequest {
+                session: Some("api".to_owned()),
+                ..Default::default()
+            }));
         match claim(dir.path(), &wanted, HANDOFF_WAIT).unwrap() {
             Claim::Handed(reply) => assert_eq!(reply, AppReply::Done),
             Claim::Primary(_) => panic!("a second instance must not start"),

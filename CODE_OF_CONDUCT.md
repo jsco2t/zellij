@@ -55,8 +55,9 @@ further defined and clarified by project maintainers.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported by contacting the project team at aram@poor.dev. All
-complaints will be reviewed and investigated and will result in a response that
+reported to the Tessera repository maintainers. Arrange a private reporting
+channel with them; the upstream Zellij team does not handle reports for this
+fork. All complaints will be reviewed and investigated and will result in a response that
 is deemed necessary and appropriate to the circumstances. The project team is
 obligated to maintain confidentiality with regard to the reporter of an incident.
 Further details of specific enforcement policies may be posted separately.

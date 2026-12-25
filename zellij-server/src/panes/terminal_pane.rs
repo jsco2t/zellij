@@ -1,4 +1,4 @@
-use crate::output::{CharacterChunk, KittyImageChunk, SixelImageChunk};
+use crate::output::CharacterChunk;
 use crate::panes::kitty_graphics::{
     InterceptorResult, KittyApcInterceptor, KittyHostSupport, KittyImageStore,
 };
@@ -23,6 +23,7 @@ use zellij_utils::data::PaneContents;
 use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::mouse::{MouseEvent, MouseEventType};
 use zellij_utils::pane_size::Offset;
+use zellij_utils::pane_size::{Size, Viewport};
 use zellij_utils::{
     data::{
         BareKey, BorderStyleOverride, InputMode, KeyWithModifier, Palette, PaletteColor,
@@ -106,9 +107,9 @@ impl From<ZellijUtilsPaneId> for PaneId {
     }
 }
 
-impl Into<ZellijUtilsPaneId> for PaneId {
-    fn into(self) -> ZellijUtilsPaneId {
-        match self {
+impl From<PaneId> for ZellijUtilsPaneId {
+    fn from(val: PaneId) -> Self {
+        match val {
             PaneId::Terminal(id) => ZellijUtilsPaneId::Terminal(id),
             PaneId::Plugin(id) => ZellijUtilsPaneId::Plugin(id),
         }
@@ -383,7 +384,7 @@ impl Pane for TerminalPane {
 
         self.reset_selection(client_id);
         if !self.grid.bracketed_paste_mode {
-            // Zellij itself operates in bracketed paste mode, so the terminal sends these
+            // Tessera itself operates in bracketed paste mode, so the terminal sends these
             // instructions (bracketed paste start and bracketed paste end respectively)
             // when pasting input. We only need to make sure not to send them to terminal
             // panes who do not work in this mode
@@ -432,16 +433,12 @@ impl Pane for TerminalPane {
                     BareKey::Char(c @ '1'..='2') if k.key_modifiers.is_empty() => Some(c),
                     _ => None,
                 })
-                .or_else(|| match raw_input_bytes.as_slice() {
+                .or(match raw_input_bytes.as_slice() {
                     b"1" => Some('1'),
                     b"2" => Some('2'),
                     _ => None,
                 });
-            if is_up {
-                self.guest_modal.insert(client_id, (selection + 1) % 2);
-                self.set_should_render(true);
-                Some(AdjustedInput::GuestModalSelectionChanged)
-            } else if is_down {
+            if is_up || is_down {
                 self.guest_modal.insert(client_id, (selection + 1) % 2);
                 self.set_should_render(true);
                 Some(AdjustedInput::GuestModalSelectionChanged)
@@ -543,14 +540,7 @@ impl Pane for TerminalPane {
     fn render(
         &mut self,
         _client_id: Option<ClientId>,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    ) -> Result<Option<crate::output::PaneRender>> {
         if self.should_render() {
             let content_x = self.get_content_x();
             let content_y = self.get_content_y();
@@ -577,9 +567,9 @@ impl Pane for TerminalPane {
                             },
                         ));
                     }
-                    return Ok(rendered_assets);
+                    Ok(rendered_assets)
                 },
-                e => return e,
+                e => e,
             }
         } else {
             Ok(None)
@@ -661,7 +651,7 @@ impl Pane for TerminalPane {
             pane_title,
             frame_params,
         )
-        .is_pinned(is_pinned);
+        .with_pinned(is_pinned);
         if !frame_params_blank_title {
             frame.set_attention_marker(self.frame_attention_marker());
         }
@@ -730,7 +720,7 @@ impl Pane for TerminalPane {
             self.get_content_y() + cursor_y,
         ))
     }
-    fn render_terminal_title(&mut self, input_mode: InputMode) -> String {
+    fn render_terminal_title(&mut self, input_mode: InputMode, hostname: Option<&str>) -> String {
         let pane_title = if self.pane_name.is_empty() && input_mode == InputMode::RenamePane {
             "Enter name..."
         } else if self.pane_name.is_empty() {
@@ -738,7 +728,7 @@ impl Pane for TerminalPane {
         } else {
             &self.pane_name
         };
-        make_terminal_title(pane_title)
+        make_terminal_title(pane_title, hostname)
     }
     fn update_name(&mut self, name: &str) {
         match name {
@@ -1404,7 +1394,7 @@ impl Pane for TerminalPane {
         })
     }
     fn update_theme(&mut self, theme: Styling) {
-        self.style.colors = theme.clone();
+        self.style.colors = theme;
         self.grid.update_theme(theme);
         if self.banner.is_some() {
             // we do this so that the banner will be updated with the new theme colors
@@ -1665,18 +1655,24 @@ impl TerminalPane {
         let grid = Grid::new(
             position_and_size.rows.as_usize(),
             position_and_size.cols.as_usize(),
-            terminal_emulator_colors,
-            terminal_emulator_color_codes,
-            link_handler,
-            character_cell_size,
-            sixel_image_store,
-            kitty_image_store,
-            style.clone(),
-            debug,
-            arrow_fonts,
-            styled_underlines,
-            osc8_hyperlinks,
-            explicitly_disable_keyboard_protocol,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors,
+                terminal_emulator_color_codes,
+                link_handler,
+                character_cell_size,
+                sixel_image_store,
+                kitty_image_store,
+            },
+            crate::panes::grid::GridAppearance {
+                style,
+                debug,
+                arrow_fonts,
+                styled_underlines,
+            },
+            crate::panes::grid::GridProtocols {
+                osc8_hyperlinks,
+                explicitly_disable_kitty_keyboard_protocol: explicitly_disable_keyboard_protocol,
+            },
         );
         if let Some(notification_end) = notification_end.as_mut() {
             notification_end.set_affected_pane_id(PaneId::Terminal(pid));
@@ -1790,12 +1786,16 @@ impl TerminalPane {
     ) -> Vec<CharacterChunk> {
         crop_and_pad_chunks(
             chunks,
-            self.get_content_x(),
-            self.get_content_y(),
-            self.get_content_columns(),
-            self.get_content_rows(),
-            self.grid.width,
-            self.grid.height,
+            zellij_utils::pane_size::Viewport {
+                x: self.get_content_x(),
+                y: self.get_content_y(),
+                cols: self.get_content_columns(),
+                rows: self.get_content_rows(),
+            },
+            zellij_utils::pane_size::Size {
+                cols: self.grid.width,
+                rows: self.grid.height,
+            },
             full_redraw,
         )
     }
@@ -1842,7 +1842,7 @@ impl TerminalPane {
         raw_input_bytes_are_kitty: bool,
     ) -> Option<AdjustedInput> {
         if self.grid.new_line_mode {
-            let key_is_enter = raw_input_bytes.as_slice() == &[13]
+            let key_is_enter = raw_input_bytes.as_slice() == [13]
                 || key
                     .as_ref()
                     .map(|k| k.is_key_without_modifier(BareKey::Enter))
@@ -1947,14 +1947,15 @@ impl TerminalPane {
 
 pub(crate) fn crop_and_pad_chunks(
     chunks: Vec<CharacterChunk>,
-    x: usize,
-    y: usize,
-    cols: usize,
-    rows: usize,
-    grid_cols: usize,
-    grid_rows: usize,
+    viewport: Viewport,
+    grid_size: Size,
     full_redraw: bool,
 ) -> Vec<CharacterChunk> {
+    let Viewport { x, y, cols, rows } = viewport;
+    let Size {
+        cols: grid_cols,
+        rows: grid_rows,
+    } = grid_size;
     let mut cropped = Vec::with_capacity(chunks.len());
     for mut chunk in chunks {
         if chunk.y < y || chunk.y >= y + rows || chunk.x >= x + cols {

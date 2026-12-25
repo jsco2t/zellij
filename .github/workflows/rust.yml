@@ -66,7 +66,6 @@ jobs:
       - name: Setup toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          target: wasm32-wasip1
           rustflags: ""
 
       - name: Install NASM
@@ -218,35 +217,8 @@ jobs:
           ZELLIJ_REQUIRE_DESKTOP_TESTS: "1"
         run: cargo xtask integration-test -- --test desktop_app
 
-  test-no-web:
-    name: Test (No Web)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Protoc
-        shell: bash
-        run: |
-          case "${{ runner.os }}" in
-            Linux)   asset=protoc-23.4-linux-x86_64.zip ;;
-            macOS)   asset=protoc-23.4-osx-universal_binary.zip ;;
-            Windows) asset=protoc-23.4-win64.zip ;;
-          esac
-          curl -sSfL -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v23.4/$asset"
-          if command -v unzip >/dev/null; then unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"; else 7z x -y -o"$RUNNER_TEMP/protoc" "$RUNNER_TEMP/protoc.zip" >/dev/null; fi
-          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
-
-      - name: Setup toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          rustflags: ""
-
-      - name: Test without web support
-        run: cargo xtask test --no-web
-
-  assets:
-    name: Check Bundled Assets
+  build-tools:
+    name: Test Build Tools
     runs-on: ubuntu-latest
 
     steps:
@@ -260,9 +232,6 @@ jobs:
       - name: Test xtask
         run: cargo test -p xtask
 
-      - name: Check bundled assets
-        run: cargo xtask assets --check
-
   desktop-files:
     name: Validate Desktop Files
     runs-on: ubuntu-latest
@@ -274,10 +243,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
 
       - name: Validate the software-centre listing
-        run: appstreamcli validate --no-net assets/dev.zellij.Zellij.metainfo.xml
+        run: appstreamcli validate --no-net assets/org.tessera.Tessera.metainfo.xml
 
       - name: Validate the launcher
-        run: desktop-file-validate assets/dev.zellij.Zellij.desktop
+        run: desktop-file-validate assets/org.tessera.Tessera.desktop
 
   format:
     name: Check Formatting

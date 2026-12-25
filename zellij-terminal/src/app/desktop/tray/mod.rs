@@ -244,10 +244,15 @@ pub fn menu(state: &MenuState) -> Vec<MenuEntry> {
             ],
         },
         MenuEntry::Separator { id: 7 },
-        item(13, "Quit Zellij (keep sessions)", MenuAction::QuitApp, true),
+        item(
+            13,
+            "Quit Tessera (keep sessions)",
+            MenuAction::QuitApp,
+            true,
+        ),
         item(
             8,
-            "Quit Zellij and stop all sessions…",
+            "Quit Tessera and stop all sessions…",
             MenuAction::QuitAll,
             true,
         ),
@@ -340,8 +345,8 @@ mod tests {
                 "Detach all",
                 "Hide icon",
                 "─",
-                "Quit Zellij (keep sessions)",
-                "Quit Zellij and stop all sessions…",
+                "Quit Tessera (keep sessions)",
+                "Quit Tessera and stop all sessions…",
             ]
         );
     }
@@ -373,8 +378,8 @@ mod tests {
                 "Notifications",
                 "Hide icon",
                 "─",
-                "Quit Zellij (keep sessions)",
-                "Quit Zellij and stop all sessions…",
+                "Quit Tessera (keep sessions)",
+                "Quit Tessera and stop all sessions…",
             ]
         );
         assert_eq!(find_action(&menu(&calm), 53), None);
@@ -415,8 +420,13 @@ mod tests {
 
     #[test]
     fn the_notifications_menu_ticks_the_chosen_types_and_colours() {
-        let mut state = MenuState::default();
-        state.popups = state.popups.with(AttentionStatus::Done, false);
+        let mut state = MenuState {
+            popups: MenuState::default()
+                .popups
+                .with(AttentionStatus::Done, false),
+            ..MenuState::default()
+        };
+
         state
             .badge
             .colors

@@ -25,16 +25,12 @@ use ui_components::set_close_directly;
 
 use std::collections::BTreeMap;
 
+#[derive(Default)]
 enum Screen {
+    #[default]
     Loading,
     SetupWizard(Box<SetupScreen>),
-    Settings(SettingsScreen),
-}
-
-impl Default for Screen {
-    fn default() -> Self {
-        Screen::Loading
-    }
+    Settings(Box<SettingsScreen>),
 }
 
 #[derive(Default)]
@@ -99,7 +95,7 @@ impl ZellijPlugin for State {
             {
                 settings_screen.open_at(page);
             }
-            self.screen = Screen::Settings(settings_screen);
+            self.screen = Screen::Settings(Box::new(settings_screen));
             rename_plugin_pane(own_plugin_id, "Settings");
             if let Some(coordinates) = FloatingPaneCoordinates::new(
                 Some("10%".to_owned()),
@@ -200,3 +196,7 @@ impl ZellijPlugin for State {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../native_test_host.rs"]
+mod test_host;

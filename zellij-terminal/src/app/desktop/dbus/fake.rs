@@ -325,7 +325,7 @@ impl FakeSessionBus {
             (NOTIFICATIONS, "GetCapabilities") => Some(vec![Value::strings(["body", "actions"])]),
             (NOTIFICATIONS, "GetServerInformation") => Some(vec![
                 Value::str("fake"),
-                Value::str("zellij"),
+                Value::str("tessera"),
                 Value::str("1"),
                 Value::str("1.2"),
             ]),

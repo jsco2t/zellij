@@ -938,7 +938,7 @@ fn host_status_false_never_tells_the_host_terminal() {
     std::thread::sleep(Duration::from_millis(1200));
     assert!(!contains_subslice(
         &zellij.raw_bytes(),
-        b"\x1b]7501;state=blocked:app=zellij"
+        b"\x1b]7501;state=blocked:app=tessera"
     ));
     zellij.quit();
 }

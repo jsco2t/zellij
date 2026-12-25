@@ -18,7 +18,7 @@ pub fn stepper(
     let disabled = state.flag("d");
     let hovered = state.flag("h");
     let editing = state.flag("e") && focused && !disabled;
-    let label = decode_styled(fields.get(0));
+    let label = decode_styled(fields.first());
     let value = fields.get(1).map(|f| decode_text(f)).unwrap_or_default();
     let label_width = label_width(state, &label.text);
     let field_width = coordinates

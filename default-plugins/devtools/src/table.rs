@@ -743,7 +743,7 @@ pub fn share(needs: &[usize], available: usize) -> Vec<usize> {
 }
 
 /// The header and rows with the last column cut to the width the other
-/// columns leave in `cols`. Zellij's table drops a column that doesn't fit
+/// columns leave in `cols`. Tessera's table drops a column that doesn't fit
 /// whole instead of cutting it, so a long last cell would hide its column.
 fn fit_last_column(
     cols: usize,
@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn details_wrap_long_values_under_themselves() {
         let details = Details::new("plugin_7")
-            .field("Location", "file:/a/very/long/path/to/zjstatus.wasm")
+            .field("Location", "file:/a/very/long/path/to/zjstatus")
             .field("Empty", "")
             .field("Id", "7");
         let lines: Vec<String> = details
@@ -1081,7 +1081,7 @@ mod tests {
             .collect();
         assert_eq!(lines[0], format!("── plugin_7 {}", "─".repeat(18)));
         assert_eq!(lines[1], "Location  file:/a/very/long/pa");
-        assert_eq!(lines[2], "          th/to/zjstatus.wasm");
+        assert_eq!(lines[2], "          th/to/zjstatus");
         assert_eq!(lines[3], "Id        7");
         assert_eq!(lines.len(), 4, "empty fields are left out");
     }

@@ -64,8 +64,8 @@ mod tests {
     fn the_launcher_sits_next_to_the_program_it_is_named_after() {
         let dir = Path::new("install");
         assert_eq!(
-            launcher_of(&dir.join("zellij.exe")),
-            dir.join("zellij-terminal.exe")
+            launcher_of(&dir.join("tessera.exe")),
+            dir.join("tessera-terminal.exe")
         );
         assert_eq!(
             launcher_of(&dir.join("acme.exe")),
@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn the_window_starts_through_the_launcher_when_there_is_one() {
-        let exe = Path::new("install").join("zellij.exe");
+        let exe = Path::new("install").join("tessera.exe");
         let launcher = launcher_of(&exe);
         let command = command_for(&exe, launcher.clone(), true);
         assert_eq!(
@@ -90,28 +90,28 @@ mod tests {
 
     #[test]
     fn the_command_line_quotes_the_program_and_adds_the_verb_only_without_a_launcher() {
-        let dir = Path::new(r"C:\Program Files\Zellij");
+        let dir = Path::new(r"C:\Program Files\Tessera");
         let launcher = TerminalCommand {
-            program: dir.join("zellij-terminal.exe"),
+            program: dir.join("tessera-terminal.exe"),
             arguments: "",
         };
         assert_eq!(
             launcher.command_line(),
-            r#""C:\Program Files\Zellij\zellij-terminal.exe""#
+            r#""C:\Program Files\Tessera\tessera-terminal.exe""#
         );
         let direct = TerminalCommand {
-            program: dir.join("zellij.exe"),
+            program: dir.join("tessera.exe"),
             arguments: "terminal",
         };
         assert_eq!(
             direct.command_line(),
-            r#""C:\Program Files\Zellij\zellij.exe" terminal"#
+            r#""C:\Program Files\Tessera\tessera.exe" terminal"#
         );
     }
 
     #[test]
     fn without_a_launcher_the_window_verb_is_run_directly() {
-        let exe = Path::new("install").join("zellij.exe");
+        let exe = Path::new("install").join("tessera.exe");
         let command = command_for(&exe, launcher_of(&exe), false);
         assert_eq!(
             command,

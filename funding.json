@@ -5,26 +5,35 @@
         "role": "owner",
         "name": "Aram Drevekenin",
         "email": "aram@poor.dev",
-        "description": "An indie developer rethinking our terminal experience",
+        "description": "Upstream Zellij author. This preserved manifest supports the original project; it does not describe Tessera funding.",
         "webpageUrl": {
             "url": "https://zellij.dev",
             "wellKnown": "https://zellij.dev/.well-known/funding-manifest-urls"
         }
     },
-    "projects": [{
-        "guid": "zellij",
-        "name": "Zellij",
-        "description": "A terminal workspace with batteries included",
-        "webpageUrl": {
-            "url": "https://zellij.dev",
-            "wellKnown": "https://zellij.dev/.well-known/funding-manifest-urls"
-        },
-        "repositoryUrl": {
-            "url": "https://github.com/zellij-org/zellij"
-        },
-        "licenses": ["spdx:MIT"],
-        "tags": ["terminal", "linux", "macos", "developer-tools"]
-    }],
+    "projects": [
+        {
+            "guid": "zellij",
+            "name": "Zellij",
+            "description": "Upstream Zellij: the foundation of the Tessera fork. These sponsorship links support the original authors.",
+            "webpageUrl": {
+                "url": "https://zellij.dev",
+                "wellKnown": "https://zellij.dev/.well-known/funding-manifest-urls"
+            },
+            "repositoryUrl": {
+                "url": "https://github.com/zellij-org/zellij"
+            },
+            "licenses": [
+                "spdx:MIT"
+            ],
+            "tags": [
+                "terminal",
+                "linux",
+                "macos",
+                "developer-tools"
+            ]
+        }
+    ],
     "funding": {
         "channels": [
             {
@@ -43,7 +52,9 @@
                 "amount": 0,
                 "currency": "USD",
                 "frequency": "other",
-                "channels": ["github-sponsors"]
+                "channels": [
+                    "github-sponsors"
+                ]
             }
         ]
     }

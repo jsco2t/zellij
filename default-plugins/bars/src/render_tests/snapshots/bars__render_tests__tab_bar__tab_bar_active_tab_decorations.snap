@@ -3,8 +3,8 @@ source: default-plugins/bars/src/render_tests/tab_bar.rs
 expression: report.finish()
 ---
 == Rgb, simplified_ui: false, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two  three  +                                         │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -16,8 +16,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 1
- 0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two ●  three  +                                       │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -29,8 +29,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                      │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -44,8 +44,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session)  one  two (SYNC) ⊘  three  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -58,8 +58,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: bg=text_unselected.bg
 
 == Rgb, simplified_ui: false, case 4
- 0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two ◐ [ ] three  +                                    │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -73,8 +73,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two  three  +                                                 │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -83,8 +83,8 @@ d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 1
- 0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two !  three  +                                               │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -93,8 +93,8 @@ d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) x [  ] three  +                              │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -105,8 +105,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 g: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session)  one  two (SYNC) -  three  +                                        │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeefffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -116,8 +116,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 f: bg=text_unselected.bg
 
 == Rgb, simplified_ui: true, case 4
- 0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two > [ ] three  +                                            │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -128,8 +128,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 g: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two  three  +                                         │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -141,8 +141,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 1
- 0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two ●  three  +                                       │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -154,8 +154,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                      │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -169,8 +169,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session)  one  two (SYNC) ⊘  three  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -183,8 +183,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: bg=text_unselected.bg
 
 == EightBit, simplified_ui: false, case 4
- 0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two ◐ [ ] three  +                                    │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -198,8 +198,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two  three  +                                                 │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -208,8 +208,8 @@ d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 1
- 0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two !  three  +                                               │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -218,8 +218,8 @@ d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 e: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) x [  ] three  +                              │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -230,8 +230,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 g: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session)  one  two (SYNC) -  three  +                                        │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeefffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -241,8 +241,8 @@ e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 f: bg=text_unselected.bg
 
 == EightBit, simplified_ui: true, case 4
- 0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two > [ ] three  +                                            │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -253,8 +253,8 @@ f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 g: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                          │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two  three  +                                         │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -266,8 +266,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 1
- 0 │ Zellij (my-session)  one  two ●  three  +                                        │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (my-session)  one  two ●  three  +                                       │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffgbcccccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -279,8 +279,8 @@ g: fg=ribbon_selected.bg bg=text_unselected.bg bold
 h: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                       │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) ✗ [  ] three  +                      │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffffffffffffffffffghfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -294,8 +294,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) ⊘  three  +                                 │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session)  one  two (SYNC) ⊘  three  +                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdeffffffffffffgghbcccccccdbcccdiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -308,8 +308,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: false, case 4
- 0 │ Zellij (my-session)  one  two ◐ [ ] three  +                                     │
-   │aaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session)  one  two ◐ [ ] three  +                                    │
+   │aaaaaaaaaaaaaaaaaaaaaabcccccdefffffggfhfibcccccccdbcccdjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
@@ -323,8 +323,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 0
- 0 │ Zellij (my-session)  one  two  three  +                                                  │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two  three  +                                                 │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -333,8 +333,8 @@ d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 e: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 1
- 0 │ Zellij (my-session)  one  two !  three  +                                                │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session)  one  two !  three  +                                               │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccbbbbbbbdddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -343,8 +343,8 @@ d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 e: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 2
- 0 │ Zellij (my-session)  one  two (FULLSCREEN) x [  ] three  +                               │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffgggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two (FULLSCREEN) x [  ] three  +                              │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccccccccccccccccccdecbbbbbbbfffggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -355,8 +355,8 @@ f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 g: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 3
- 0 │ Zellij (my-session)  one  two (SYNC) -  three  +                                         │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeeffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session)  one  two (SYNC) -  three  +                                        │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbccccccccccccddbbbbbbbeeefffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -366,8 +366,8 @@ e: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 f: bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui: true, case 4
- 0 │ Zellij (my-session)  one  two > [ ] three  +                                             │
-   │aaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffgggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session)  one  two > [ ] three  +                                            │
+   │aaaaaaaaaaaaaaaaaaaaaabbbbbcccccddcecbbbbbbbfffggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold

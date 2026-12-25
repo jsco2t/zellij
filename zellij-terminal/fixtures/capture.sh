@@ -3,7 +3,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 target="${CARGO_TARGET_DIR:-$here/../../target}"
-zellij="${ZELLIJ_BIN:-$target/debug/zellij}"
+zellij="${ZELLIJ_BIN:-$target/debug/tessera}"
 config="${CAPTURE_CONFIG:-$here/capture.kdl}"
 
 rows="${ROWS:-40}"

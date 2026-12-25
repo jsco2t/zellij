@@ -2,18 +2,16 @@ use super::PluginInstruction;
 use crate::background_jobs::BackgroundJob;
 use crate::diagnostics::DiagnosticsReplyTo;
 use crate::global_async_runtime::get_tokio_runtime;
+use crate::plugins::native_bridge::show_plugin_crash;
 use crate::plugins::plugin_map::PluginEnv;
-use crate::plugins::wasm_bridge::show_plugin_crash;
 use crate::plugins::{PluginId, PromptCaller};
 use crate::pty::{ClientTabIndexOrPaneId, PtyInstruction};
 use crate::route::{route_action, wait_for_action_completion, NotificationEnd};
 use crate::session_suggestions::SessionSuggestionsJob;
 use crate::ClientId;
 use crate::ServerInstruction;
-use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashSet},
-    io::{Read, Write},
     path::PathBuf,
     process,
     str::FromStr,
@@ -21,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::oneshot;
-use wasmi::{Caller, Linker};
+use zellij_utils::components::HostResponse;
 use zellij_utils::data::{
     BorderStyleOverride, BreakPanesToNewTabResponse, BreakPanesToTabWithIdResponse,
     BreakPanesToTabWithIndexResponse, CommandType, ConfigSnapshot, ConnectToSession,
@@ -50,19 +48,12 @@ use zellij_utils::home::default_layout_dir;
 use zellij_utils::input::permission::PermissionCache;
 use zellij_utils::sessions::generate_random_name as generate_random_name_impl;
 use zellij_utils::sessions::validate_session_folder_name;
-#[cfg(feature = "web_server_capability")]
-use zellij_utils::web_authentication_tokens::{
-    create_token, list_tokens, rename_token, revoke_all_tokens, revoke_token,
-};
-#[cfg(feature = "web_server_capability")]
-use zellij_utils::web_server_commands::shutdown_all_webserver_instances;
 
 use crate::{panes::PaneId, screen::ScreenInstruction};
 use kdl::KdlDocument;
 
-use prost::Message;
 use zellij_utils::{
-    consts::{VERSION, ZELLIJ_SESSION_INFO_CACHE_DIR, ZELLIJ_SOCK_DIR, ZELLIJ_TMP_DIR},
+    consts::{VERSION, ZELLIJ_SESSION_INFO_CACHE_DIR, ZELLIJ_SOCK_DIR},
     data::{
         CommandOrPlugin, CommandToRun, Direction, EventType, FileToOpen, InputMode,
         NestedSessionKeybindsError, PluginCommand, PluginIds, PluginMessage, Resize,
@@ -75,56 +66,7 @@ use zellij_utils::{
         config::ConfigError,
         layout::{Layout, RunPluginLocation, RunPluginOrAlias, TabLayoutInfo},
     },
-    plugin_api::{
-        event::{
-            layout_parsing_error::ErrorType as ProtobufLayoutParsingErrorType,
-            nested_session_keybinds_response_to_protobuf, ProtobufLayoutParsingError,
-            ProtobufPaneScrollbackResponse, ProtobufSyntaxError,
-        },
-        plugin_command::{
-            dump_layout_response, dump_session_layout_response, hide_floating_panes_response,
-            parse_layout_response, save_session_response, show_floating_panes_response,
-            ProtobufBreakPanesToNewTabResponse, ProtobufBreakPanesToTabWithIdResponse,
-            ProtobufBreakPanesToTabWithIndexResponse, ProtobufCopyKeybindPresetResponse,
-            ProtobufDeleteAllDeadSessionsResponse, ProtobufDeleteDeadSessionResponse,
-            ProtobufDeleteLayoutResponse, ProtobufDumpLayoutResponse,
-            ProtobufDumpSessionLayoutResponse, ProtobufEditLayoutResponse,
-            ProtobufFocusOrCreateTabResponse, ProtobufGenerateRandomNameResponse,
-            ProtobufGetFocusedPaneInfoResponse, ProtobufGetLayoutDirResponse,
-            ProtobufGetPaneCwdResponse, ProtobufGetPaneInfoResponse, ProtobufGetPanePidResponse,
-            ProtobufGetPaneRunningCommandResponse, ProtobufGetSessionEnvironmentVariablesResponse,
-            ProtobufGetSessionListResponse, ProtobufGetTabInfoResponse,
-            ProtobufHideFloatingPanesResponse, ProtobufKillSessionsResponse,
-            ProtobufNewTabResponse, ProtobufNewTabUnfocusedResponse, ProtobufNewTabsResponse,
-            ProtobufNewTiledPaneInTabResponse, ProtobufOpenCommandPaneBackgroundResponse,
-            ProtobufOpenCommandPaneFloatingNearPluginResponse,
-            ProtobufOpenCommandPaneFloatingResponse,
-            ProtobufOpenCommandPaneInPlaceOfPaneIdResponse,
-            ProtobufOpenCommandPaneInPlaceOfPluginResponse, ProtobufOpenCommandPaneInPlaceResponse,
-            ProtobufOpenCommandPaneNearPluginResponse, ProtobufOpenCommandPaneResponse,
-            ProtobufOpenEditPaneInPlaceOfPaneIdResponse,
-            ProtobufOpenFileFloatingNearPluginResponse, ProtobufOpenFileFloatingResponse,
-            ProtobufOpenFileInPlaceOfPluginResponse, ProtobufOpenFileInPlaceResponse,
-            ProtobufOpenFileNearPluginResponse, ProtobufOpenFileResponse,
-            ProtobufOpenPaneInNewTabResponse, ProtobufOpenPluginPaneFloatingResponse,
-            ProtobufOpenTerminalFloatingNearPluginResponse, ProtobufOpenTerminalFloatingResponse,
-            ProtobufOpenTerminalInPlaceOfPluginResponse, ProtobufOpenTerminalInPlaceResponse,
-            ProtobufOpenTerminalNearPluginResponse,
-            ProtobufOpenTerminalPaneInPlaceOfPaneIdResponse, ProtobufOpenTerminalResponse,
-            ProtobufParseLayoutResponse, ProtobufPluginCommand, ProtobufReadConfigResponse,
-            ProtobufRenameLayoutResponse, ProtobufSaveLayoutResponse, ProtobufSaveSessionResponse,
-            ProtobufShowFloatingPanesResponse, ProtobufSlotCommandResponse,
-            ProtobufWriteThemeFileResponse,
-        },
-        plugin_ids::{ProtobufPluginIds, ProtobufZellijVersion},
-    },
     prompt::{PromptRequest, PromptResult},
-};
-
-#[cfg(feature = "web_server_capability")]
-use zellij_utils::plugin_api::plugin_command::{
-    CreateTokenResponse, ListTokensResponse, RenameWebTokenResponse, RevokeAllWebTokensResponse,
-    RevokeTokenResponse,
 };
 
 /// For the errors a command's handler logs instead of returning: logs `$arg`
@@ -164,15 +106,18 @@ macro_rules! apply_action {
             let _blocking_call_guard = BlockingCallGuard::new(&$env);
             route_action(
                 $action,
-                acting_client(&$env),
-                None,
-                source_pane(&$env),
+                crate::route::ActionOrigin {
+                    client_id: acting_client(&$env),
+                    cli_client_id: None,
+                    pane_id: source_pane(&$env),
+                    is_cli_client: false,
+                    origin_pane_id: None,
+                },
                 $env.senders.clone(),
                 $env.default_shell.clone(),
                 None,
                 $env.default_mode.clone(),
                 None,
-                false,
             )
         } {
             Ok((_, result)) => result,
@@ -219,18 +164,9 @@ impl Drop for BlockingCallGuard {
 }
 
 fn translate_plugin_path(env: &PluginEnv, path: PathBuf) -> PathBuf {
-    if let Ok(stripped) = path.strip_prefix("/host") {
-        env.plugin_cwd.join(stripped)
-    } else if let Ok(stripped) = path.strip_prefix("/data") {
-        env.plugin_own_data_dir.join(stripped)
-    } else if let Ok(stripped) = path.strip_prefix("/cache") {
-        env.plugin_own_cache_dir.join(stripped)
-    } else if let Ok(stripped) = path.strip_prefix("/tmp") {
-        ZELLIJ_TMP_DIR.join(stripped)
-    } else if path.is_relative() {
+    if path.is_relative() {
         env.plugin_cwd.join(path)
     } else {
-        // Absolute path not in any plugin special folder — pass through
         path
     }
 }
@@ -306,7 +242,7 @@ fn self_command_has_response(command: &PluginCommand) -> bool {
 /// A command answering its plugin with an error, such as a layout that
 /// exists already or a pane that's gone: the plugin gets the error as ever,
 /// and the trace and the plugin's error log count the command as failed.
-/// Redacted, in Zellij's own words: the message can name what the plugin
+/// Redacted, in Tessera's own words: the message can name what the plugin
 /// passed in.
 fn answering_error(message: String) -> String {
     note_answer_error(&message);
@@ -391,11 +327,7 @@ fn slot_command_target(env: &PluginEnv, slot_id: PluginId) -> std::result::Resul
 }
 
 fn write_slot_command_response(env: &PluginEnv, result: std::result::Result<(), String>) {
-    let result = result.map_err(answering_error);
-    let response = ProtobufSlotCommandResponse::from(result);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write slot command response"))
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(result)).non_fatal();
 }
 
 fn set_selectable_slot(env: &PluginEnv, slot_id: PluginId, selectable: bool) {
@@ -429,7 +361,7 @@ fn show_slot(env: &PluginEnv, slot_id: PluginId, should_float_if_hidden: bool) {
             should_float_if_hidden,
             should_be_in_place_if_hidden: false,
         };
-        let error_msg = || format!("Failed to show slot");
+        let error_msg = || "Failed to show slot".to_string();
         apply_action!(action, error_msg, env);
     });
     write_slot_command_response(env, result);
@@ -437,13 +369,21 @@ fn show_slot(env: &PluginEnv, slot_id: PluginId, should_float_if_hidden: bool) {
 
 fn close_slot(env: &PluginEnv, slot_id: PluginId) {
     let result = slot_command_target(env, slot_id).and_then(|_| {
+        let contextual_slot = env.plugin.location.to_string() == "zellij:bars"
+            && env
+                .shared
+                .as_ref()
+                .and_then(|shared| shared.slots.get(&slot_id))
+                .and_then(|slot| slot.configuration.get("role"))
+                .map(String::as_str)
+                == Some("contextual-help");
+        let instruction = if contextual_slot {
+            ScreenInstruction::CloseContextualPopup(slot_id)
+        } else {
+            ScreenInstruction::ClosePane(PaneId::Plugin(slot_id), None, None, None)
+        };
         env.senders
-            .send_to_screen(ScreenInstruction::ClosePane(
-                PaneId::Plugin(slot_id),
-                None,
-                None,
-                None,
-            ))
+            .send_to_screen(instruction)
             .map_err(|e| e.to_string())?;
         env.senders
             .send_to_plugin(PluginInstruction::Unload(slot_id))
@@ -473,7 +413,7 @@ fn open_context_menu(env: &PluginEnv, target: ContextMenuTarget, line: usize, co
             line,
             column,
         })
-        .with_context(|| format!("failed to open context menu"))
+        .with_context(|| "failed to open context menu".to_string())
         .non_fatal();
 }
 
@@ -481,12 +421,15 @@ fn open_plugin_popup(
     env: &PluginEnv,
     plugin_url: String,
     configuration: BTreeMap<String, String>,
-    line: usize,
-    column: usize,
-    width: usize,
-    height: usize,
+    viewport: zellij_utils::pane_size::Viewport,
     options: PopupOptions,
 ) {
+    let zellij_utils::pane_size::Viewport {
+        y: line,
+        x: column,
+        cols: width,
+        rows: height,
+    } = viewport;
     let run_plugin_or_alias = match RunPluginOrAlias::from_url(
         &plugin_url,
         &Some(configuration),
@@ -510,7 +453,7 @@ fn open_plugin_popup(
             height,
             options,
         })
-        .with_context(|| format!("failed to open popup"))
+        .with_context(|| "failed to open popup".to_string())
         .non_fatal();
 }
 
@@ -540,20 +483,23 @@ fn run_context_menu_item(env: &PluginEnv, index: usize) {
     };
     let senders = env.senders.clone();
     let default_shell = env.default_shell.clone();
-    let default_mode = env.default_mode.clone();
+    let default_mode = env.default_mode;
     thread::spawn(move || {
         for action in actions {
             if let Err(e) = route_action(
                 action,
-                client_id,
-                None,
-                Some(PaneId::Plugin(plugin_id)),
+                crate::route::ActionOrigin {
+                    client_id,
+                    cli_client_id: None,
+                    pane_id: Some(PaneId::Plugin(plugin_id)),
+                    is_cli_client: false,
+                    origin_pane_id: None,
+                },
                 senders.clone(),
                 default_shell.clone(),
                 None,
                 default_mode,
                 None,
-                false,
             ) {
                 log::error!("Failed to run context menu action: {:?}", e);
             }
@@ -579,7 +525,7 @@ fn set_popup_focused(env: &PluginEnv, focused: bool) {
             plugin_id: env.plugin_id,
             focused,
         })
-        .with_context(|| format!("failed to change popup focus"))
+        .with_context(|| "failed to change popup focus".to_string())
         .non_fatal();
 }
 
@@ -590,7 +536,7 @@ fn popup_to_floating_pane(env: &mut PluginEnv, coordinates: Option<FloatingPaneC
             plugin_id: env.plugin_id,
             coordinates,
         })
-        .with_context(|| format!("failed to move popup to a floating pane"))
+        .with_context(|| "failed to move popup to a floating pane".to_string())
         .non_fatal();
 }
 
@@ -598,7 +544,7 @@ fn switch_session_and_close_current(
     env: &PluginEnv,
     connect_to_session: ConnectToSession,
 ) -> Result<()> {
-    let err_context = || format!("Failed to switch session");
+    let err_context = || "Failed to switch session".to_string();
     let (completion_tx, completion_rx) = oneshot::channel();
     if connect_to_session
         .name
@@ -729,6 +675,7 @@ fn remote_connections(env: &PluginEnv, command: zellij_utils::remote::RemoteComm
 }
 
 fn desktop_integration(env: &PluginEnv, request: String) {
+    let lifetime = env.lifetime.clone();
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let plugin_id = env.plugin_id;
     let client_id = acting_client(env);
@@ -751,11 +698,14 @@ fn desktop_integration(env: &PluginEnv, request: String) {
                 .to_json()
             };
             if let Some(sender) = send_plugin_instructions {
-                let _ = sender.send(PluginInstruction::Update(vec![(
-                    Some(plugin_id),
-                    Some(client_id),
-                    Event::DesktopIntegration(response),
-                )]));
+                let _ = sender.send(PluginInstruction::FromComponent {
+                    lifetime: lifetime.clone(),
+                    instruction: Box::new(PluginInstruction::Update(vec![(
+                        Some(plugin_id),
+                        Some(client_id),
+                        Event::DesktopIntegration(response),
+                    )])),
+                });
             }
         });
 }
@@ -792,18 +742,11 @@ fn set_popup_size(env: &mut PluginEnv, width: usize, height: usize) {
             width,
             height,
         })
-        .with_context(|| format!("failed to set popup size"))
+        .with_context(|| "failed to set popup size".to_string())
         .non_fatal();
 }
 
-pub fn zellij_exports(linker: &mut Linker<PluginEnv>) {
-    linker
-        .func_wrap("zellij", "host_run_plugin_command", host_run_plugin_command)
-        .unwrap();
-}
-
-fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
-    let mut env = caller.data_mut();
+pub fn run_plugin_command(env: &mut PluginEnv, command: PluginCommand) {
     let plugin_command = env.name();
     let err_context = || format!("failed to run plugin command {}", plugin_command);
     // Filled in as the command gets further, to say what went wrong if it
@@ -822,885 +765,831 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     // The errors the command's handler logs instead of returning, with
     // non_fatal() or log_plugin_error!, are the plugin's errors too.
     let swallowed = zellij_utils::errors::collect_swallowed_errors();
-    let result = wasi_read_bytes(env)
-        .and_then(|bytes| {
-            let command: ProtobufPluginCommand = ProtobufPluginCommand::decode(bytes.as_slice())?;
-            let command: PluginCommand = command
-                .try_into()
-                .map_err(|e| anyhow!("failed to convert serialized command: {}", e))?;
-            command_type = Some(CommandType::from(&command));
-            if trace_started.is_some() {
-                summary = super::api_trace::summarize(&command, redact);
+    let result: Result<()> = (|| {
+        command_type = Some(CommandType::from(&command));
+        if trace_started.is_some() {
+            summary = super::api_trace::summarize(&command, redact);
+        }
+        if self_command_is_forbidden(env, &command) {
+            forbidden = true;
+            if self_command_has_response(&command) {
+                env.respond(HostResponse::None)?;
             }
-            if self_command_is_forbidden(&env, &command) {
-                forbidden = true;
-                if self_command_has_response(&command) {
-                    wasi_write_object(env, &Vec::<u8>::new())?;
-                }
-                return Err(anyhow!(
+            return Err(anyhow!(
                     "'self' commands of shared plugins are only available inside render and slot_added, use the explicit slot form instead: {:?}",
                     CommandType::from_str(&command.to_string()).ok()
                 ));
-            }
-            match check_command_permission(&env, &command) {
-                (PermissionStatus::Granted, _) => match command {
-                    PluginCommand::SetSelectableSlot(slot_id, selectable) => {
-                        set_selectable_slot(env, slot_id, selectable)
+        }
+        match check_command_permission(env, &command) {
+            (PermissionStatus::Granted, _) => match command {
+                PluginCommand::SetSelectableSlot(slot_id, selectable) => {
+                    set_selectable_slot(env, slot_id, selectable)
+                },
+                PluginCommand::HideSlot(slot_id) => hide_slot(env, slot_id),
+                PluginCommand::ShowSlot(slot_id, should_float_if_hidden) => {
+                    show_slot(env, slot_id, should_float_if_hidden)
+                },
+                PluginCommand::CloseSlot(slot_id) => close_slot(env, slot_id),
+                PluginCommand::SetCollapsedSlot(slot_id, collapsed) => {
+                    set_collapsed_slot(env, slot_id, collapsed)
+                },
+                PluginCommand::OpenContextMenu {
+                    target,
+                    line,
+                    column,
+                } => open_context_menu(env, target, line, column),
+                PluginCommand::OpenPluginPopup {
+                    plugin_url,
+                    configuration,
+                    line,
+                    column,
+                    width,
+                    height,
+                    options,
+                } => open_plugin_popup(
+                    env,
+                    plugin_url,
+                    configuration,
+                    zellij_utils::pane_size::Viewport {
+                        y: line,
+                        x: column,
+                        cols: width,
+                        rows: height,
                     },
-                    PluginCommand::HideSlot(slot_id) => hide_slot(env, slot_id),
-                    PluginCommand::ShowSlot(slot_id, should_float_if_hidden) => {
-                        show_slot(env, slot_id, should_float_if_hidden)
-                    },
-                    PluginCommand::CloseSlot(slot_id) => close_slot(env, slot_id),
-                    PluginCommand::SetCollapsedSlot(slot_id, collapsed) => {
-                        set_collapsed_slot(env, slot_id, collapsed)
-                    },
-                    PluginCommand::OpenContextMenu {
-                        target,
-                        line,
-                        column,
-                    } => open_context_menu(env, target, line, column),
-                    PluginCommand::OpenPluginPopup {
-                        plugin_url,
-                        configuration,
-                        line,
-                        column,
-                        width,
-                        height,
-                        options,
-                    } => open_plugin_popup(
-                        env,
-                        plugin_url,
-                        configuration,
-                        line,
-                        column,
-                        width,
-                        height,
-                        options,
-                    ),
-                    PluginCommand::SetPopupSize { width, height } => {
-                        set_popup_size(env, width, height)
-                    },
-                    PluginCommand::GetSessionSuggestions { limit } => {
-                        get_session_suggestions(env, limit)
-                    },
-                    PluginCommand::SetPopupFocused(focused) => set_popup_focused(env, focused),
-                    PluginCommand::PopupToFloatingPane(coordinates) => {
-                        popup_to_floating_pane(env, coordinates)
-                    },
-                    PluginCommand::SwitchSessionAndCloseCurrent(connect_to_session) => {
-                        switch_session_and_close_current(env, connect_to_session)?
-                    },
-                    PluginCommand::GetSessionPreview {
-                        name,
-                        tab_index,
-                        pane_id,
-                        anchor,
-                    } => get_session_preview(env, name, tab_index, pane_id, anchor),
-                    PluginCommand::MarkSessionPaneSeen {
-                        session_name,
-                        pane_id,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::MarkSeen(pane_id),
-                    ),
-                    PluginCommand::MarkAllSeen { session_name } => {
-                        mark_all_seen(env, session_name)
-                    },
-                    PluginCommand::OpenSessionTerminal(request) => {
-                        open_session_terminal(env, request)
-                    },
-                    PluginCommand::WriteToSessionPane {
-                        session_name,
-                        pane_id,
-                        bytes,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::Write(pane_id, bytes),
-                    ),
-                    PluginCommand::SendKeyToSessionPane {
-                        session_name,
-                        pane_id,
-                        key,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::Key(pane_id, key),
-                    ),
-                    PluginCommand::ToggleSessionPaneMute {
-                        session_name,
-                        pane_id,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::ToggleMute(pane_id),
-                    ),
-                    PluginCommand::ToggleSessionPaneIgnoreOutput {
-                        session_name,
-                        pane_id,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::ToggleIgnoreOutput(pane_id),
-                    ),
-                    PluginCommand::ToggleSessionPaneWatch {
-                        session_name,
-                        pane_id,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::ToggleWatch(pane_id),
-                    ),
-                    PluginCommand::FocusSessionPane {
-                        session_name,
-                        pane_id,
-                    } => session_pane_command(
-                        env,
-                        Some(session_name),
-                        crate::screen::SessionPaneCommand::Focus(pane_id),
-                    ),
-                    PluginCommand::SetLiveView(view) => set_live_view(env, view),
-                    PluginCommand::SetLiveViewInput(capture) => set_live_view_input(env, capture),
-                    PluginCommand::GetSavedSessionPreview(name) => {
-                        get_saved_session_preview(env, name)
-                    },
-                    PluginCommand::RegisterSettingsEntry(title) => {
-                        register_settings_entry(env, title)
-                    },
-                    PluginCommand::UnregisterSettingsEntry => unregister_settings_entry(env),
-                    PluginCommand::DesktopIntegration(request) => {
-                        desktop_integration(env, request)
-                    },
-                    PluginCommand::RemoteConnections(command) => {
-                        remote_connections(env, command)
-                    },
-                    PluginCommand::RunContextMenuItem(index) => {
-                        run_context_menu_item(env, index)
-                    },
-                    PluginCommand::ReadConfig => read_config(env),
-                    PluginCommand::RevertConfig(key) => revert_config(env, key),
-                    PluginCommand::UnsetConfigSetting(key) => unset_config_setting(env, key),
-                    PluginCommand::SaveConfig => save_config(env),
-                    PluginCommand::OverwriteConfigFile => overwrite_config_file(env),
-                    PluginCommand::ReloadConfigFile => reload_config_file(env),
-                    PluginCommand::ReplaceConfigBlocks(blocks) => replace_config_blocks(env, blocks),
-                    PluginCommand::ResetKeys {
-                        keys,
-                        write_config_to_disk,
-                    } => reset_keys(env, keys, write_config_to_disk),
-                    PluginCommand::ResetMousebinds {
-                        triggers,
-                        write_config_to_disk,
-                    } => reset_mousebinds(env, triggers, write_config_to_disk),
-                    PluginCommand::WriteThemeFile {
-                        name,
-                        copy_from,
-                        colours,
-                    } => write_theme_file(env, name, copy_from, colours),
-                    PluginCommand::DeleteThemeFile { name } => delete_theme_file(env, name),
-                    PluginCommand::SaveKeybindsAsPreset { new_name } => {
-                        save_keybinds_as_preset(env, new_name)
-                    },
-                    PluginCommand::Prompt {
-                        request_id,
-                        request,
-                    } => prompt(env, request_id, request),
-                    PluginCommand::ReplyToPrompt { request_id, result } => {
-                        reply_to_prompt(env, request_id, result)
-                    },
-                    PluginCommand::CopyKeybindPreset { preset, new_name } => {
-                        copy_keybind_preset(env, preset, new_name)
-                    },
-                    PluginCommand::Subscribe(event_list) => subscribe(env, event_list)?,
-                    PluginCommand::Unsubscribe(event_list) => unsubscribe(env, event_list)?,
-                    PluginCommand::SetSelectable(selectable) => set_selectable(env, selectable),
-                    PluginCommand::ShowCursor(cursor_position) => show_cursor(env, cursor_position),
-                    PluginCommand::GetPluginIds => get_plugin_ids(env),
-                    PluginCommand::GetZellijVersion => get_zellij_version(env),
-                    PluginCommand::GenerateRandomName => generate_random_name(env),
-                    PluginCommand::DumpLayout(layout_name) => dump_layout(env, layout_name),
-                    PluginCommand::ParseLayout(layout_string) => parse_layout(env, layout_string),
-                    PluginCommand::GetLayoutDir => get_layout_dir(env),
-                    PluginCommand::GetFocusedPaneInfo => get_focused_pane_info(env),
-                    PluginCommand::SaveSession => save_session(env),
-                    PluginCommand::CurrentSessionLastSavedTime => {
-                        current_session_last_saved_time(env)
-                    },
-                    PluginCommand::GetPaneInfo(pane_id) => get_pane_info(env, pane_id),
-                    PluginCommand::GetTabInfo(tab_id) => get_tab_info(env, tab_id),
-                    PluginCommand::OpenFile(file_to_open, context) => {
-                        open_file(env, file_to_open, context)
-                    },
-                    PluginCommand::OpenFileFloating(
-                        file_to_open,
+                    options,
+                ),
+                PluginCommand::SetPopupSize { width, height } => set_popup_size(env, width, height),
+                PluginCommand::GetSessionSuggestions { limit } => {
+                    get_session_suggestions(env, limit)
+                },
+                PluginCommand::SetPopupFocused(focused) => set_popup_focused(env, focused),
+                PluginCommand::PopupToFloatingPane(coordinates) => {
+                    popup_to_floating_pane(env, coordinates)
+                },
+                PluginCommand::SwitchSessionAndCloseCurrent(connect_to_session) => {
+                    switch_session_and_close_current(env, connect_to_session)?
+                },
+                PluginCommand::GetSessionPreview {
+                    name,
+                    tab_index,
+                    pane_id,
+                    anchor,
+                } => get_session_preview(env, name, tab_index, pane_id, anchor),
+                PluginCommand::MarkSessionPaneSeen {
+                    session_name,
+                    pane_id,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::MarkSeen(pane_id),
+                ),
+                PluginCommand::MarkAllSeen { session_name } => mark_all_seen(env, session_name),
+                PluginCommand::OpenSessionTerminal(request) => open_session_terminal(env, request),
+                PluginCommand::WriteToSessionPane {
+                    session_name,
+                    pane_id,
+                    bytes,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::Write(pane_id, bytes),
+                ),
+                PluginCommand::SendKeyToSessionPane {
+                    session_name,
+                    pane_id,
+                    key,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::Key(pane_id, key),
+                ),
+                PluginCommand::ToggleSessionPaneMute {
+                    session_name,
+                    pane_id,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::ToggleMute(pane_id),
+                ),
+                PluginCommand::ToggleSessionPaneIgnoreOutput {
+                    session_name,
+                    pane_id,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::ToggleIgnoreOutput(pane_id),
+                ),
+                PluginCommand::ToggleSessionPaneWatch {
+                    session_name,
+                    pane_id,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::ToggleWatch(pane_id),
+                ),
+                PluginCommand::FocusSessionPane {
+                    session_name,
+                    pane_id,
+                } => session_pane_command(
+                    env,
+                    Some(session_name),
+                    crate::screen::SessionPaneCommand::Focus(pane_id),
+                ),
+                PluginCommand::ManageSession {
+                    request_id,
+                    session_name,
+                    session_id,
+                    command,
+                } => {
+                    env.senders
+                        .send_to_screen(ScreenInstruction::ManageSession {
+                            request_id,
+                            session_name,
+                            session_id,
+                            command,
+                            plugin_id: env.plugin_id,
+                            client_id: acting_client(env),
+                        })
+                        .non_fatal();
+                },
+                PluginCommand::SetLiveView(view) => set_live_view(env, view),
+                PluginCommand::SetLiveViewInput(capture) => set_live_view_input(env, capture),
+                PluginCommand::GetSavedSessionPreview(name) => get_saved_session_preview(env, name),
+                PluginCommand::RegisterSettingsEntry(title) => register_settings_entry(env, title),
+                PluginCommand::UnregisterSettingsEntry => unregister_settings_entry(env),
+                PluginCommand::DesktopIntegration(request) => desktop_integration(env, request),
+                PluginCommand::RemoteConnections(command) => remote_connections(env, command),
+                PluginCommand::RunContextMenuItem(index) => run_context_menu_item(env, index),
+                PluginCommand::ReadConfig => read_config(env),
+                PluginCommand::RevertConfig(key) => revert_config(env, key),
+                PluginCommand::UnsetConfigSetting(key) => unset_config_setting(env, key),
+                PluginCommand::SaveConfig => save_config(env),
+                PluginCommand::OverwriteConfigFile => overwrite_config_file(env),
+                PluginCommand::ReloadConfigFile => reload_config_file(env),
+                PluginCommand::ReplaceConfigBlocks(blocks) => replace_config_blocks(env, blocks),
+                PluginCommand::ResetKeys {
+                    keys,
+                    write_config_to_disk,
+                } => reset_keys(env, keys, write_config_to_disk),
+                PluginCommand::ResetMousebinds {
+                    triggers,
+                    write_config_to_disk,
+                } => reset_mousebinds(env, triggers, write_config_to_disk),
+                PluginCommand::WriteThemeFile {
+                    name,
+                    copy_from,
+                    colours,
+                } => write_theme_file(env, name, copy_from, colours),
+                PluginCommand::DeleteThemeFile { name } => delete_theme_file(env, name),
+                PluginCommand::SaveKeybindsAsPreset { new_name } => {
+                    save_keybinds_as_preset(env, new_name)
+                },
+                PluginCommand::Prompt {
+                    request_id,
+                    request,
+                } => prompt(env, request_id, request),
+                PluginCommand::ReplyToPrompt { request_id, result } => {
+                    reply_to_prompt(env, request_id, result)
+                },
+                PluginCommand::CopyKeybindPreset { preset, new_name } => {
+                    copy_keybind_preset(env, preset, new_name)
+                },
+                PluginCommand::Subscribe(event_list) => subscribe(env, event_list)?,
+                PluginCommand::Unsubscribe(event_list) => unsubscribe(env, event_list)?,
+                PluginCommand::SetSelectable(selectable) => set_selectable(env, selectable),
+                PluginCommand::ShowCursor(cursor_position) => show_cursor(env, cursor_position),
+                PluginCommand::GetPluginIds => get_plugin_ids(env),
+                PluginCommand::GetZellijVersion => get_zellij_version(env),
+                PluginCommand::GenerateRandomName => generate_random_name(env),
+                PluginCommand::DumpLayout(layout_name) => dump_layout(env, layout_name),
+                PluginCommand::ParseLayout(layout_string) => parse_layout(env, layout_string),
+                PluginCommand::GetLayoutDir => get_layout_dir(env),
+                PluginCommand::GetFocusedPaneInfo => get_focused_pane_info(env),
+                PluginCommand::SaveSession => save_session(env),
+                PluginCommand::CurrentSessionLastSavedTime => current_session_last_saved_time(env),
+                PluginCommand::GetPaneInfo(pane_id) => get_pane_info(env, pane_id),
+                PluginCommand::GetTabInfo(tab_id) => get_tab_info(env, tab_id),
+                PluginCommand::OpenFile(file_to_open, context) => {
+                    open_file(env, file_to_open, context)
+                },
+                PluginCommand::OpenFileFloating(
+                    file_to_open,
+                    floating_pane_coordinates,
+                    context,
+                ) => open_file_floating(env, file_to_open, floating_pane_coordinates, context),
+                PluginCommand::OpenTerminal(cwd) => {
+                    let border_style = cwd.border_style;
+                    open_terminal(env, cwd.path, border_style)
+                },
+                PluginCommand::OpenTerminalNearPlugin(cwd) => {
+                    let border_style = cwd.border_style;
+                    open_terminal_near_plugin(env, cwd.path, border_style)
+                },
+                PluginCommand::OpenTerminalFloating(cwd, floating_pane_coordinates) => {
+                    let floating_pane_coordinates = FloatingPaneCoordinates::merge_border_style(
                         floating_pane_coordinates,
-                        context,
-                    ) => open_file_floating(env, file_to_open, floating_pane_coordinates, context),
-                    PluginCommand::OpenTerminal(cwd) => {
-                        let border_style = cwd.border_style;
-                        open_terminal(env, cwd.path.try_into()?, border_style)
-                    },
-                    PluginCommand::OpenTerminalNearPlugin(cwd) => {
-                        let border_style = cwd.border_style;
-                        open_terminal_near_plugin(env, cwd.path.try_into()?, border_style)
-                    },
-                    PluginCommand::OpenTerminalFloating(cwd, floating_pane_coordinates) => {
-                        let floating_pane_coordinates = FloatingPaneCoordinates::merge_border_style(
-                            floating_pane_coordinates,
-                            cwd.border_style,
-                        );
-                        open_terminal_floating(env, cwd.path.try_into()?, floating_pane_coordinates)
-                    },
-                    PluginCommand::OpenTerminalFloatingNearPlugin(
-                        cwd,
+                        cwd.border_style,
+                    );
+                    open_terminal_floating(env, cwd.path, floating_pane_coordinates)
+                },
+                PluginCommand::OpenTerminalFloatingNearPlugin(cwd, floating_pane_coordinates) => {
+                    let floating_pane_coordinates = FloatingPaneCoordinates::merge_border_style(
                         floating_pane_coordinates,
-                    ) => {
-                        let floating_pane_coordinates = FloatingPaneCoordinates::merge_border_style(
-                            floating_pane_coordinates,
-                            cwd.border_style,
-                        );
-                        open_terminal_floating_near_plugin(
-                            env,
-                            cwd.path.try_into()?,
-                            floating_pane_coordinates,
-                        )
-                    },
-                    PluginCommand::OpenCommandPane(command_to_run, context) => {
-                        open_command_pane(env, command_to_run, context)
-                    },
-                    PluginCommand::OpenCommandPaneNearPlugin(command_to_run, context) => {
-                        open_command_pane_near_plugin(env, command_to_run, context)
-                    },
-                    PluginCommand::OpenCommandPaneFloating(
-                        command_to_run,
-                        floating_pane_coordinates,
-                        context,
-                    ) => open_command_pane_floating(
-                        env,
-                        command_to_run,
-                        floating_pane_coordinates,
-                        context,
-                    ),
-                    PluginCommand::OpenCommandPaneFloatingNearPlugin(
-                        command_to_run,
-                        floating_pane_coordinates,
-                        context,
-                    ) => open_command_pane_floating_near_plugin(
-                        env,
-                        command_to_run,
-                        floating_pane_coordinates,
-                        context,
-                    ),
-                    PluginCommand::SwitchTabTo(tab_index) => switch_tab_to(env, tab_index),
-                    PluginCommand::SetTimeout(seconds) => set_timeout(env, seconds),
-                    PluginCommand::ExecCmd(command_line) => exec_cmd(env, command_line),
-                    PluginCommand::RunCommand(command_line, env_variables, cwd, context) => {
-                        run_command(env, command_line, env_variables, cwd, context)
-                    },
-                    PluginCommand::WebRequest(url, verb, headers, body, context) => {
-                        web_request(env, url, verb, headers, body, context)
-                    },
-                    PluginCommand::PostMessageTo(plugin_message) => {
-                        post_message_to(env, plugin_message)?
-                    },
-                    PluginCommand::PostMessageToPlugin(plugin_message) => {
-                        post_message_to_plugin(env, plugin_message)?
-                    },
-                    PluginCommand::HideSelf => hide_self(env)?,
-                    PluginCommand::ShowSelf(should_float_if_hidden) => {
-                        show_self(env, should_float_if_hidden)
-                    },
-                    PluginCommand::SwitchToMode(input_mode) => {
-                        switch_to_mode(env, input_mode.try_into()?)
-                    },
-                    PluginCommand::NewTabsWithLayout(raw_layout) => {
-                        new_tabs_with_layout(env, &raw_layout)?
-                    },
-                    PluginCommand::NewTabsWithLayoutInfo(layout_info) => {
-                        new_tabs_with_layout_info(env, layout_info)?
-                    },
-                    PluginCommand::OverrideLayout(
-                        layout_info,
-                        retain_existing_terminal_panes,
-                        retain_existing_plugin_panes,
-                        apply_only_to_active_tab,
-                        context,
-                    ) => override_layout(
-                        env,
-                        layout_info,
-                        retain_existing_terminal_panes,
-                        retain_existing_plugin_panes,
-                        apply_only_to_active_tab,
-                        context,
-                    )?,
-                    PluginCommand::SaveLayout {
-                        layout_name,
-                        layout_kdl,
-                        overwrite,
-                    } => save_layout(env, layout_name, layout_kdl, overwrite),
-                    PluginCommand::DeleteLayout { layout_name } => delete_layout(env, layout_name),
-                    PluginCommand::RenameLayout {
-                        old_layout_name,
-                        new_layout_name,
-                    } => rename_layout(env, old_layout_name, new_layout_name),
-                    PluginCommand::EditLayout {
-                        layout_name,
-                        context,
-                    } => edit_layout(env, layout_name, context),
-                    PluginCommand::NewTab { name, cwd } => new_tab(env, name, cwd),
-                    PluginCommand::NewTabUnfocused { name, cwd } => {
-                        new_tab_unfocused(env, name, cwd)
-                    },
-                    PluginCommand::NewTiledPaneInTab { tab_position } => {
-                        new_tiled_pane_in_tab(env, tab_position)
-                    },
-                    PluginCommand::ToggleFloatingPanes { tab_id } => {
-                        toggle_floating_panes(env, tab_id)
-                    },
-                    PluginCommand::NewPane => new_pane(env),
-                    PluginCommand::GoToNextTab => go_to_next_tab(env),
-                    PluginCommand::GoToPreviousTab => go_to_previous_tab(env),
-                    PluginCommand::Resize(resize_payload) => resize(env, resize_payload),
-                    PluginCommand::ResizeWithDirection(resize_strategy) => {
-                        resize_with_direction(env, resize_strategy)
-                    },
-                    PluginCommand::FocusNextPane => focus_next_pane(env),
-                    PluginCommand::FocusPreviousPane => focus_previous_pane(env),
-                    PluginCommand::FocusLastPane => focus_last_pane(env),
-                    PluginCommand::MoveFocus(direction) => move_focus(env, direction),
-                    PluginCommand::MoveFocusOrTab(direction) => move_focus_or_tab(env, direction),
-                    PluginCommand::Detach => detach(env),
-                    PluginCommand::EditScrollback => edit_scrollback(env),
-                    PluginCommand::Write(bytes) => write(env, bytes),
-                    PluginCommand::WriteChars(chars) => write_chars(env, chars),
-                    PluginCommand::CopyToClipboard(text) => copy_to_clipboard(env, text)?,
-                    PluginCommand::ToggleTab => toggle_tab(env),
-                    PluginCommand::MovePane => move_pane(env),
-                    PluginCommand::MovePaneWithDirection(direction) => {
-                        move_pane_with_direction(env, direction)
-                    },
-                    PluginCommand::ClearScreen => clear_screen(env),
-                    PluginCommand::ScrollUp => scroll_up(env),
-                    PluginCommand::ScrollDown => scroll_down(env),
-                    PluginCommand::ScrollToTop => scroll_to_top(env),
-                    PluginCommand::ScrollToBottom => scroll_to_bottom(env),
-                    PluginCommand::PageScrollUp => page_scroll_up(env),
-                    PluginCommand::PageScrollDown => page_scroll_down(env),
-                    PluginCommand::ToggleFocusFullscreen => toggle_focus_fullscreen(env),
-                    PluginCommand::ToggleFocusNoUiFullscreen => toggle_focus_no_ui_fullscreen(env),
-                    PluginCommand::FocusHostSession => focus_host_session(env),
-                    PluginCommand::GetNestedSessionKeybinds(pane_id) => {
-                        get_nested_session_keybinds(env, pane_id.into())
-                    },
-                    PluginCommand::TogglePaneFrames => toggle_pane_frames(env),
-                    PluginCommand::SetPaneFrameStyle(pane_frame_style) => {
-                        set_pane_frame_style(env, pane_frame_style)
-                    },
-                    PluginCommand::ToggleBars(bars) => {
-                        apply_bars_action(env, Action::ToggleBars { bars })
-                    },
-                    PluginCommand::HideBars(bars) => {
-                        apply_bars_action(env, Action::HideBars { bars })
-                    },
-                    PluginCommand::ShowBars => apply_bars_action(env, Action::ShowBars),
-                    PluginCommand::TogglePaneEmbedOrEject => toggle_pane_embed_or_eject(env),
-                    PluginCommand::UndoRenamePane => undo_rename_pane(env),
-                    PluginCommand::CloseFocus => close_focus(env),
-                    PluginCommand::ToggleActiveTabSync => toggle_active_tab_sync(env),
-                    PluginCommand::CloseFocusedTab => close_focused_tab(env),
-                    PluginCommand::UndoRenameTab => undo_rename_tab(env),
-                    PluginCommand::QuitZellij => quit_zellij(env),
-                    PluginCommand::PreviousSwapLayout => previous_swap_layout(env),
-                    PluginCommand::NextSwapLayout => next_swap_layout(env),
-                    PluginCommand::ApplyTiledSwapLayout(layout_name) => {
-                        apply_tiled_swap_layout(env, layout_name)
-                    },
-                    PluginCommand::ApplyFloatingSwapLayout(layout_name) => {
-                        apply_floating_swap_layout(env, layout_name)
-                    },
-                    PluginCommand::GoToTabName(tab_name) => go_to_tab_name(env, tab_name),
-                    PluginCommand::FocusOrCreateTab(tab_name) => focus_or_create_tab(env, tab_name),
-                    PluginCommand::GoToTab(tab_index) => go_to_tab(env, tab_index),
-                    PluginCommand::StartOrReloadPlugin(plugin_url) => {
-                        start_or_reload_plugin(env, &plugin_url)?
-                    },
-                    PluginCommand::CloseTerminalPane(terminal_pane_id) => {
-                        close_terminal_pane(env, terminal_pane_id)
-                    },
-                    PluginCommand::ClosePluginPane(plugin_pane_id) => {
-                        close_plugin_pane(env, plugin_pane_id)
-                    },
-                    PluginCommand::FocusTerminalPane(
-                        terminal_pane_id,
-                        should_float_if_hidden,
-                        should_be_in_place_if_hidden,
-                    ) => focus_terminal_pane(
-                        env,
-                        terminal_pane_id,
-                        should_float_if_hidden,
-                        should_be_in_place_if_hidden,
-                    ),
-                    PluginCommand::FocusPluginPane(
-                        plugin_pane_id,
-                        should_float_if_hidden,
-                        should_be_in_place_if_hidden,
-                    ) => focus_plugin_pane(
-                        env,
-                        plugin_pane_id,
-                        should_float_if_hidden,
-                        should_be_in_place_if_hidden,
-                    ),
-                    PluginCommand::RenameTerminalPane(terminal_pane_id, new_name) => {
-                        rename_terminal_pane(env, terminal_pane_id, &new_name)
-                    },
-                    PluginCommand::RenamePluginPane(plugin_pane_id, new_name) => {
-                        rename_plugin_pane(env, plugin_pane_id, &new_name)
-                    },
-                    PluginCommand::RenameTab(tab_index, new_name) => {
-                        rename_tab(env, tab_index, &new_name)
-                    },
-                    PluginCommand::ReportPanic(crash_payload) => report_panic(env, &crash_payload),
-                    PluginCommand::RequestPluginPermissions(permissions) => {
-                        request_permission(env, permissions)?
-                    },
-                    PluginCommand::SwitchSession(connect_to_session) => switch_session(
-                        env,
-                        connect_to_session.name,
-                        connect_to_session.tab_position,
-                        connect_to_session.pane_id,
-                        connect_to_session.layout,
-                        connect_to_session.cwd,
-                        connect_to_session.switch_context,
-                    )?,
-                    PluginCommand::DeleteDeadSession(session_name) => {
-                        delete_dead_session(session_name)?;
-                        notify_session_index_changed(env);
-                    },
-                    PluginCommand::DeleteAllDeadSessions => {
-                        delete_all_dead_sessions()?;
-                        notify_session_index_changed(env);
-                    },
-                    PluginCommand::OpenFileInPlace(file_to_open, context) => {
-                        open_file_in_place(env, file_to_open, context)
-                    },
-                    PluginCommand::OpenTerminalInPlace(cwd) => {
-                        open_terminal_in_place(env, cwd.path.try_into()?)
-                    },
-                    PluginCommand::OpenTerminalInPlaceOfPlugin(cwd, close_plugin_after_replace) => {
-                        open_terminal_in_place_of_plugin(
-                            env,
-                            cwd.path.try_into()?,
-                            close_plugin_after_replace,
-                        )
-                    },
-                    PluginCommand::OpenCommandPaneInPlace(command_to_run, context) => {
-                        open_command_pane_in_place(env, command_to_run, context)
-                    },
-                    PluginCommand::OpenCommandPaneInPlaceOfPlugin(
-                        command_to_run,
-                        close_plugin_after_replace,
-                        context,
-                    ) => open_command_pane_in_place_of_plugin(
-                        env,
-                        command_to_run,
-                        close_plugin_after_replace,
-                        context,
-                    ),
-                    PluginCommand::RenameSession(new_session_name) => {
-                        rename_session(env, new_session_name)
-                    },
-                    PluginCommand::UnblockCliPipeInput(pipe_name) => {
-                        unblock_cli_pipe_input(env, pipe_name)
-                    },
-                    PluginCommand::BlockCliPipeInput(pipe_name) => {
-                        block_cli_pipe_input(env, pipe_name)
-                    },
-                    PluginCommand::CliPipeOutput(pipe_name, output) => {
-                        cli_pipe_output(env, pipe_name, output)?
-                    },
-                    PluginCommand::SetCliPipeExitCode(pipe_name, exit_code) => {
-                        set_cli_pipe_exit_code(env, pipe_name, exit_code)?
-                    },
-                    PluginCommand::MessageToPlugin(message) => message_to_plugin(env, message)?,
-                    PluginCommand::DisconnectOtherClients => disconnect_other_clients(env),
-                    PluginCommand::KillSessions(session_list) => kill_sessions(session_list),
-                    PluginCommand::KillSessionsAndReply(session_list) => {
-                        kill_sessions_and_reply(env, session_list)
-                    },
-                    PluginCommand::DeleteDeadSessionAndReply(session_name) => {
-                        delete_dead_session_and_reply(env, session_name)
-                    },
-                    PluginCommand::DeleteAllDeadSessionsAndReply => {
-                        delete_all_dead_sessions_and_reply(env);
-                        notify_session_index_changed(env);
-                    },
-                    PluginCommand::ScanHostFolder(folder_to_scan) => {
-                        scan_host_folder(env, folder_to_scan)
-                    },
-                    PluginCommand::WatchFilesystem => watch_filesystem(env),
-                    PluginCommand::ListWindowsVolumes => list_windows_volumes(env),
-                    PluginCommand::GetSessionList => get_session_list(env),
-                    PluginCommand::SetSoftKeyboard(on) => set_soft_keyboard(env, on),
-                    PluginCommand::DumpSessionLayout { tab_index } => {
-                        dump_session_layout(env, tab_index)
-                    },
-                    PluginCommand::CloseSelf => close_self(env),
-                    PluginCommand::Reconfigure(new_config, write_config_to_disk) => {
-                        reconfigure(env, new_config, write_config_to_disk)?
-                    },
-                    PluginCommand::HidePaneWithId(pane_id) => {
-                        hide_pane_with_id(env, pane_id.into())?
-                    },
-                    PluginCommand::ShowPaneWithId(
-                        pane_id,
-                        should_float_if_hidden,
-                        should_focus_pane,
-                    ) => show_pane_with_id(
-                        env,
-                        pane_id.into(),
-                        should_float_if_hidden,
-                        should_focus_pane,
-                    ),
-                    PluginCommand::OpenCommandPaneBackground(command_to_run, context) => {
-                        open_command_pane_background(env, command_to_run, context)
-                    },
-                    PluginCommand::RerunCommandPane(terminal_pane_id) => {
-                        rerun_command_pane(env, terminal_pane_id)
-                    },
-                    PluginCommand::ResizePaneIdWithDirection(resize, pane_id) => {
-                        resize_pane_with_id(env, resize, pane_id.into())
-                    },
-                    PluginCommand::EditScrollbackForPaneWithId(pane_id) => {
-                        edit_scrollback_for_pane_with_id(env, pane_id.into())
-                    },
-                    PluginCommand::GetPaneScrollback {
-                        pane_id,
-                        get_full_scrollback,
-                    } => get_pane_scrollback(env, pane_id.into(), get_full_scrollback),
-                    PluginCommand::WriteToPaneId(bytes, pane_id) => {
-                        write_to_pane_id(env, bytes, pane_id.into())
-                    },
-                    PluginCommand::WriteCharsToPaneId(chars, pane_id) => {
-                        write_chars_to_pane_id(env, chars, pane_id.into())
-                    },
-                    PluginCommand::SendSigintToPaneId(pane_id) => {
-                        send_sigint_to_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::SendSigkillToPaneId(pane_id) => {
-                        send_sigkill_to_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::GetPanePid { pane_id } => get_pane_pid(env, pane_id.into()),
-                    PluginCommand::GetPaneRunningCommand { pane_id } => {
-                        get_pane_running_command(env, pane_id.into())
-                    },
-                    PluginCommand::GetPaneCwd { pane_id } => get_pane_cwd(env, pane_id.into()),
-                    PluginCommand::MovePaneWithPaneId(pane_id) => {
-                        move_pane_with_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::MovePaneWithPaneIdInDirection(pane_id, direction) => {
-                        move_pane_with_pane_id_in_direction(env, pane_id.into(), direction)
-                    },
-                    PluginCommand::ClearScreenForPaneId(pane_id) => {
-                        clear_screen_for_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::ScrollUpInPaneId(pane_id) => {
-                        scroll_up_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::ScrollDownInPaneId(pane_id) => {
-                        scroll_down_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::ScrollToTopInPaneId(pane_id) => {
-                        scroll_to_top_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::ScrollToBottomInPaneId(pane_id) => {
-                        scroll_to_bottom_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::PageScrollUpInPaneId(pane_id) => {
-                        page_scroll_up_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::PageScrollDownInPaneId(pane_id) => {
-                        page_scroll_down_in_pane_id(env, pane_id.into())
-                    },
-                    PluginCommand::TogglePaneIdFullscreen(pane_id) => {
-                        toggle_pane_id_fullscreen(env, pane_id.into())
-                    },
-                    PluginCommand::TogglePaneEmbedOrEjectForPaneId(pane_id, show_and_focus) => {
-                        toggle_pane_embed_or_eject_for_pane_id(env, pane_id.into(), show_and_focus)
-                    },
-                    PluginCommand::CloseTabWithIndex(tab_index) => {
-                        close_tab_with_index(env, tab_index)
-                    },
-                    PluginCommand::BreakPanesToNewTab(
-                        pane_ids,
-                        new_tab_name,
-                        should_change_focus_to_new_tab,
-                    ) => break_panes_to_new_tab(
+                        cwd.border_style,
+                    );
+                    open_terminal_floating_near_plugin(env, cwd.path, floating_pane_coordinates)
+                },
+                PluginCommand::OpenCommandPane(command_to_run, context) => {
+                    open_command_pane(env, command_to_run, context)
+                },
+                PluginCommand::OpenCommandPaneNearPlugin(command_to_run, context) => {
+                    open_command_pane_near_plugin(env, command_to_run, context)
+                },
+                PluginCommand::OpenCommandPaneFloating(
+                    command_to_run,
+                    floating_pane_coordinates,
+                    context,
+                ) => open_command_pane_floating(
+                    env,
+                    command_to_run,
+                    floating_pane_coordinates,
+                    context,
+                ),
+                PluginCommand::OpenCommandPaneFloatingNearPlugin(
+                    command_to_run,
+                    floating_pane_coordinates,
+                    context,
+                ) => open_command_pane_floating_near_plugin(
+                    env,
+                    command_to_run,
+                    floating_pane_coordinates,
+                    context,
+                ),
+                PluginCommand::SwitchTabTo(tab_index) => switch_tab_to(env, tab_index),
+                PluginCommand::SetTimeout(seconds) => set_timeout(env, seconds),
+                PluginCommand::SetClientTimeout(seconds) => set_timeout_for_client(env, seconds),
+                PluginCommand::ExecCmd(command_line) => exec_cmd(env, command_line),
+                PluginCommand::RunCommand(command_line, env_variables, cwd, context) => {
+                    run_command(env, command_line, env_variables, cwd, context)
+                },
+                PluginCommand::WebRequest(url, verb, headers, body, context) => {
+                    web_request(env, url, verb, headers, body, context)
+                },
+                PluginCommand::PostMessageTo(plugin_message) => {
+                    post_message_to(env, plugin_message)?
+                },
+                PluginCommand::PostMessageToPlugin(plugin_message) => {
+                    post_message_to_plugin(env, plugin_message)?
+                },
+                PluginCommand::HideSelf => hide_self(env)?,
+                PluginCommand::ShowSelf(should_float_if_hidden) => {
+                    show_self(env, should_float_if_hidden)
+                },
+                PluginCommand::SwitchToMode(input_mode) => switch_to_mode(env, input_mode),
+                PluginCommand::NewTabsWithLayout(raw_layout) => {
+                    new_tabs_with_layout(env, &raw_layout)?
+                },
+                PluginCommand::NewTabsWithLayoutInfo(layout_info) => {
+                    new_tabs_with_layout_info(env, layout_info)?
+                },
+                PluginCommand::OverrideLayout(
+                    layout_info,
+                    retain_existing_terminal_panes,
+                    retain_existing_plugin_panes,
+                    apply_only_to_active_tab,
+                    context,
+                ) => override_layout(
+                    env,
+                    layout_info,
+                    retain_existing_terminal_panes,
+                    retain_existing_plugin_panes,
+                    apply_only_to_active_tab,
+                    context,
+                )?,
+                PluginCommand::SaveLayout {
+                    layout_name,
+                    layout_kdl,
+                    overwrite,
+                } => save_layout(env, layout_name, layout_kdl, overwrite),
+                PluginCommand::DeleteLayout { layout_name } => delete_layout(env, layout_name),
+                PluginCommand::RenameLayout {
+                    old_layout_name,
+                    new_layout_name,
+                } => rename_layout(env, old_layout_name, new_layout_name),
+                PluginCommand::EditLayout {
+                    layout_name,
+                    context,
+                } => edit_layout(env, layout_name, context),
+                PluginCommand::NewTab { name, cwd } => new_tab(env, name, cwd),
+                PluginCommand::NewTabUnfocused { name, cwd } => new_tab_unfocused(env, name, cwd),
+                PluginCommand::NewTiledPaneInTab { tab_position } => {
+                    new_tiled_pane_in_tab(env, tab_position)
+                },
+                PluginCommand::ToggleFloatingPanes { tab_id } => toggle_floating_panes(env, tab_id),
+                PluginCommand::NewPane => new_pane(env),
+                PluginCommand::GoToNextTab => go_to_next_tab(env),
+                PluginCommand::GoToPreviousTab => go_to_previous_tab(env),
+                PluginCommand::Resize(resize_payload) => resize(env, resize_payload),
+                PluginCommand::ResizeWithDirection(resize_strategy) => {
+                    resize_with_direction(env, resize_strategy)
+                },
+                PluginCommand::FocusNextPane => focus_next_pane(env),
+                PluginCommand::FocusPreviousPane => focus_previous_pane(env),
+                PluginCommand::FocusLastPane => focus_last_pane(env),
+                PluginCommand::MoveFocus(direction) => move_focus(env, direction),
+                PluginCommand::MoveFocusOrTab(direction) => move_focus_or_tab(env, direction),
+                PluginCommand::Detach => detach(env),
+                PluginCommand::EditScrollback => edit_scrollback(env),
+                PluginCommand::Write(bytes) => write(env, bytes),
+                PluginCommand::WriteChars(chars) => write_chars(env, chars),
+                PluginCommand::CopyToClipboard(text) => copy_to_clipboard(env, text)?,
+                PluginCommand::ToggleTab => toggle_tab(env),
+                PluginCommand::MovePane => move_pane(env),
+                PluginCommand::MovePaneWithDirection(direction) => {
+                    move_pane_with_direction(env, direction)
+                },
+                PluginCommand::ClearScreen => clear_screen(env),
+                PluginCommand::ScrollUp => scroll_up(env),
+                PluginCommand::ScrollDown => scroll_down(env),
+                PluginCommand::ScrollToTop => scroll_to_top(env),
+                PluginCommand::ScrollToBottom => scroll_to_bottom(env),
+                PluginCommand::PageScrollUp => page_scroll_up(env),
+                PluginCommand::PageScrollDown => page_scroll_down(env),
+                PluginCommand::ToggleFocusFullscreen => toggle_focus_fullscreen(env),
+                PluginCommand::ToggleFocusNoUiFullscreen => toggle_focus_no_ui_fullscreen(env),
+                PluginCommand::FocusHostSession => focus_host_session(env),
+                PluginCommand::GetNestedSessionKeybinds(pane_id) => {
+                    get_nested_session_keybinds(env, pane_id.into())
+                },
+                PluginCommand::TogglePaneFrames => toggle_pane_frames(env),
+                PluginCommand::SetPaneFrameStyle(pane_frame_style) => {
+                    set_pane_frame_style(env, pane_frame_style)
+                },
+                PluginCommand::ToggleBars(bars) => {
+                    apply_bars_action(env, Action::ToggleBars { bars })
+                },
+                PluginCommand::HideBars(bars) => apply_bars_action(env, Action::HideBars { bars }),
+                PluginCommand::ShowBars => apply_bars_action(env, Action::ShowBars),
+                PluginCommand::TogglePaneEmbedOrEject => toggle_pane_embed_or_eject(env),
+                PluginCommand::UndoRenamePane => undo_rename_pane(env),
+                PluginCommand::CloseFocus => close_focus(env),
+                PluginCommand::ToggleActiveTabSync => toggle_active_tab_sync(env),
+                PluginCommand::CloseFocusedTab => close_focused_tab(env),
+                PluginCommand::UndoRenameTab => undo_rename_tab(env),
+                PluginCommand::QuitZellij => quit_zellij(env),
+                PluginCommand::PreviousSwapLayout => previous_swap_layout(env),
+                PluginCommand::NextSwapLayout => next_swap_layout(env),
+                PluginCommand::ApplyTiledSwapLayout(layout_name) => {
+                    apply_tiled_swap_layout(env, layout_name)
+                },
+                PluginCommand::ApplyFloatingSwapLayout(layout_name) => {
+                    apply_floating_swap_layout(env, layout_name)
+                },
+                PluginCommand::GoToTabName(tab_name) => go_to_tab_name(env, tab_name),
+                PluginCommand::FocusOrCreateTab(tab_name) => focus_or_create_tab(env, tab_name),
+                PluginCommand::GoToTab(tab_index) => go_to_tab(env, tab_index),
+                PluginCommand::StartOrReloadPlugin(plugin_url) => {
+                    start_or_reload_plugin(env, &plugin_url)?
+                },
+                PluginCommand::CloseTerminalPane(terminal_pane_id) => {
+                    close_terminal_pane(env, terminal_pane_id)
+                },
+                PluginCommand::ClosePluginPane(plugin_pane_id) => {
+                    close_plugin_pane(env, plugin_pane_id)
+                },
+                PluginCommand::FocusTerminalPane(
+                    terminal_pane_id,
+                    should_float_if_hidden,
+                    should_be_in_place_if_hidden,
+                ) => focus_terminal_pane(
+                    env,
+                    terminal_pane_id,
+                    should_float_if_hidden,
+                    should_be_in_place_if_hidden,
+                ),
+                PluginCommand::FocusPluginPane(
+                    plugin_pane_id,
+                    should_float_if_hidden,
+                    should_be_in_place_if_hidden,
+                ) => focus_plugin_pane(
+                    env,
+                    plugin_pane_id,
+                    should_float_if_hidden,
+                    should_be_in_place_if_hidden,
+                ),
+                PluginCommand::RenameTerminalPane(terminal_pane_id, new_name) => {
+                    rename_terminal_pane(env, terminal_pane_id, &new_name)
+                },
+                PluginCommand::RenamePluginPane(plugin_pane_id, new_name) => {
+                    rename_plugin_pane(env, plugin_pane_id, &new_name)
+                },
+                PluginCommand::RenameTab(tab_index, new_name) => {
+                    rename_tab(env, tab_index, &new_name)
+                },
+                PluginCommand::ReportPanic(crash_payload) => report_panic(env, &crash_payload),
+                PluginCommand::RequestPluginPermissions(permissions) => {
+                    request_permission(env, permissions)?
+                },
+                PluginCommand::SwitchSession(connect_to_session) => switch_session(
+                    env,
+                    connect_to_session.name,
+                    connect_to_session.tab_position,
+                    connect_to_session.pane_id,
+                    connect_to_session.layout,
+                    connect_to_session.cwd,
+                    connect_to_session.switch_context,
+                )?,
+                PluginCommand::DeleteDeadSession(session_name) => {
+                    delete_dead_session(session_name)?;
+                    notify_session_index_changed(env);
+                },
+                PluginCommand::DeleteAllDeadSessions => {
+                    delete_all_dead_sessions()?;
+                    notify_session_index_changed(env);
+                },
+                PluginCommand::OpenFileInPlace(file_to_open, context) => {
+                    open_file_in_place(env, file_to_open, context)
+                },
+                PluginCommand::OpenTerminalInPlace(cwd) => open_terminal_in_place(env, cwd.path),
+                PluginCommand::OpenTerminalInPlaceOfPlugin(cwd, close_plugin_after_replace) => {
+                    open_terminal_in_place_of_plugin(env, cwd.path, close_plugin_after_replace)
+                },
+                PluginCommand::OpenCommandPaneInPlace(command_to_run, context) => {
+                    open_command_pane_in_place(env, command_to_run, context)
+                },
+                PluginCommand::OpenCommandPaneInPlaceOfPlugin(
+                    command_to_run,
+                    close_plugin_after_replace,
+                    context,
+                ) => open_command_pane_in_place_of_plugin(
+                    env,
+                    command_to_run,
+                    close_plugin_after_replace,
+                    context,
+                ),
+                PluginCommand::RenameSession(new_session_name) => {
+                    rename_session(env, new_session_name)
+                },
+                PluginCommand::UnblockCliPipeInput(pipe_name) => {
+                    unblock_cli_pipe_input(env, pipe_name)
+                },
+                PluginCommand::BlockCliPipeInput(pipe_name) => block_cli_pipe_input(env, pipe_name),
+                PluginCommand::CliPipeOutput(pipe_name, output) => {
+                    cli_pipe_output(env, pipe_name, output)?
+                },
+                PluginCommand::SetCliPipeExitCode(pipe_name, exit_code) => {
+                    set_cli_pipe_exit_code(env, pipe_name, exit_code)?
+                },
+                PluginCommand::MessageToPlugin(message) => message_to_plugin(env, message)?,
+                PluginCommand::DisconnectOtherClients => disconnect_other_clients(env),
+                PluginCommand::KillSessions(session_list) => kill_sessions(session_list),
+                PluginCommand::KillSessionsAndReply(session_list) => {
+                    kill_sessions_and_reply(env, session_list)
+                },
+                PluginCommand::DeleteDeadSessionAndReply(session_name) => {
+                    delete_dead_session_and_reply(env, session_name)
+                },
+                PluginCommand::DeleteAllDeadSessionsAndReply => {
+                    delete_all_dead_sessions_and_reply(env);
+                    notify_session_index_changed(env);
+                },
+                PluginCommand::ScanHostFolder(folder_to_scan) => {
+                    scan_host_folder(env, folder_to_scan)
+                },
+                PluginCommand::WatchFilesystem => watch_filesystem(env),
+                PluginCommand::ListWindowsVolumes => list_windows_volumes(env),
+                PluginCommand::GetSessionList => get_session_list(env),
+                PluginCommand::DumpSessionLayout { tab_index } => {
+                    dump_session_layout(env, tab_index)
+                },
+                PluginCommand::CloseSelf => close_self(env),
+                PluginCommand::Reconfigure(new_config, write_config_to_disk) => {
+                    reconfigure(env, new_config, write_config_to_disk)?
+                },
+                PluginCommand::HidePaneWithId(pane_id) => hide_pane_with_id(env, pane_id.into())?,
+                PluginCommand::ShowPaneWithId(
+                    pane_id,
+                    should_float_if_hidden,
+                    should_focus_pane,
+                ) => show_pane_with_id(
+                    env,
+                    pane_id.into(),
+                    should_float_if_hidden,
+                    should_focus_pane,
+                ),
+                PluginCommand::OpenCommandPaneBackground(command_to_run, context) => {
+                    open_command_pane_background(env, command_to_run, context)
+                },
+                PluginCommand::RerunCommandPane(terminal_pane_id) => {
+                    rerun_command_pane(env, terminal_pane_id)
+                },
+                PluginCommand::ResizePaneIdWithDirection(resize, pane_id) => {
+                    resize_pane_with_id(env, resize, pane_id.into())
+                },
+                PluginCommand::EditScrollbackForPaneWithId(pane_id) => {
+                    edit_scrollback_for_pane_with_id(env, pane_id.into())
+                },
+                PluginCommand::GetPaneScrollback {
+                    pane_id,
+                    get_full_scrollback,
+                } => get_pane_scrollback(env, pane_id.into(), get_full_scrollback),
+                PluginCommand::WriteToPaneId(bytes, pane_id) => {
+                    write_to_pane_id(env, bytes, pane_id.into())
+                },
+                PluginCommand::WriteCharsToPaneId(chars, pane_id) => {
+                    write_chars_to_pane_id(env, chars, pane_id.into())
+                },
+                PluginCommand::SendSigintToPaneId(pane_id) => {
+                    send_sigint_to_pane_id(env, pane_id.into())
+                },
+                PluginCommand::SendSigkillToPaneId(pane_id) => {
+                    send_sigkill_to_pane_id(env, pane_id.into())
+                },
+                PluginCommand::GetPanePid { pane_id } => get_pane_pid(env, pane_id.into()),
+                PluginCommand::GetPaneRunningCommand { pane_id } => {
+                    get_pane_running_command(env, pane_id.into())
+                },
+                PluginCommand::GetPaneCwd { pane_id } => get_pane_cwd(env, pane_id.into()),
+                PluginCommand::MovePaneWithPaneId(pane_id) => {
+                    move_pane_with_pane_id(env, pane_id.into())
+                },
+                PluginCommand::MovePaneWithPaneIdInDirection(pane_id, direction) => {
+                    move_pane_with_pane_id_in_direction(env, pane_id.into(), direction)
+                },
+                PluginCommand::ClearScreenForPaneId(pane_id) => {
+                    clear_screen_for_pane_id(env, pane_id.into())
+                },
+                PluginCommand::ScrollUpInPaneId(pane_id) => {
+                    scroll_up_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::ScrollDownInPaneId(pane_id) => {
+                    scroll_down_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::ScrollToTopInPaneId(pane_id) => {
+                    scroll_to_top_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::ScrollToBottomInPaneId(pane_id) => {
+                    scroll_to_bottom_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::PageScrollUpInPaneId(pane_id) => {
+                    page_scroll_up_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::PageScrollDownInPaneId(pane_id) => {
+                    page_scroll_down_in_pane_id(env, pane_id.into())
+                },
+                PluginCommand::TogglePaneIdFullscreen(pane_id) => {
+                    toggle_pane_id_fullscreen(env, pane_id.into())
+                },
+                PluginCommand::TogglePaneEmbedOrEjectForPaneId(pane_id, show_and_focus) => {
+                    toggle_pane_embed_or_eject_for_pane_id(env, pane_id.into(), show_and_focus)
+                },
+                PluginCommand::CloseTabWithIndex(tab_index) => close_tab_with_index(env, tab_index),
+                PluginCommand::BreakPanesToNewTab(
+                    pane_ids,
+                    new_tab_name,
+                    should_change_focus_to_new_tab,
+                ) => break_panes_to_new_tab(
+                    env,
+                    pane_ids.into_iter().map(|p_id| p_id.into()).collect(),
+                    new_tab_name,
+                    should_change_focus_to_new_tab,
+                ),
+                PluginCommand::BreakPanesToTabWithIndex(
+                    pane_ids,
+                    should_change_focus_to_new_tab,
+                    tab_index,
+                ) => break_panes_to_tab_with_index(
+                    env,
+                    pane_ids.into_iter().map(|p_id| p_id.into()).collect(),
+                    tab_index,
+                    should_change_focus_to_new_tab,
+                ),
+                PluginCommand::SwitchTabToId(tab_id) => switch_tab_to_id(env, tab_id),
+                PluginCommand::GoToTabWithId(tab_id) => go_to_tab_with_id(env, tab_id),
+                PluginCommand::CloseTabWithId(tab_id) => close_tab_with_id(env, tab_id),
+                PluginCommand::RenameTabWithId(tab_id, new_name) => {
+                    rename_tab_with_id(env, tab_id, &new_name)
+                },
+                PluginCommand::BreakPanesToTabWithId(pane_ids, tab_id, should_change_focus) => {
+                    break_panes_to_tab_with_id(
                         env,
                         pane_ids.into_iter().map(|p_id| p_id.into()).collect(),
-                        new_tab_name,
-                        should_change_focus_to_new_tab,
-                    ),
-                    PluginCommand::BreakPanesToTabWithIndex(
-                        pane_ids,
-                        should_change_focus_to_new_tab,
-                        tab_index,
-                    ) => break_panes_to_tab_with_index(
+                        should_change_focus,
+                        tab_id,
+                    )
+                },
+                PluginCommand::ReloadPlugin(plugin_id) => reload_plugin(env, plugin_id),
+                PluginCommand::LoadNewPlugin {
+                    url,
+                    config,
+                    load_in_background,
+                    skip_plugin_cache,
+                } => load_new_plugin(env, url, config, load_in_background, skip_plugin_cache),
+                PluginCommand::RebindKeys {
+                    keys_to_rebind,
+                    keys_to_unbind,
+                    write_config_to_disk,
+                } => rebind_keys(env, keys_to_rebind, keys_to_unbind, write_config_to_disk)?,
+                PluginCommand::ListClients => list_clients(env),
+                PluginCommand::RequestDiagnostics(request) => request_diagnostics(env, request),
+                PluginCommand::ChangeHostFolder(new_host_folder) => {
+                    change_host_folder(env, new_host_folder)
+                },
+                PluginCommand::SetFloatingPanePinned(pane_id, should_be_pinned) => {
+                    set_floating_pane_pinned(env, pane_id.into(), should_be_pinned)
+                },
+                PluginCommand::StackPanes(pane_ids) => {
+                    stack_panes(env, pane_ids.into_iter().map(|p_id| p_id.into()).collect())
+                },
+                PluginCommand::ChangeFloatingPanesCoordinates(pane_ids_and_coordinates) => {
+                    change_floating_panes_coordinates(
                         env,
-                        pane_ids.into_iter().map(|p_id| p_id.into()).collect(),
-                        tab_index,
-                        should_change_focus_to_new_tab,
-                    ),
-                    PluginCommand::SwitchTabToId(tab_id) => switch_tab_to_id(env, tab_id),
-                    PluginCommand::GoToTabWithId(tab_id) => go_to_tab_with_id(env, tab_id),
-                    PluginCommand::CloseTabWithId(tab_id) => close_tab_with_id(env, tab_id),
-                    PluginCommand::RenameTabWithId(tab_id, new_name) => {
-                        rename_tab_with_id(env, tab_id, &new_name)
-                    },
-                    PluginCommand::BreakPanesToTabWithId(pane_ids, tab_id, should_change_focus) => {
-                        break_panes_to_tab_with_id(
-                            env,
-                            pane_ids.into_iter().map(|p_id| p_id.into()).collect(),
-                            should_change_focus,
-                            tab_id,
-                        )
-                    },
-                    PluginCommand::ReloadPlugin(plugin_id) => reload_plugin(env, plugin_id),
-                    PluginCommand::LoadNewPlugin {
-                        url,
-                        config,
-                        load_in_background,
-                        skip_plugin_cache,
-                    } => load_new_plugin(env, url, config, load_in_background, skip_plugin_cache),
-                    PluginCommand::RebindKeys {
-                        keys_to_rebind,
-                        keys_to_unbind,
-                        write_config_to_disk,
-                    } => rebind_keys(env, keys_to_rebind, keys_to_unbind, write_config_to_disk)?,
-                    PluginCommand::ListClients => list_clients(env),
-                    PluginCommand::RequestDiagnostics(request) => {
-                        request_diagnostics(env, request)
-                    },
-                    PluginCommand::ChangeHostFolder(new_host_folder) => {
-                        change_host_folder(env, new_host_folder)
-                    },
-                    PluginCommand::SetFloatingPanePinned(pane_id, should_be_pinned) => {
-                        set_floating_pane_pinned(env, pane_id.into(), should_be_pinned)
-                    },
-                    PluginCommand::StackPanes(pane_ids) => {
-                        stack_panes(env, pane_ids.into_iter().map(|p_id| p_id.into()).collect())
-                    },
-                    PluginCommand::ChangeFloatingPanesCoordinates(pane_ids_and_coordinates) => {
-                        change_floating_panes_coordinates(
-                            env,
-                            pane_ids_and_coordinates
-                                .into_iter()
-                                .map(|(p_id, coordinates)| (p_id.into(), coordinates))
-                                .collect(),
-                        )
-                    },
-                    PluginCommand::TogglePaneBorderless(pane_id) => {
-                        toggle_pane_borderless(env, pane_id.into())
-                    },
-                    PluginCommand::SetPaneBorderStyle(pane_id, border_style) => {
-                        set_pane_border_style(env, pane_id.into(), border_style)
-                    },
-                    PluginCommand::SetPaneBorderless(pane_id, borderless) => {
-                        set_pane_borderless(env, pane_id.into(), borderless)
-                    },
-                    PluginCommand::SetPaneColor(pane_id, fg, bg) => {
-                        set_pane_color(env, pane_id.into(), fg, bg)
-                    },
-                    PluginCommand::OpenFileNearPlugin(file_to_open, context) => {
-                        open_file_near_plugin(env, file_to_open, context)
-                    },
-                    PluginCommand::OpenFileFloatingNearPlugin(
-                        file_to_open,
-                        floating_pane_coordinates,
-                        context,
-                    ) => open_file_floating_near_plugin(
+                        pane_ids_and_coordinates
+                            .into_iter()
+                            .map(|(p_id, coordinates)| (p_id.into(), coordinates))
+                            .collect(),
+                    )
+                },
+                PluginCommand::TogglePaneBorderless(pane_id) => {
+                    toggle_pane_borderless(env, pane_id.into())
+                },
+                PluginCommand::SetPaneBorderStyle(pane_id, border_style) => {
+                    set_pane_border_style(env, pane_id.into(), border_style)
+                },
+                PluginCommand::SetPaneBorderless(pane_id, borderless) => {
+                    set_pane_borderless(env, pane_id.into(), borderless)
+                },
+                PluginCommand::SetPaneColor(pane_id, fg, bg) => {
+                    set_pane_color(env, pane_id.into(), fg, bg)
+                },
+                PluginCommand::OpenFileNearPlugin(file_to_open, context) => {
+                    open_file_near_plugin(env, file_to_open, context)
+                },
+                PluginCommand::OpenFileFloatingNearPlugin(
+                    file_to_open,
+                    floating_pane_coordinates,
+                    context,
+                ) => open_file_floating_near_plugin(
+                    env,
+                    file_to_open,
+                    floating_pane_coordinates,
+                    context,
+                ),
+                PluginCommand::OpenFileInPlaceOfPlugin(
+                    file_to_open,
+                    close_plugin_after_replace,
+                    context,
+                ) => open_file_in_place_of_plugin(
+                    env,
+                    file_to_open,
+                    close_plugin_after_replace,
+                    context,
+                ),
+                PluginCommand::GroupAndUngroupPanes(
+                    panes_to_group,
+                    panes_to_ungroup,
+                    for_all_clients,
+                ) => group_and_ungroup_panes(
+                    env,
+                    panes_to_group.into_iter().map(|p| p.into()).collect(),
+                    panes_to_ungroup.into_iter().map(|p| p.into()).collect(),
+                    for_all_clients,
+                ),
+                PluginCommand::HighlightAndUnhighlightPanes(
+                    panes_to_highlight,
+                    panes_to_unhighlight,
+                ) => highlight_and_unhighlight_panes(
+                    env,
+                    panes_to_highlight.into_iter().map(|p| p.into()).collect(),
+                    panes_to_unhighlight.into_iter().map(|p| p.into()).collect(),
+                ),
+                PluginCommand::CloseMultiplePanes(pane_ids) => {
+                    close_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
+                },
+                PluginCommand::FloatMultiplePanes(pane_ids) => {
+                    float_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
+                },
+                PluginCommand::EmbedMultiplePanes(pane_ids) => {
+                    embed_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
+                },
+                PluginCommand::SetSelfMouseSelectionSupport(selection_support) => {
+                    set_self_mouse_selection_support(env, selection_support);
+                },
+                PluginCommand::SetPaneWidth(pane_id, columns) => {
+                    env.senders
+                        .send_to_screen(ScreenInstruction::SetPaneWidth(pane_id.into(), columns))
+                        .non_fatal();
+                },
+                PluginCommand::SetSelfCollapsed(collapsed) => {
+                    set_self_collapsed(env, collapsed);
+                },
+                PluginCommand::InterceptKeyPresses => intercept_key_presses(env),
+                PluginCommand::ClearKeyPressesIntercepts => clear_key_presses_intercepts(env),
+                PluginCommand::ReplacePaneWithExistingPane(
+                    pane_id_to_replace,
+                    existing_pane_id,
+                    suppress_replaced_pane,
+                ) => replace_pane_with_existing_pane(
+                    env,
+                    pane_id_to_replace.into(),
+                    existing_pane_id.into(),
+                    suppress_replaced_pane,
+                ),
+                PluginCommand::RunAction(action, context) => run_action(env, *action, context),
+                PluginCommand::RunKeybinding(binding, context) => {
+                    run_keybinding(env, binding, context)
+                },
+                PluginCommand::GetSessionEnvironmentVariables => {
+                    get_session_environment_variables(env);
+                },
+                PluginCommand::OpenCommandPaneInNewTab(command_to_run, context) => {
+                    open_command_pane_in_new_tab(env, command_to_run, context);
+                },
+                PluginCommand::OpenPluginPaneInNewTab {
+                    plugin_url,
+                    configuration,
+                    context,
+                } => {
+                    open_plugin_pane_in_new_tab(env, plugin_url, configuration, context);
+                },
+                PluginCommand::OpenPluginPaneFloating {
+                    plugin_url,
+                    configuration,
+                    floating_pane_coordinates,
+                    context,
+                } => {
+                    open_plugin_pane_floating(
                         env,
-                        file_to_open,
-                        floating_pane_coordinates,
-                        context,
-                    ),
-                    PluginCommand::OpenFileInPlaceOfPlugin(
-                        file_to_open,
-                        close_plugin_after_replace,
-                        context,
-                    ) => open_file_in_place_of_plugin(
-                        env,
-                        file_to_open,
-                        close_plugin_after_replace,
-                        context,
-                    ),
-                    PluginCommand::GroupAndUngroupPanes(
-                        panes_to_group,
-                        panes_to_ungroup,
-                        for_all_clients,
-                    ) => group_and_ungroup_panes(
-                        env,
-                        panes_to_group.into_iter().map(|p| p.into()).collect(),
-                        panes_to_ungroup.into_iter().map(|p| p.into()).collect(),
-                        for_all_clients,
-                    ),
-                    PluginCommand::HighlightAndUnhighlightPanes(
-                        panes_to_highlight,
-                        panes_to_unhighlight,
-                    ) => highlight_and_unhighlight_panes(
-                        env,
-                        panes_to_highlight.into_iter().map(|p| p.into()).collect(),
-                        panes_to_unhighlight.into_iter().map(|p| p.into()).collect(),
-                    ),
-                    PluginCommand::CloseMultiplePanes(pane_ids) => {
-                        close_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
-                    },
-                    PluginCommand::FloatMultiplePanes(pane_ids) => {
-                        float_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
-                    },
-                    PluginCommand::EmbedMultiplePanes(pane_ids) => {
-                        embed_multiple_panes(env, pane_ids.into_iter().map(|p| p.into()).collect())
-                    },
-                    PluginCommand::StartWebServer => start_web_server(env),
-                    PluginCommand::StopWebServer => stop_web_server(env),
-                    PluginCommand::QueryWebServerStatus => query_web_server_status(env),
-                    PluginCommand::ShareCurrentSession => share_current_session(env),
-                    PluginCommand::StopSharingCurrentSession => stop_sharing_current_session(env),
-                    PluginCommand::SetSelfMouseSelectionSupport(selection_support) => {
-                        set_self_mouse_selection_support(env, selection_support);
-                    },
-                    PluginCommand::SetSelfCollapsed(collapsed) => {
-                        set_self_collapsed(env, collapsed);
-                    },
-                    PluginCommand::GenerateWebLoginToken(token_label, read_only) => {
-                        generate_web_login_token(env, token_label, read_only);
-                    },
-                    PluginCommand::RevokeWebLoginToken(label) => {
-                        revoke_web_login_token(env, label);
-                    },
-                    PluginCommand::ListWebLoginTokens => {
-                        list_web_login_tokens(env);
-                    },
-                    PluginCommand::RevokeAllWebLoginTokens => {
-                        revoke_all_web_login_tokens(env);
-                    },
-                    PluginCommand::RenameWebLoginToken(old_name, new_name) => {
-                        rename_web_login_token(env, old_name, new_name);
-                    },
-                    PluginCommand::InterceptKeyPresses => intercept_key_presses(&mut env),
-                    PluginCommand::ClearKeyPressesIntercepts => {
-                        clear_key_presses_intercepts(&mut env)
-                    },
-                    PluginCommand::ReplacePaneWithExistingPane(
-                        pane_id_to_replace,
-                        existing_pane_id,
-                        suppress_replaced_pane,
-                    ) => replace_pane_with_existing_pane(
-                        &mut env,
-                        pane_id_to_replace.into(),
-                        existing_pane_id.into(),
-                        suppress_replaced_pane,
-                    ),
-                    PluginCommand::RunAction(action, context) => run_action(&env, action, context),
-                    PluginCommand::GetSessionEnvironmentVariables => {
-                        get_session_environment_variables(env);
-                    },
-                    PluginCommand::OpenCommandPaneInNewTab(command_to_run, context) => {
-                        open_command_pane_in_new_tab(env, command_to_run, context);
-                    },
-                    PluginCommand::OpenPluginPaneInNewTab {
-                        plugin_url,
-                        configuration,
-                        context,
-                    } => {
-                        open_plugin_pane_in_new_tab(env, plugin_url, configuration, context);
-                    },
-                    PluginCommand::OpenPluginPaneFloating {
                         plugin_url,
                         configuration,
                         floating_pane_coordinates,
                         context,
-                    } => {
-                        open_plugin_pane_floating(
-                            env,
-                            plugin_url,
-                            configuration,
-                            floating_pane_coordinates,
-                            context,
-                        );
-                    },
-                    PluginCommand::OpenEditorPaneInNewTab(file_to_open, context) => {
-                        open_editor_pane_in_new_tab(env, file_to_open, context);
-                    },
-                    PluginCommand::OpenCommandPaneInPlaceOfPaneId(
-                        pane_id,
-                        command_to_run,
-                        close_replaced_pane,
-                        context,
-                    ) => open_command_pane_in_place_of_pane_id(
-                        env,
-                        pane_id,
-                        command_to_run,
-                        close_replaced_pane,
-                        context,
-                    ),
-                    PluginCommand::OpenTerminalPaneInPlaceOfPaneId(
-                        pane_id,
-                        cwd,
-                        close_replaced_pane,
-                    ) => open_terminal_pane_in_place_of_pane_id(
-                        env,
-                        pane_id,
-                        cwd,
-                        close_replaced_pane,
-                    ),
-                    PluginCommand::OpenEditPaneInPlaceOfPaneId(
-                        pane_id,
-                        file_to_open,
-                        close_replaced_pane,
-                        context,
-                    ) => open_edit_pane_in_place_of_pane_id(
-                        env,
-                        pane_id,
-                        file_to_open,
-                        close_replaced_pane,
-                        context,
-                    ),
-                    PluginCommand::ShowFloatingPanes { tab_id } => show_floating_panes(env, tab_id),
-                    PluginCommand::HideFloatingPanes { tab_id } => hide_floating_panes(env, tab_id),
-                    PluginCommand::SetPaneRegexHighlights(pane_id, highlights) => {
-                        set_pane_regex_highlights(env, pane_id, highlights)
-                    },
-                    PluginCommand::ClearPaneHighlights(pane_id) => {
-                        clear_pane_highlights(env, pane_id)
-                    },
-                },
-                (PermissionStatus::Denied, permission) => {
-                    denied = true;
-                    denied_permission = permission;
-                    log::error!(
-                        "Plugin '{}' permission '{}' denied - Command '{:?}' denied",
-                        env.name(),
-                        permission
-                            .map(|p| p.to_string())
-                            .unwrap_or("UNKNOWN".to_owned()),
-                        CommandType::from_str(&command.to_string()).with_context(err_context)?
-                    );
-                    env.error_reports.report(
-                        &env.senders,
-                        env.plugin_id,
-                        zellij_utils::diagnostics::PluginErrorKind::Denied,
-                        command_type,
-                        permission,
-                        super::error_log::Message::fixed(
-                            "the plugin doesn't have the permission this command needs",
-                        ),
                     );
                 },
-            };
-            Ok(())
-        });
+                PluginCommand::OpenEditorPaneInNewTab(file_to_open, context) => {
+                    open_editor_pane_in_new_tab(env, file_to_open, context);
+                },
+                PluginCommand::OpenCommandPaneInPlaceOfPaneId(
+                    pane_id,
+                    command_to_run,
+                    close_replaced_pane,
+                    context,
+                ) => open_command_pane_in_place_of_pane_id(
+                    env,
+                    pane_id,
+                    command_to_run,
+                    close_replaced_pane,
+                    context,
+                ),
+                PluginCommand::OpenTerminalPaneInPlaceOfPaneId(
+                    pane_id,
+                    cwd,
+                    close_replaced_pane,
+                ) => open_terminal_pane_in_place_of_pane_id(env, pane_id, cwd, close_replaced_pane),
+                PluginCommand::OpenEditPaneInPlaceOfPaneId(
+                    pane_id,
+                    file_to_open,
+                    close_replaced_pane,
+                    context,
+                ) => open_edit_pane_in_place_of_pane_id(
+                    env,
+                    pane_id,
+                    file_to_open,
+                    close_replaced_pane,
+                    context,
+                ),
+                PluginCommand::ShowFloatingPanes { tab_id } => show_floating_panes(env, tab_id),
+                PluginCommand::HideFloatingPanes { tab_id } => hide_floating_panes(env, tab_id),
+                PluginCommand::SetPaneRegexHighlights(pane_id, highlights) => {
+                    set_pane_regex_highlights(env, pane_id, highlights)
+                },
+                PluginCommand::ClearPaneHighlights(pane_id) => clear_pane_highlights(env, pane_id),
+            },
+            (PermissionStatus::Denied, permission) => {
+                denied = true;
+                denied_permission = permission;
+                log::error!(
+                    "Plugin '{}' permission '{}' denied - Command '{:?}' denied",
+                    env.name(),
+                    permission
+                        .map(|p| p.to_string())
+                        .unwrap_or("UNKNOWN".to_owned()),
+                    CommandType::from_str(&command.to_string()).with_context(err_context)?
+                );
+                env.error_reports.report(
+                    &env.senders,
+                    env.plugin_id,
+                    zellij_utils::diagnostics::PluginErrorKind::Denied,
+                    command_type,
+                    permission,
+                    super::error_log::Message::fixed(
+                        "the plugin doesn't have the permission this command needs",
+                    ),
+                );
+            },
+        };
+        Ok(())
+    })();
     use super::error_log::Message;
     use zellij_utils::diagnostics::PluginErrorKind;
     // Before this function's own non_fatal() below, which isn't the
@@ -1713,7 +1602,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     let failure = result.as_ref().err().map(|error| {
         let full = format!("{error:#}");
         if forbidden {
-            // Zellij's own words, naming only the command.
+            // Tessera's own words, naming only the command.
             (PluginErrorKind::Forbidden, Message::fixed(&full))
         } else {
             let kind = if command_type.is_none() {
@@ -1835,7 +1724,7 @@ fn set_cli_pipe_exit_code(env: &PluginEnv, pipe_name: String, exit_code: i32) ->
 }
 
 fn message_to_plugin(env: &PluginEnv, mut message_to_plugin: MessageToPlugin) -> Result<()> {
-    if message_to_plugin.plugin_url.as_ref().map(|s| s.as_str()) == Some("zellij:OWN_URL") {
+    if message_to_plugin.plugin_url.as_deref() == Some("zellij:OWN_URL") {
         message_to_plugin.plugin_url = Some(env.plugin.location.display());
     }
     if !message_to_plugin.has_cwd() {
@@ -1955,113 +1844,46 @@ fn request_permission(env: &PluginEnv, permissions: Vec<PermissionType>) -> Resu
 }
 
 fn get_plugin_ids(env: &PluginEnv) {
-    let ids = PluginIds {
+    env.respond(HostResponse::PluginIds(PluginIds {
         plugin_id: env.plugin_id,
         zellij_pid: process::id(),
         initial_cwd: env.plugin_cwd.clone(),
         client_id: acting_client(env),
-    };
-    ProtobufPluginIds::try_from(ids)
-        .map_err(|e| anyhow!("Failed to serialized plugin ids: {}", e))
-        .and_then(|serialized| {
-            wasi_write_object(env, &serialized.encode_to_vec())?;
-            Ok(())
-        })
-        .with_context(|| {
-            format!(
-                "failed to query plugin IDs from host for plugin {}",
-                env.name()
-            )
-        })
-        .non_fatal();
+    }))
+    .non_fatal();
 }
 
 fn get_zellij_version(env: &PluginEnv) {
-    let protobuf_zellij_version = ProtobufZellijVersion {
-        version: VERSION.to_owned(),
-    };
-    wasi_write_object(env, &protobuf_zellij_version.encode_to_vec())
-        .with_context(|| {
-            format!(
-                "failed to request zellij version from host for plugin {}",
-                env.name()
-            )
-        })
+    env.respond(HostResponse::Text(VERSION.to_owned()))
         .non_fatal();
 }
 
 fn generate_random_name(env: &PluginEnv) {
-    let name = generate_random_name_impl();
-    let response = ProtobufGenerateRandomNameResponse { name };
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| {
-            format!(
-                "failed to send generated random name to plugin {}",
-                env.name()
-            )
-        })
+    env.respond(HostResponse::Text(generate_random_name_impl()))
         .non_fatal();
 }
 
 fn dump_layout(env: &PluginEnv, layout_name: String) {
-    let layout_path = PathBuf::from(&layout_name);
-
     let layout_dir = env.layout_dir.clone().or_else(default_layout_dir);
-    let response = match Layout::stringified_from_dir(&layout_path, layout_dir.as_ref()) {
-        Ok((_, layout_content, _)) => ProtobufDumpLayoutResponse {
-            result: Some(dump_layout_response::Result::LayoutContent(layout_content)),
-        },
-        Err(e) => ProtobufDumpLayoutResponse {
-            result: Some(dump_layout_response::Result::Error(answering_error(
-                e.to_string(),
-            ))),
-        },
-    };
-
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to send layout dump to plugin {}", env.name()))
-        .non_fatal();
+    let result = Layout::stringified_from_dir(&PathBuf::from(layout_name), layout_dir.as_ref())
+        .map(|(_, content, _)| content)
+        .map_err(|e| answering_error(e.to_string()));
+    env.respond(HostResponse::TextResult(result)).non_fatal();
 }
 
 fn get_layout_dir(env: &PluginEnv) {
-    // Get layout dir from env or fall back to default
-    let layout_dir = env.layout_dir.clone().or_else(default_layout_dir);
-
-    // Convert PathBuf to String
-    let layout_dir_string = layout_dir
-        .and_then(|path| path.to_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| String::from(""));
-
-    let response = ProtobufGetLayoutDirResponse {
-        layout_dir: layout_dir_string,
-    };
-
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to send layout dir to plugin {}", env.name()))
-        .non_fatal();
+    env.respond(HostResponse::Text(
+        env.layout_dir
+            .clone()
+            .or_else(default_layout_dir)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    ))
+    .non_fatal();
 }
 
 fn get_session_environment_variables(env: &PluginEnv) {
-    use zellij_utils::plugin_api::plugin_command::EnvVariable as ProtobufEnvVariable;
-
-    let env_vars: Vec<ProtobufEnvVariable> = env
-        .session_env_vars
-        .iter()
-        .map(|(name, value)| ProtobufEnvVariable {
-            name: name.clone(),
-            value: value.clone(),
-        })
-        .collect();
-
-    let response = ProtobufGetSessionEnvironmentVariablesResponse { env_vars };
-
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| {
-            format!(
-                "failed to send session environment variables to plugin {}",
-                env.name()
-            )
-        })
+    env.respond(HostResponse::Environment(env.session_env_vars.clone()))
         .non_fatal();
 }
 
@@ -2105,7 +1927,7 @@ fn open_command_pane_in_new_tab(
         initial_panes,
         first_pane_unblock_condition: None,
     };
-    let error_msg = || format!("Failed to open command pane in new tab");
+    let error_msg = || "Failed to open command pane in new tab".to_string();
     let result = apply_action!(action, error_msg, env);
 
     let tab_id = result.as_ref().and_then(|r| r.affected_tab_id);
@@ -2113,11 +1935,12 @@ fn open_command_pane_in_new_tab(
         .as_ref()
         .and_then(|r| r.affected_pane_id)
         .map(|p| p.into());
-    let response =
-        ProtobufOpenPaneInNewTabResponse::from(OpenPaneInNewTabResponse { tab_id, pane_id });
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_in_new_tab response"))
-        .non_fatal();
+    env.respond(HostResponse::PaneInNewTab(OpenPaneInNewTabResponse {
+        tab_id,
+        pane_id,
+    }))
+    .with_context(|| "failed to write open_command_pane_in_new_tab response".to_string())
+    .non_fatal();
 }
 
 fn open_plugin_pane_in_new_tab(
@@ -2136,13 +1959,13 @@ fn open_plugin_pane_in_new_tab(
         Ok(r) => r,
         Err(e) => {
             log_plugin_error!("Failed to parse plugin url '{}': {}", plugin_url, e);
-            let response =
-                ProtobufOpenPaneInNewTabResponse::from(OpenPaneInNewTabResponse::default());
-            wasi_write_object(env, &response.encode_to_vec())
-                .with_context(|| {
-                    format!("failed to write open_plugin_pane_in_new_tab error response")
-                })
-                .non_fatal();
+            env.respond(HostResponse::PaneInNewTab(
+                OpenPaneInNewTabResponse::default(),
+            ))
+            .with_context(|| {
+                "failed to write open_plugin_pane_in_new_tab error response".to_string()
+            })
+            .non_fatal();
             return;
         },
     };
@@ -2159,7 +1982,7 @@ fn open_plugin_pane_in_new_tab(
         initial_panes,
         first_pane_unblock_condition: None,
     };
-    let error_msg = || format!("Failed to open plugin pane in new tab");
+    let error_msg = || "Failed to open plugin pane in new tab".to_string();
     let result = apply_action!(action, error_msg, env);
 
     let tab_id = result.as_ref().and_then(|r| r.affected_tab_id);
@@ -2167,11 +1990,12 @@ fn open_plugin_pane_in_new_tab(
         .as_ref()
         .and_then(|r| r.affected_pane_id)
         .map(|p| p.into());
-    let response =
-        ProtobufOpenPaneInNewTabResponse::from(OpenPaneInNewTabResponse { tab_id, pane_id });
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_plugin_pane_in_new_tab response"))
-        .non_fatal();
+    env.respond(HostResponse::PaneInNewTab(OpenPaneInNewTabResponse {
+        tab_id,
+        pane_id,
+    }))
+    .with_context(|| "failed to write open_plugin_pane_in_new_tab response".to_string())
+    .non_fatal();
 }
 
 fn open_plugin_pane_floating(
@@ -2191,12 +2015,9 @@ fn open_plugin_pane_floating(
         Ok(r) => r,
         Err(e) => {
             log_plugin_error!("Failed to parse plugin url '{}': {}", plugin_url, e);
-            let response = ProtobufOpenPluginPaneFloatingResponse::from(
-                OpenPluginPaneFloatingResponse::default(),
-            );
-            wasi_write_object(env, &response.encode_to_vec())
+            env.respond(HostResponse::Pane(OpenPluginPaneFloatingResponse::default()))
                 .with_context(|| {
-                    format!("failed to write open_plugin_pane_floating error response")
+                    "failed to write open_plugin_pane_floating error response".to_string()
                 })
                 .non_fatal();
             return;
@@ -2212,14 +2033,13 @@ fn open_plugin_pane_floating(
         no_focus: false,
         tab_id: None,
     };
-    let error_msg = || format!("Failed to open floating plugin pane");
+    let error_msg = || "Failed to open floating plugin pane".to_string();
     let result = apply_action!(action, error_msg, env);
 
     let pane_id: OpenPluginPaneFloatingResponse =
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
-    let response = ProtobufOpenPluginPaneFloatingResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_plugin_pane_floating response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_plugin_pane_floating response".to_string())
         .non_fatal();
 }
 
@@ -2252,7 +2072,7 @@ fn open_editor_pane_in_new_tab(
         initial_panes,
         first_pane_unblock_condition: None,
     };
-    let error_msg = || format!("Failed to open editor pane in new tab");
+    let error_msg = || "Failed to open editor pane in new tab".to_string();
     let result = apply_action!(action, error_msg, env);
 
     let tab_id = result.as_ref().and_then(|r| r.affected_tab_id);
@@ -2260,11 +2080,12 @@ fn open_editor_pane_in_new_tab(
         .as_ref()
         .and_then(|r| r.affected_pane_id)
         .map(|p| p.into());
-    let response =
-        ProtobufOpenPaneInNewTabResponse::from(OpenPaneInNewTabResponse { tab_id, pane_id });
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_editor_pane_in_new_tab response"))
-        .non_fatal();
+    env.respond(HostResponse::PaneInNewTab(OpenPaneInNewTabResponse {
+        tab_id,
+        pane_id,
+    }))
+    .with_context(|| "failed to write open_editor_pane_in_new_tab response".to_string())
+    .non_fatal();
 }
 
 fn get_focused_pane_info(env: &PluginEnv) {
@@ -2318,11 +2139,13 @@ fn get_focused_pane_info(env: &PluginEnv) {
         }
     };
 
-    // Convert to protobuf and write response back to plugin
-    let protobuf_response = ProtobufGetFocusedPaneInfoResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(err_context)
-        .non_fatal();
+    // Return the native response to the component
+    env.respond(HostResponse::FocusedPane(match response {
+        GetFocusedPaneInfoResponse::Ok { tab_index, pane_id } => Ok((tab_index, pane_id)),
+        GetFocusedPaneInfoResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn parse_layout(env: &PluginEnv, layout_string: String) {
@@ -2370,28 +2193,7 @@ fn parse_layout(env: &PluginEnv, layout_string: String) {
                 update_time: current_time,
             };
 
-            // Convert LayoutMetadata to protobuf
-            match layout_metadata.try_into() {
-                Ok(protobuf_metadata) => ProtobufParseLayoutResponse {
-                    result: Some(parse_layout_response::Result::Metadata(protobuf_metadata)),
-                },
-                Err(e) => {
-                    log_plugin_error!("Failed to convert metadata to protobuf: {}", e);
-                    // Fallback to SyntaxError if conversion fails
-                    let error = LayoutParsingError::SyntaxError;
-                    let protobuf_error =
-                        error
-                            .try_into()
-                            .unwrap_or_else(|_| ProtobufLayoutParsingError {
-                                error_type: Some(ProtobufLayoutParsingErrorType::SyntaxError(
-                                    ProtobufSyntaxError {},
-                                )),
-                            });
-                    ProtobufParseLayoutResponse {
-                        result: Some(parse_layout_response::Result::Error(protobuf_error)),
-                    }
-                },
-            }
+            Ok(layout_metadata)
         },
         Err(config_error) => {
             // Build LayoutParsingError following list_available_layouts pattern
@@ -2408,24 +2210,11 @@ fn parse_layout(env: &PluginEnv, layout_string: String) {
                 _ => LayoutParsingError::SyntaxError,
             };
 
-            // Convert LayoutParsingError to protobuf
-            // TryFrom is implemented in zellij-utils/src/plugin_api/event.rs:1293-1314
-            let protobuf_error = error.try_into().unwrap_or_else(|e| {
-                log_plugin_error!("Failed to convert error to protobuf: {}", e);
-                ProtobufLayoutParsingError {
-                    error_type: Some(ProtobufLayoutParsingErrorType::SyntaxError(
-                        ProtobufSyntaxError {},
-                    )),
-                }
-            });
-
-            ProtobufParseLayoutResponse {
-                result: Some(parse_layout_response::Result::Error(protobuf_error)),
-            }
+            Err(error)
         },
     };
 
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::ParsedLayout(response))
         .with_context(|| {
             format!(
                 "failed to send parse layout response to plugin {}",
@@ -2466,13 +2255,68 @@ fn open_file(env: &PluginEnv, file_to_open: FileToOpen, context: BTreeMap<String
     let pane_id: OpenFileResponse = result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file response".to_string())
         .non_fatal();
 }
 
+fn run_keybinding(
+    env: &PluginEnv,
+    binding: zellij_utils::data::ContextualHelpBinding,
+    mut context: BTreeMap<String, String>,
+) {
+    let lifetime = env.lifetime.clone();
+    let client_id = acting_client(env);
+    let popup_id = self_pane_id(env);
+    let instance_id = env.plugin_id;
+    let senders = env.senders.clone();
+    let default_shell = env.default_shell.clone();
+    thread::spawn(move || {
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        let actions = senders
+            .send_to_screen(ScreenInstruction::ResolveContextualHelpBinding {
+                popup_id,
+                client_id,
+                binding,
+                response,
+            })
+            .ok()
+            .and_then(|_| receiver.recv_timeout(Duration::from_secs(5)).ok())
+            .flatten();
+        let accepted = actions.is_some();
+        if let Some((actions, acting_base_mode)) = actions {
+            for action in actions {
+                match crate::route::route_bound_mouse_action(
+                    action,
+                    client_id,
+                    senders.clone(),
+                    default_shell.clone(),
+                    acting_base_mode,
+                ) {
+                    Ok((true, _)) | Err(_) => break,
+                    Ok((false, _)) => {},
+                }
+            }
+        }
+        context.insert(
+            "contextual_help_result".to_owned(),
+            if accepted { "accepted" } else { "rejected" }.to_owned(),
+        );
+        // The popup may have closed during a compound sequence. Complete to
+        // the persistent shared instance, never to the ephemeral popup slot.
+        let _ = senders.send_to_plugin(PluginInstruction::FromComponent {
+            lifetime: lifetime.clone(),
+            instruction: Box::new(PluginInstruction::Update(vec![(
+                Some(instance_id),
+                Some(client_id),
+                Event::ActionComplete(Action::NoOp, None, context),
+            )])),
+        });
+    });
+}
+
 fn run_action(env: &PluginEnv, mut action: Action, context: BTreeMap<String, String>) {
+    let lifetime = env.lifetime.clone();
     // Clone the necessary data to move into the thread
     action.populate_originating_plugin(OriginatingPlugin::new(
         env.plugin_id,
@@ -2484,7 +2328,7 @@ fn run_action(env: &PluginEnv, mut action: Action, context: BTreeMap<String, Str
     let plugin_id = env.plugin_id;
     let senders = env.senders.clone();
     let default_shell = env.default_shell.clone();
-    let default_mode = env.default_mode.clone();
+    let default_mode = env.default_mode;
     let plugin_name = env.name().to_string();
 
     // Spawn a new thread to execute the action
@@ -2492,15 +2336,18 @@ fn run_action(env: &PluginEnv, mut action: Action, context: BTreeMap<String, Str
         // Execute the action and capture the result
         let pane_id = match route_action(
             action,
-            client_id,
-            None,
-            Some(PaneId::Plugin(plugin_id)),
+            crate::route::ActionOrigin {
+                client_id,
+                cli_client_id: None,
+                pane_id: Some(PaneId::Plugin(plugin_id)),
+                is_cli_client: false,
+                origin_pane_id: None,
+            },
             senders.clone(),
             default_shell,
             None,
             default_mode,
             None,
-            false,
         ) {
             Ok((_should_break, result)) => {
                 // Extract pane_id from ActionCompletionResult
@@ -2522,7 +2369,10 @@ fn run_action(env: &PluginEnv, mut action: Action, context: BTreeMap<String, Str
         )];
 
         // Send the ActionComplete event back to the plugin
-        if let Err(e) = senders.send_to_plugin(PluginInstruction::Update(updates)) {
+        if let Err(e) = senders.send_to_plugin(PluginInstruction::FromComponent {
+            lifetime: lifetime.clone(),
+            instruction: Box::new(PluginInstruction::Update(updates)),
+        }) {
             log::error!("Failed to send ActionComplete event: {:?}", e);
         }
     });
@@ -2568,9 +2418,8 @@ fn open_file_floating(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileFloatingResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file_floating response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file_floating response".to_string())
         .non_fatal();
 }
 
@@ -2610,9 +2459,8 @@ fn open_file_in_place(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileInPlaceResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file_in_place response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file_in_place response".to_string())
         .non_fatal();
 }
 
@@ -2654,9 +2502,8 @@ fn open_file_near_plugin(
     let pane_id: OpenFileNearPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file_near_plugin response".to_string())
         .non_fatal();
 }
 
@@ -2702,9 +2549,8 @@ fn open_file_floating_near_plugin(
     let pane_id: OpenFileFloatingNearPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileFloatingNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file_floating_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file_floating_near_plugin response".to_string())
         .non_fatal();
 }
 
@@ -2743,9 +2589,8 @@ fn open_file_in_place_of_plugin(
     let pane_id: OpenFileInPlaceOfPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenFileInPlaceOfPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_file_in_place_of_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_file_in_place_of_plugin response".to_string())
         .non_fatal();
 }
 
@@ -2780,9 +2625,8 @@ fn open_terminal(env: &PluginEnv, cwd: PathBuf, border_style: Option<BorderStyle
     let pane_id: OpenTerminalResponse = result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal response".to_string())
         .non_fatal();
 }
 
@@ -2824,9 +2668,8 @@ fn open_terminal_near_plugin(
     let pane_id: OpenTerminalNearPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal_near_plugin response".to_string())
         .non_fatal();
 }
 
@@ -2864,9 +2707,8 @@ fn open_terminal_floating(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalFloatingResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_floating response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal_floating response".to_string())
         .non_fatal();
 }
 
@@ -2905,9 +2747,8 @@ fn open_terminal_floating_near_plugin(
     let pane_id: OpenTerminalFloatingNearPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalFloatingNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_floating_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal_floating_near_plugin response".to_string())
         .non_fatal();
 }
 
@@ -2942,9 +2783,8 @@ fn open_terminal_in_place(env: &PluginEnv, cwd: PathBuf) {
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalInPlaceResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_in_place response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal_in_place response".to_string())
         .non_fatal();
 }
 
@@ -2983,9 +2823,8 @@ fn open_terminal_in_place_of_plugin(
     let pane_id: OpenTerminalInPlaceOfPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenTerminalInPlaceOfPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_in_place_of_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_terminal_in_place_of_plugin response".to_string())
         .non_fatal();
 }
 
@@ -3042,9 +2881,10 @@ fn open_command_pane_in_place_of_plugin(
     let pane_id: OpenCommandPaneInPlaceOfPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneInPlaceOfPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_in_place_of_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| {
+            "failed to write open_command_pane_in_place_of_plugin response".to_string()
+        })
         .non_fatal();
 }
 
@@ -3085,9 +2925,10 @@ fn open_terminal_pane_in_place_of_pane_id(
     let pane_id: OpenTerminalPaneInPlaceOfPaneIdResponse =
         result.affected_pane_id.map(|p| p.into());
 
-    let response = ProtobufOpenTerminalPaneInPlaceOfPaneIdResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_terminal_pane_in_place_of_pane_id response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| {
+            "failed to write open_terminal_pane_in_place_of_pane_id response".to_string()
+        })
         .non_fatal();
 }
 
@@ -3145,9 +2986,10 @@ fn open_command_pane_in_place_of_pane_id(
     );
     let pane_id: OpenCommandPaneInPlaceOfPaneIdResponse = result.affected_pane_id.map(|p| p.into());
 
-    let response = ProtobufOpenCommandPaneInPlaceOfPaneIdResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_in_place_of_pane_id response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| {
+            "failed to write open_command_pane_in_place_of_pane_id response".to_string()
+        })
         .non_fatal();
 }
 
@@ -3185,9 +3027,8 @@ fn open_edit_pane_in_place_of_pane_id(
         wait_for_action_completion(completion_rx, "open_edit_pane_in_place_of_pane_id", false);
     let pane_id: OpenEditPaneInPlaceOfPaneIdResponse = result.affected_pane_id.map(|p| p.into());
 
-    let response = ProtobufOpenEditPaneInPlaceOfPaneIdResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_edit_pane_in_place_of_pane_id response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_edit_pane_in_place_of_pane_id response".to_string())
         .non_fatal();
 }
 
@@ -3240,9 +3081,8 @@ fn open_command_pane(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_command_pane response".to_string())
         .non_fatal();
 }
 
@@ -3301,9 +3141,8 @@ fn open_command_pane_near_plugin(
     let pane_id: OpenCommandPaneNearPluginResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_command_pane_near_plugin response".to_string())
         .non_fatal();
 }
 
@@ -3358,9 +3197,8 @@ fn open_command_pane_floating(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneFloatingResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_floating response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_command_pane_floating response".to_string())
         .non_fatal();
 }
 
@@ -3424,9 +3262,10 @@ fn open_command_pane_floating_near_plugin(
         result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneFloatingNearPluginResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_floating_near_plugin response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| {
+            "failed to write open_command_pane_floating_near_plugin response".to_string()
+        })
         .non_fatal();
 }
 
@@ -3478,9 +3317,8 @@ fn open_command_pane_in_place(
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneInPlaceResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_in_place response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_command_pane_in_place response".to_string())
         .non_fatal();
 }
 
@@ -3536,9 +3374,8 @@ fn open_command_pane_background(
     let pane_id: OpenCommandPaneBackgroundResponse = result.affected_pane_id.map(|p| p.into());
 
     // Write response to plugin
-    let response = ProtobufOpenCommandPaneBackgroundResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write open_command_pane_background response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write open_command_pane_background response".to_string())
         .non_fatal();
 }
 
@@ -3564,7 +3401,23 @@ fn switch_tab_to(env: &PluginEnv, tab_idx: u32) {
         .non_fatal();
 }
 
+fn client_timeout_duration(secs: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(secs).ok()
+}
+
+fn set_timeout_for_client(env: &PluginEnv, secs: f64) {
+    let Some(duration) = client_timeout_duration(secs) else {
+        return;
+    };
+    schedule_timeout(env, secs, Some(duration));
+}
+
 fn set_timeout(env: &PluginEnv, secs: f64) {
+    schedule_timeout(env, secs, None);
+}
+
+fn schedule_timeout(env: &PluginEnv, secs: f64, client_duration: Option<Duration>) {
+    let lifetime = env.lifetime.clone();
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let update_target = Some(env.plugin_id);
     let client_id = acting_client(env);
@@ -3572,20 +3425,27 @@ fn set_timeout(env: &PluginEnv, secs: f64) {
     // Use tokio runtime for async I/O (timer operation)
     get_tokio_runtime().spawn(async move {
         let start_time = Instant::now();
-        tokio::time::sleep(Duration::from_secs_f64(secs)).await;
+        tokio::time::sleep(client_duration.unwrap_or_else(|| Duration::from_secs_f64(secs))).await;
         // FIXME: The way that elapsed time is being calculated here is not exact; it doesn't take into account the
-        // time it takes an event to actually reach the plugin after it's sent to the `wasm` thread.
+        // time it takes an event to actually reach the plugin after it's sent to the component thread.
         let elapsed_time = Instant::now().duration_since(start_time).as_secs_f64();
 
         send_plugin_instructions
             .ok_or(anyhow!("found no sender to send plugin instruction to"))
             .and_then(|sender| {
                 sender
-                    .send(PluginInstruction::Update(vec![(
-                        update_target,
-                        Some(client_id),
-                        Event::Timer(elapsed_time),
-                    )]))
+                    .send(PluginInstruction::FromComponent {
+                        lifetime: lifetime.clone(),
+                        instruction: Box::new(PluginInstruction::Update(vec![(
+                            update_target,
+                            Some(client_id),
+                            if client_duration.is_some() {
+                                Event::ClientTimer(elapsed_time)
+                            } else {
+                                Event::Timer(elapsed_time)
+                            },
+                        )])),
+                    })
                     .to_anyhow()
             })
             .with_context(|| {
@@ -3645,6 +3505,7 @@ fn run_command(
                 env_variables,
                 cwd,
                 context,
+                env.lifetime.clone(),
             ));
     }
 }
@@ -3667,23 +3528,29 @@ fn web_request(
             headers,
             body,
             context,
+            env.lifetime.clone(),
         ));
 }
 
 fn post_message_to(env: &PluginEnv, plugin_message: PluginMessage) -> Result<()> {
+    let lifetime = env.lifetime.clone();
     let worker_name = plugin_message
         .worker_name
         .ok_or(anyhow!("Worker name not specified in message to worker"))?;
     env.senders
-        .send_to_plugin(PluginInstruction::PostMessagesToPluginWorker(
-            env.plugin_id,
-            acting_client(env),
-            worker_name,
-            vec![(plugin_message.name, plugin_message.payload)],
-        ))
+        .send_to_plugin(PluginInstruction::FromComponent {
+            lifetime: lifetime.clone(),
+            instruction: Box::new(PluginInstruction::PostMessagesToPluginWorker(
+                env.plugin_id,
+                acting_client(env),
+                worker_name,
+                vec![(plugin_message.name, plugin_message.payload)],
+            )),
+        })
 }
 
 fn post_message_to_plugin(env: &PluginEnv, plugin_message: PluginMessage) -> Result<()> {
+    let lifetime = env.lifetime.clone();
     if let Some(worker_name) = plugin_message.worker_name {
         return Err(anyhow!(
             "Worker name (\"{}\") should not be specified in message to plugin",
@@ -3691,12 +3558,15 @@ fn post_message_to_plugin(env: &PluginEnv, plugin_message: PluginMessage) -> Res
         ));
     }
     env.senders
-        .send_to_plugin(PluginInstruction::PostMessageToPlugin(
-            env.plugin_id,
-            acting_client(env),
-            plugin_message.name,
-            plugin_message.payload,
-        ))
+        .send_to_plugin(PluginInstruction::FromComponent {
+            lifetime: lifetime.clone(),
+            instruction: Box::new(PluginInstruction::PostMessageToPlugin(
+                env.plugin_id,
+                acting_client(env),
+                plugin_message.name,
+                plugin_message.payload,
+            )),
+        })
 }
 
 fn hide_self(env: &PluginEnv) -> Result<()> {
@@ -3705,13 +3575,13 @@ fn hide_self(env: &PluginEnv) -> Result<()> {
             PaneId::Plugin(self_pane_id(env)),
             acting_client(env),
         ))
-        .with_context(|| format!("failed to hide self"))
+        .with_context(|| "failed to hide self".to_string())
 }
 
 fn hide_pane_with_id(env: &PluginEnv, pane_id: PaneId) -> Result<()> {
     env.senders
         .send_to_screen(ScreenInstruction::SuppressPane(pane_id, acting_client(env)))
-        .with_context(|| format!("failed to hide self"))
+        .with_context(|| "failed to hide self".to_string())
 }
 
 fn show_self(env: &PluginEnv, should_float_if_hidden: bool) {
@@ -3720,7 +3590,7 @@ fn show_self(env: &PluginEnv, should_float_if_hidden: bool) {
         should_float_if_hidden,
         should_be_in_place_if_hidden: false,
     };
-    let error_msg = || format!("Failed to show self for plugin");
+    let error_msg = || "Failed to show self for plugin".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -3753,13 +3623,13 @@ fn show_pane_with_id(
 fn prompt(env: &PluginEnv, request_id: u64, request: PromptRequest) {
     let caller = PromptCaller {
         plugin_id: env.plugin_id,
-        client_id: env.client_id,
+        client_id: acting_client(env),
         request_id,
     };
     let instruction = prompt_instruction(caller, acting_client(env), self_pane_id(env), request);
     env.senders
         .send_to_plugin(instruction)
-        .with_context(|| format!("failed to send a prompt request"))
+        .with_context(|| "failed to send a prompt request".to_string())
         .non_fatal();
 }
 
@@ -3800,7 +3670,7 @@ fn reply_to_prompt(env: &PluginEnv, request_id: u64, result: PromptResult) {
             request_id,
             result,
         })
-        .with_context(|| format!("failed to send a prompt reply"))
+        .with_context(|| "failed to send a prompt reply".to_string())
         .non_fatal();
 }
 
@@ -3812,11 +3682,11 @@ fn close_self(env: &PluginEnv) {
             None,
             None,
         ))
-        .with_context(|| format!("failed to close self"))
+        .with_context(|| "failed to close self".to_string())
         .non_fatal();
     env.senders
         .send_to_plugin(PluginInstruction::Unload(self_pane_id(env)))
-        .with_context(|| format!("failed to close self"))
+        .with_context(|| "failed to close self".to_string())
         .non_fatal();
 }
 
@@ -3851,14 +3721,12 @@ fn read_config(env: &PluginEnv) {
             ConfigSnapshot::default()
         },
     };
-    let response: ProtobufReadConfigResponse = snapshot.into();
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::Config(Box::new(snapshot)))
         .with_context(|| format!("failed to send config to plugin {}", env.name()))
         .non_fatal();
 }
 
 fn save_keybinds_as_preset(env: &PluginEnv, new_name: String) {
-    use zellij_utils::plugin_api::plugin_command::copy_keybind_preset_response::Result as CopyResult;
     let client_id = acting_client(env);
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
     let result = match env
@@ -3873,13 +3741,7 @@ fn save_keybinds_as_preset(env: &PluginEnv, new_name: String) {
             .unwrap_or_else(|e| Err(format!("Failed to save the preset: {:?}", e))),
         Err(e) => Err(format!("Failed to save the preset: {:?}", e)),
     };
-    let response = ProtobufCopyKeybindPresetResponse {
-        result: Some(match result {
-            Ok(new_name) => CopyResult::NewName(new_name),
-            Err(error) => CopyResult::Error(answering_error(error)),
-        }),
-    };
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::TextResult(result.map_err(answering_error)))
         .with_context(|| format!("failed to send save result to plugin {}", env.name()))
         .non_fatal();
 }
@@ -3890,7 +3752,6 @@ fn write_theme_file(
     copy_from: Option<String>,
     colours: Vec<String>,
 ) {
-    use zellij_utils::plugin_api::plugin_command::write_theme_file_response::Result as WriteResult;
     let client_id = acting_client(env);
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
     let result = match env
@@ -3907,19 +3768,12 @@ fn write_theme_file(
             .unwrap_or_else(|e| Err(format!("Failed to write the theme file: {:?}", e))),
         Err(e) => Err(format!("Failed to write the theme file: {:?}", e)),
     };
-    let response = ProtobufWriteThemeFileResponse {
-        result: Some(match result {
-            Ok(path) => WriteResult::Path(path),
-            Err(error) => WriteResult::Error(answering_error(error)),
-        }),
-    };
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::TextResult(result.map_err(answering_error)))
         .with_context(|| format!("failed to send theme file result to plugin {}", env.name()))
         .non_fatal();
 }
 
 fn delete_theme_file(env: &PluginEnv, name: String) {
-    use zellij_utils::plugin_api::plugin_command::write_theme_file_response::Result as WriteResult;
     let client_id = acting_client(env);
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
     let result = match env
@@ -3934,13 +3788,7 @@ fn delete_theme_file(env: &PluginEnv, name: String) {
             .unwrap_or_else(|e| Err(format!("Failed to delete the theme: {:?}", e))),
         Err(e) => Err(format!("Failed to delete the theme: {:?}", e)),
     };
-    let response = ProtobufWriteThemeFileResponse {
-        result: Some(match result {
-            Ok(path) => WriteResult::Path(path),
-            Err(error) => WriteResult::Error(answering_error(error)),
-        }),
-    };
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::TextResult(result.map_err(answering_error)))
         .with_context(|| {
             format!(
                 "failed to send theme deletion result to plugin {}",
@@ -3951,7 +3799,6 @@ fn delete_theme_file(env: &PluginEnv, name: String) {
 }
 
 fn copy_keybind_preset(env: &PluginEnv, preset: String, new_name: String) {
-    use zellij_utils::plugin_api::plugin_command::copy_keybind_preset_response::Result as CopyResult;
     let client_id = acting_client(env);
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
     let result = match env
@@ -3967,13 +3814,7 @@ fn copy_keybind_preset(env: &PluginEnv, preset: String, new_name: String) {
             .unwrap_or_else(|e| Err(format!("Failed to copy the preset: {:?}", e))),
         Err(e) => Err(format!("Failed to copy the preset: {:?}", e)),
     };
-    let response = ProtobufCopyKeybindPresetResponse {
-        result: Some(match result {
-            Ok(new_name) => CopyResult::NewName(new_name),
-            Err(error) => CopyResult::Error(answering_error(error)),
-        }),
-    };
-    wasi_write_object(env, &response.encode_to_vec())
+    env.respond(HostResponse::TextResult(result.map_err(answering_error)))
         .with_context(|| format!("failed to send copy result to plugin {}", env.name()))
         .non_fatal();
 }
@@ -4086,7 +3927,7 @@ fn switch_to_mode(env: &PluginEnv, input_mode: InputMode) {
 fn new_tabs_with_layout(env: &PluginEnv, raw_layout: &str) -> Result<()> {
     // TODO: cwd
     let layout = Layout::from_str(
-        &raw_layout,
+        raw_layout,
         format!("Layout from plugin: {}", env.name()),
         None,
         None,
@@ -4148,7 +3989,7 @@ fn apply_layout(env: &PluginEnv, layout: Layout) {
     let mut tab_ids = Vec::new();
 
     for action in tabs_to_open {
-        let error_msg = || format!("Failed to create layout tab");
+        let error_msg = || "Failed to create layout tab".to_string();
         let result = apply_action!(action, error_msg, env);
 
         // Collect tab ID from each action
@@ -4158,9 +3999,8 @@ fn apply_layout(env: &PluginEnv, layout: Layout) {
     }
 
     // Write response
-    let response = ProtobufNewTabsResponse::from(tab_ids);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write layout tabs response"))
+    env.respond(HostResponse::Tabs(tab_ids))
+        .with_context(|| "failed to write layout tabs response".to_string())
         .non_fatal();
 }
 
@@ -4177,16 +4017,15 @@ fn new_tab(env: &PluginEnv, name: Option<String>, cwd: Option<String>) {
         initial_panes: None,
         first_pane_unblock_condition: None,
     };
-    let error_msg = || format!("Failed to open new tab");
+    let error_msg = || "Failed to open new tab".to_string();
     let result = apply_action!(action, error_msg, env);
 
     // Extract tab_id from result - return None if not present
     let tab_id: NewTabResponse = result.and_then(|r| r.affected_tab_id);
 
     // Write response to plugin
-    let response = ProtobufNewTabResponse::from(tab_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write new_tab response"))
+    env.respond(HostResponse::Tab(tab_id))
+        .with_context(|| "failed to write new_tab response".to_string())
         .non_fatal();
 }
 
@@ -4203,14 +4042,13 @@ fn new_tab_unfocused(env: &PluginEnv, name: Option<String>, cwd: Option<String>)
         initial_panes: None,
         first_pane_unblock_condition: None,
     };
-    let error_msg = || format!("Failed to open new tab (unfocused)");
+    let error_msg = || "Failed to open new tab (unfocused)".to_string();
     let result = apply_action!(action, error_msg, env);
 
     let tab_id: NewTabUnfocusedResponse = result.and_then(|r| r.affected_tab_id);
 
-    let response = ProtobufNewTabUnfocusedResponse::from(tab_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write new_tab_unfocused response"))
+    env.respond(HostResponse::Tab(tab_id))
+        .with_context(|| "failed to write new_tab_unfocused response".to_string())
         .non_fatal();
 }
 
@@ -4242,21 +4080,20 @@ fn new_tiled_pane_in_tab(env: &PluginEnv, tab_position: usize) {
     let pane_id: NewTiledPaneInTabResponse =
         result.and_then(|r| r.affected_pane_id).map(|p| p.into());
 
-    let response = ProtobufNewTiledPaneInTabResponse::from(pane_id);
-    wasi_write_object(env, &response.encode_to_vec())
-        .with_context(|| format!("failed to write new_tiled_pane_in_tab response"))
+    env.respond(HostResponse::Pane(pane_id))
+        .with_context(|| "failed to write new_tiled_pane_in_tab response".to_string())
         .non_fatal();
 }
 
 fn go_to_next_tab(env: &PluginEnv) {
     let action = Action::GoToNextTab;
-    let error_msg = || format!("Failed to go to next tab");
+    let error_msg = || "Failed to go to next tab".to_string();
     apply_action!(action, error_msg, env);
 }
 
 fn go_to_previous_tab(env: &PluginEnv) {
     let action = Action::GoToPreviousTab;
-    let error_msg = || format!("Failed to go to previous tab");
+    let error_msg = || "Failed to go to previous tab".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -4280,19 +4117,19 @@ fn resize_with_direction(env: &PluginEnv, resize: ResizeStrategy) {
 
 fn focus_next_pane(env: &PluginEnv) {
     let action = Action::FocusNextPane;
-    let error_msg = || format!("Failed to focus next pane");
+    let error_msg = || "Failed to focus next pane".to_string();
     apply_action!(action, error_msg, env);
 }
 
 fn focus_previous_pane(env: &PluginEnv) {
     let action = Action::FocusPreviousPane;
-    let error_msg = || format!("Failed to focus previous pane");
+    let error_msg = || "Failed to focus previous pane".to_string();
     apply_action!(action, error_msg, env);
 }
 
 fn focus_last_pane(env: &PluginEnv) {
     let action = Action::FocusLastPane;
-    let error_msg = || format!("Failed to focus last pane");
+    let error_msg = || "Failed to focus last pane".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -4310,7 +4147,7 @@ fn move_focus_or_tab(env: &PluginEnv, direction: Direction) {
 
 fn detach(env: &PluginEnv) {
     let action = Action::Detach;
-    let error_msg = || format!("Failed to detach");
+    let error_msg = || "Failed to detach".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -4324,11 +4161,11 @@ fn switch_session(
     switch_context: Option<zellij_utils::session_history::SwitchContext>,
 ) -> Result<()> {
     // pane_id is (id, is_plugin)
-    let err_context = || format!("Failed to switch session");
+    let err_context = || "Failed to switch session".to_string();
     if let Some(LayoutInfo::Stringified(stringified_layout)) = layout.as_ref() {
         // we verify the stringified layout here to fail early rather than when parsing it at the
         // session-switching phase
-        if let Err(e) = Layout::from_kdl(&stringified_layout, None, None, None) {
+        if let Err(e) = Layout::from_kdl(stringified_layout, None, None, None) {
             return Err(anyhow!("Failed to deserialize layout: {}", e));
         }
     }
@@ -4421,7 +4258,7 @@ fn delete_all_dead_sessions() -> Result<()> {
 
 fn edit_scrollback(env: &PluginEnv) {
     let action = Action::EditScrollback { ansi: false };
-    let error_msg = || format!("Failed to edit scrollback");
+    let error_msg = || "Failed to edit scrollback".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -4450,7 +4287,7 @@ fn copy_to_clipboard(env: &PluginEnv, text: String) -> Result<()> {
 }
 
 fn toggle_tab(env: &PluginEnv) {
-    let error_msg = || format!("Failed to toggle tab");
+    let error_msg = || "Failed to toggle tab".to_string();
     let action = Action::ToggleTab;
     apply_action!(action, error_msg, env);
 }
@@ -4565,15 +4402,8 @@ fn get_nested_session_keybinds(env: &PluginEnv, pane_id: PaneId) {
             Err(NestedSessionKeybindsError::Timeout)
         },
     };
-    let protobuf_response = nested_session_keybinds_response_to_protobuf(response).or_else(|_| {
-        nested_session_keybinds_response_to_protobuf(Err(NestedSessionKeybindsError::NotSupported))
-    });
-    match protobuf_response {
-        Ok(protobuf_response) => {
-            let _ = wasi_write_object(env, &protobuf_response.encode_to_vec());
-        },
-        Err(e) => log_plugin_error!("failed to encode nested session keybindings: {}", e),
-    }
+    env.respond(HostResponse::NestedKeybinds(response))
+        .non_fatal();
 }
 
 fn toggle_pane_frames(env: &PluginEnv) {
@@ -4654,7 +4484,7 @@ fn undo_rename_tab(env: &PluginEnv) {
 }
 
 fn quit_zellij(env: &PluginEnv) {
-    let error_msg = || format!("failed to quit zellij in plugin {}", env.name());
+    let error_msg = || format!("failed to quit tessera in plugin {}", env.name());
     let action = Action::SkipConfirm {
         action: Box::new(Action::Quit),
     };
@@ -4712,8 +4542,7 @@ fn focus_or_create_tab(env: &PluginEnv, tab_name: String) {
     // Return Some(tab_id) if tab was created or focused, None on error
     let tab_id: FocusOrCreateTabResponse = result.and_then(|r| r.affected_tab_id);
 
-    let response = ProtobufFocusOrCreateTabResponse::from(tab_id);
-    wasi_write_object(env, &response.encode_to_vec()).non_fatal();
+    env.respond(HostResponse::Tab(tab_id)).non_fatal();
 }
 
 fn go_to_tab(env: &PluginEnv, tab_index: u32) {
@@ -4772,7 +4601,7 @@ fn focus_terminal_pane(
         should_float_if_hidden,
         should_be_in_place_if_hidden,
     };
-    let error_msg = || format!("Failed to focus terminal pane");
+    let error_msg = || "Failed to focus terminal pane".to_string();
     apply_action!(action, error_msg, env);
 }
 
@@ -4787,12 +4616,12 @@ fn focus_plugin_pane(
         should_float_if_hidden,
         should_be_in_place_if_hidden,
     };
-    let error_msg = || format!("Failed to focus plugin pane");
+    let error_msg = || "Failed to focus plugin pane".to_string();
     apply_action!(action, error_msg, env);
 }
 
 fn rename_terminal_pane(env: &PluginEnv, terminal_pane_id: u32, new_name: &str) {
-    let error_msg = || format!("Failed to rename terminal pane");
+    let error_msg = || "Failed to rename terminal pane".to_string();
     let rename_pane_action = Action::RenameTerminalPane {
         pane_id: terminal_pane_id,
         name: new_name.as_bytes().to_vec(),
@@ -4801,7 +4630,7 @@ fn rename_terminal_pane(env: &PluginEnv, terminal_pane_id: u32, new_name: &str) 
 }
 
 fn rename_plugin_pane(env: &PluginEnv, plugin_pane_id: u32, new_name: &str) {
-    let error_msg = || format!("Failed to rename plugin pane");
+    let error_msg = || "Failed to rename plugin pane".to_string();
     let rename_pane_action = Action::RenamePluginPane {
         pane_id: plugin_pane_id,
         name: new_name.as_bytes().to_vec(),
@@ -4810,7 +4639,7 @@ fn rename_plugin_pane(env: &PluginEnv, plugin_pane_id: u32, new_name: &str) {
 }
 
 fn rename_tab(env: &PluginEnv, tab_index: u32, new_name: &str) {
-    let error_msg = || format!("Failed to rename tab");
+    let error_msg = || "Failed to rename tab".to_string();
     let rename_tab_action = Action::RenameTab {
         tab_index,
         name: new_name.as_bytes().to_vec(),
@@ -4900,10 +4729,12 @@ fn kill_sessions_and_reply(env: &PluginEnv, session_names: Vec<String>) {
         Ok(()) => KillSessionsResponse::Ok,
         Err(e) => KillSessionsResponse::Err(answering_error(e)),
     };
-    let protobuf_response = ProtobufKillSessionsResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| "failed to write kill_sessions response".to_string())
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        KillSessionsResponse::Ok => Ok(()),
+        KillSessionsResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| "failed to write kill_sessions response".to_string())
+    .non_fatal();
 }
 
 fn delete_dead_session_and_reply(env: &PluginEnv, session_name: String) {
@@ -4924,10 +4755,12 @@ fn delete_dead_session_and_reply(env: &PluginEnv, session_name: String) {
             }
         },
     };
-    let protobuf_response = ProtobufDeleteDeadSessionResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| "failed to write delete_dead_session response".to_string())
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        DeleteDeadSessionResponse::Ok => Ok(()),
+        DeleteDeadSessionResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| "failed to write delete_dead_session response".to_string())
+    .non_fatal();
 }
 
 fn delete_all_dead_sessions_and_reply(env: &PluginEnv) {
@@ -4947,24 +4780,22 @@ fn delete_all_dead_sessions_and_reply(env: &PluginEnv) {
         Ok(()) => DeleteAllDeadSessionsResponse::Ok,
         Err(e) => DeleteAllDeadSessionsResponse::Err(answering_error(e)),
     };
-    let protobuf_response = ProtobufDeleteAllDeadSessionsResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| "failed to write delete_all_dead_sessions response".to_string())
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        DeleteAllDeadSessionsResponse::Ok => Ok(()),
+        DeleteAllDeadSessionsResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| "failed to write delete_all_dead_sessions response".to_string())
+    .non_fatal();
 }
 
 fn watch_filesystem(env: &PluginEnv) {
-    let _ = env
-        .senders
-        .to_plugin
-        .as_ref()
-        .map(|sender| sender.send(PluginInstruction::WatchFilesystem));
+    if let Some(sender) = env.senders.to_plugin.as_ref() {
+        let _ = sender.send(PluginInstruction::WatchFilesystem);
+    }
 }
 
 // note this removes the requesting plugin
 fn dump_session_layout(env: &PluginEnv, tab_index: Option<usize>) {
-    use crate::plugins::DumpSessionLayoutResponse;
-
     // Create oneshot channel for response
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
 
@@ -4977,67 +4808,26 @@ fn dump_session_layout(env: &PluginEnv, tab_index: Option<usize>) {
             response_channel: response_sender,
         });
 
-    if let Err(e) = send_result {
-        let error_response = ProtobufDumpSessionLayoutResponse {
-            result: Some(dump_session_layout_response::Result::Error(
-                answering_error(format!("Failed to send dump layout request: {}", e)),
-            )),
-            metadata: None,
-        };
-        let _ = wasi_write_object(env, &error_response.encode_to_vec());
-        return;
-    }
-
-    // Wait for response with 1 second timeout
-    let response: DumpSessionLayoutResponse =
-        match response_receiver.recv_timeout(Duration::from_secs(1)) {
-            Ok(resp) => resp,
-            Err(e) => {
-                let error_response = ProtobufDumpSessionLayoutResponse {
-                    result: Some(dump_session_layout_response::Result::Error(
-                        answering_error(format!("Timeout waiting for session layout: {}", e)),
-                    )),
-                    metadata: None,
-                };
-                let _ = wasi_write_object(env, &error_response.encode_to_vec());
-                return;
-            },
-        };
-
-    // Convert LayoutMetadata to protobuf
-    let protobuf_metadata = response
-        .metadata
-        .and_then(|metadata| match metadata.try_into() {
-            Ok(pb) => Some(pb),
-            Err(e) => {
-                log_plugin_error!("Failed to convert LayoutMetadata to protobuf: {}", e);
-                None
-            },
-        });
-
-    // Build protobuf response
-    let protobuf_response = match response.layout_result {
-        Ok(layout_content) => ProtobufDumpSessionLayoutResponse {
-            result: Some(dump_session_layout_response::Result::LayoutContent(
-                layout_content,
-            )),
-            metadata: protobuf_metadata,
-        },
-        Err(error) => ProtobufDumpSessionLayoutResponse {
-            result: Some(dump_session_layout_response::Result::Error(
-                answering_error(error),
-            )),
-            metadata: None,
+    let result = match send_result {
+        Err(e) => Err(answering_error(format!(
+            "Failed to send dump layout request: {}",
+            e
+        ))),
+        Ok(()) => match response_receiver.recv_timeout(Duration::from_secs(1)) {
+            Ok(response) => response
+                .layout_result
+                .map(|content| (content, response.metadata))
+                .map_err(answering_error),
+            Err(e) => Err(answering_error(format!(
+                "Timeout waiting for session layout: {}",
+                e
+            ))),
         },
     };
-
-    // Write response back to plugin via WASI pipe
-    let _ = wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| format!("failed to send session layout to plugin {}", env.name()));
+    env.respond(HostResponse::SessionLayout(result)).non_fatal();
 }
 
 fn save_session(env: &PluginEnv) {
-    use save_session_response::Result as SaveSessionResult;
     let (completion_tx, completion_rx) = oneshot::channel();
 
     let send_result = env.senders.send_to_screen(ScreenInstruction::SaveSession(
@@ -5046,25 +4836,17 @@ fn save_session(env: &PluginEnv) {
     ));
 
     let response = if let Err(e) = send_result {
-        ProtobufSaveSessionResponse {
-            result: Some(SaveSessionResult::Error(format!(
-                "Failed to send save request: {}",
-                e
-            ))),
-        }
+        Err(format!("Failed to send save request: {}", e))
     } else {
         let wait_forever = false;
         let _result = wait_for_action_completion(completion_rx, "save_session", wait_forever);
-        ProtobufSaveSessionResponse {
-            result: Some(SaveSessionResult::Success(true)),
-        }
+        Ok(true)
     };
 
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::Bool(response));
 }
 
 fn show_floating_panes(env: &PluginEnv, tab_id: Option<usize>) {
-    use show_floating_panes_response::Result as ShowResult;
     let (completion_tx, completion_rx) = oneshot::channel();
     let send_result = env
         .senders
@@ -5074,28 +4856,19 @@ fn show_floating_panes(env: &PluginEnv, tab_id: Option<usize>) {
             completion: Some(NotificationEnd::new(completion_tx)),
         });
     let response = if let Err(e) = send_result {
-        ProtobufShowFloatingPanesResponse {
-            result: Some(ShowResult::Error(format!("{}", e))),
-        }
+        Err(format!("{}", e))
     } else {
         let result = wait_for_action_completion(completion_rx, "show_floating_panes", false);
         match result.exit_status {
-            Some(0) => ProtobufShowFloatingPanesResponse {
-                result: Some(ShowResult::Success(true)),
-            },
-            Some(2) => ProtobufShowFloatingPanesResponse {
-                result: Some(ShowResult::Success(false)),
-            },
-            _ => ProtobufShowFloatingPanesResponse {
-                result: Some(ShowResult::Error("Tab not found".to_string())),
-            },
+            Some(0) => Ok(true),
+            Some(2) => Ok(false),
+            _ => Err("Tab not found".to_string()),
         }
     };
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::Bool(response));
 }
 
 fn hide_floating_panes(env: &PluginEnv, tab_id: Option<usize>) {
-    use hide_floating_panes_response::Result as HideResult;
     let (completion_tx, completion_rx) = oneshot::channel();
     let send_result = env
         .senders
@@ -5105,24 +4878,16 @@ fn hide_floating_panes(env: &PluginEnv, tab_id: Option<usize>) {
             completion: Some(NotificationEnd::new(completion_tx)),
         });
     let response = if let Err(e) = send_result {
-        ProtobufHideFloatingPanesResponse {
-            result: Some(HideResult::Error(format!("{}", e))),
-        }
+        Err(format!("{}", e))
     } else {
         let result = wait_for_action_completion(completion_rx, "hide_floating_panes", false);
         match result.exit_status {
-            Some(0) => ProtobufHideFloatingPanesResponse {
-                result: Some(HideResult::Success(true)),
-            },
-            Some(2) => ProtobufHideFloatingPanesResponse {
-                result: Some(HideResult::Success(false)),
-            },
-            _ => ProtobufHideFloatingPanesResponse {
-                result: Some(HideResult::Error("Tab not found".to_string())),
-            },
+            Some(0) => Ok(true),
+            Some(2) => Ok(false),
+            _ => Err("Tab not found".to_string()),
         }
     };
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::Bool(response));
 }
 
 fn set_pane_regex_highlights(
@@ -5155,8 +4920,6 @@ fn clear_pane_highlights(env: &PluginEnv, pane_id: zellij_utils::data::PaneId) {
 }
 
 fn current_session_last_saved_time(env: &PluginEnv) {
-    use zellij_utils::plugin_api::plugin_command::ProtobufCurrentSessionLastSavedTimeResponse;
-
     let (response_tx, response_rx) = crossbeam::channel::bounded(1);
     let send_result = env
         .senders
@@ -5181,8 +4944,7 @@ fn current_session_last_saved_time(env: &PluginEnv) {
         now.saturating_sub(saved_time)
     });
 
-    let response = ProtobufCurrentSessionLastSavedTimeResponse { timestamp_millis };
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::LastSaved(timestamp_millis));
 }
 
 fn get_pane_info(env: &PluginEnv, pane_id: zellij_utils::data::PaneId) {
@@ -5219,7 +4981,7 @@ fn get_pane_info(env: &PluginEnv, pane_id: zellij_utils::data::PaneId) {
                 zellij_utils::data::Event::PaneUpdate(zellij_utils::data::PaneManifest {
                     panes: [(0, vec![pane_info])].into_iter().collect(),
                 });
-            crate::plugins::wasm_bridge::redact_event_for_plugin(env, &mut redacted);
+            crate::plugins::native_bridge::redact_event_for_plugin(env, &mut redacted);
             let pane_info = match redacted {
                 zellij_utils::data::Event::PaneUpdate(mut manifest) => manifest
                     .panes
@@ -5228,18 +4990,7 @@ fn get_pane_info(env: &PluginEnv, pane_id: zellij_utils::data::PaneId) {
                     .unwrap_or_default(),
                 _ => Default::default(),
             };
-            // Convert PaneInfo to ProtobufPaneInfo
-            match pane_info.try_into() {
-                Ok(protobuf_pane_info) => Some(protobuf_pane_info),
-                Err(e) => {
-                    log_plugin_error!(
-                        "Failed to convert PaneInfo to protobuf for pane {:?}: {}",
-                        pane_id,
-                        e
-                    );
-                    None
-                },
-            }
+            Some(pane_info)
         },
         Ok(None) => None, // Pane not found
         Err(RecvTimeoutError::Timeout) => {
@@ -5259,8 +5010,7 @@ fn get_pane_info(env: &PluginEnv, pane_id: zellij_utils::data::PaneId) {
         },
     };
 
-    let response = ProtobufGetPaneInfoResponse { pane_info };
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::PaneInfo(pane_info.map(Box::new)));
 }
 
 fn get_tab_info(env: &PluginEnv, tab_id: usize) {
@@ -5289,20 +5039,7 @@ fn get_tab_info(env: &PluginEnv, tab_id: usize) {
 
     // Block waiting for response with 100ms timeout
     let tab_info = match response_receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(Some(tab_info)) => {
-            // Convert TabInfo to ProtobufTabInfo
-            match tab_info.try_into() {
-                Ok(protobuf_tab_info) => Some(protobuf_tab_info),
-                Err(e) => {
-                    log_plugin_error!(
-                        "Failed to convert TabInfo to protobuf for tab {}: {}",
-                        tab_id,
-                        e
-                    );
-                    None
-                },
-            }
-        },
+        Ok(Some(tab_info)) => Some(tab_info),
         Ok(None) => None, // Tab not found
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
@@ -5321,17 +5058,16 @@ fn get_tab_info(env: &PluginEnv, tab_id: usize) {
         },
     };
 
-    let response = ProtobufGetTabInfoResponse { tab_info };
-    let _ = wasi_write_object(env, &response.encode_to_vec());
+    let _ = env.respond(HostResponse::TabInfo(tab_info));
 }
 
 fn list_clients(env: &PluginEnv) {
-    let _ = env.senders.to_screen.as_ref().map(|sender| {
-        sender.send(ScreenInstruction::ListClientsToPlugin(
+    if let Some(sender) = env.senders.to_screen.as_ref() {
+        let _ = sender.send(ScreenInstruction::ListClientsToPlugin(
             env.plugin_id,
             acting_client(env),
-        ))
-    });
+        ));
+    }
 }
 
 fn request_diagnostics(env: &PluginEnv, request: DiagnosticsRequest) {
@@ -5345,22 +5081,22 @@ fn request_diagnostics(env: &PluginEnv, request: DiagnosticsRequest) {
 }
 
 fn change_host_folder(env: &PluginEnv, new_host_folder: PathBuf) {
-    let _ = env.senders.to_plugin.as_ref().map(|sender| {
-        sender.send(PluginInstruction::ChangePluginHostDir(
+    if let Some(sender) = env.senders.to_plugin.as_ref() {
+        let _ = sender.send(PluginInstruction::ChangePluginHostDir(
             new_host_folder,
             env.plugin_id,
             acting_client(env),
-        ))
-    });
+        ));
+    }
 }
 
 fn set_floating_pane_pinned(env: &PluginEnv, pane_id: PaneId, should_be_pinned: bool) {
-    let _ = env.senders.to_screen.as_ref().map(|sender| {
-        sender.send(ScreenInstruction::SetFloatingPanePinned(
+    if let Some(sender) = env.senders.to_screen.as_ref() {
+        let _ = sender.send(ScreenInstruction::SetFloatingPanePinned(
             pane_id,
             should_be_pinned,
-        ))
-    });
+        ));
+    }
 }
 
 fn stack_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
@@ -5415,28 +5151,10 @@ fn set_pane_color(env: &PluginEnv, pane_id: PaneId, fg: Option<String>, bg: Opti
 }
 
 fn scan_host_folder(env: &PluginEnv, folder_to_scan: PathBuf) {
-    if !folder_to_scan.starts_with("/host") {
-        log_plugin_error!(
-            "Can only scan files in the /host filesystem, found: {}",
-            folder_to_scan.display()
-        );
-        return;
-    }
-    let plugin_host_folder = env
-        .plugin_cwd
-        .canonicalize()
-        .unwrap_or_else(|_| env.plugin_cwd.clone());
-    let folder_to_scan = plugin_host_folder.join(folder_to_scan.strip_prefix("/host").unwrap());
+    let lifetime = env.lifetime.clone();
+    let folder_to_scan = translate_plugin_path(env, folder_to_scan);
     match folder_to_scan.canonicalize() {
         Ok(folder_to_scan) => {
-            if !folder_to_scan.starts_with(&plugin_host_folder) {
-                log_plugin_error!(
-                    "Can only scan files in the plugin filesystem: {}, found: {}",
-                    plugin_host_folder.display(),
-                    folder_to_scan.display()
-                );
-                return;
-            }
             let reading_folder = std::fs::read_dir(&folder_to_scan);
             match reading_folder {
                 Ok(reading_folder) => {
@@ -5446,25 +5164,21 @@ fn scan_host_folder(env: &PluginEnv, folder_to_scan: PathBuf) {
                     thread::spawn({
                         move || {
                             let mut paths_in_folder = vec![];
-                            for entry in reading_folder {
-                                if let Ok(entry) = entry {
-                                    let entry_metadata = entry.metadata().ok().map(|m| m.into());
-                                    paths_in_folder.push((
-                                        PathBuf::from("/host").join(
-                                            entry.path().strip_prefix(&plugin_host_folder).unwrap(),
-                                        ),
-                                        entry_metadata.into(),
-                                    ));
-                                }
+                            for entry in reading_folder.flatten() {
+                                let entry_metadata = entry.metadata().ok().map(|m| m.into());
+                                paths_in_folder.push((entry.path(), entry_metadata));
                             }
-                            let _ = send_plugin_instructions
+                            send_plugin_instructions
                                 .ok_or(anyhow!("found no sender to send plugin instruction to"))
                                 .map(|sender| {
-                                    let _ = sender.send(PluginInstruction::Update(vec![(
-                                        update_target,
-                                        Some(client_id),
-                                        Event::FileSystemUpdate(paths_in_folder),
-                                    )]));
+                                    let _ = sender.send(PluginInstruction::FromComponent {
+                                        lifetime: lifetime.clone(),
+                                        instruction: Box::new(PluginInstruction::Update(vec![(
+                                            update_target,
+                                            Some(client_id),
+                                            Event::FileSystemUpdate(paths_in_folder),
+                                        )])),
+                                    });
                                 })
                                 .non_fatal();
                         }
@@ -5489,23 +5203,9 @@ fn list_windows_volumes(_env: &PluginEnv) {
     log_plugin_error!("ListWindowsVolumes is only supported on Windows");
 }
 
-fn set_soft_keyboard(env: &PluginEnv, on: bool) {
-    env.senders
-        .send_to_screen(ScreenInstruction::SetSoftKeyboard {
-            client_id: acting_client(env),
-            on,
-        })
-        .with_context(|| {
-            format!(
-                "failed to dispatch SetSoftKeyboard for plugin {}",
-                env.plugin_id
-            )
-        })
-        .non_fatal();
-}
-
 #[cfg(windows)]
 fn list_windows_volumes(env: &PluginEnv) {
+    let lifetime = env.lifetime.clone();
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let update_target = Some(env.plugin_id);
     let client_id = acting_client(env);
@@ -5515,11 +5215,14 @@ fn list_windows_volumes(env: &PluginEnv) {
         let _ = send_plugin_instructions
             .ok_or(anyhow!("found no sender to send plugin instruction to"))
             .map(|sender| {
-                let _ = sender.send(PluginInstruction::Update(vec![(
-                    update_target,
-                    Some(client_id),
-                    Event::FileSystemUpdate(entries),
-                )]));
+                let _ = sender.send(PluginInstruction::FromComponent {
+                    lifetime: lifetime.clone(),
+                    instruction: Box::new(PluginInstruction::Update(vec![(
+                        update_target,
+                        Some(client_id),
+                        Event::FileSystemUpdate(entries),
+                    )])),
+                });
             })
             .non_fatal();
     });
@@ -5596,6 +5299,7 @@ fn edit_scrollback_for_pane_with_id(env: &PluginEnv, pane_id: PaneId) {
 }
 
 fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bool) {
+    let _blocking_call_guard = BlockingCallGuard::new(env);
     use crossbeam::channel::RecvTimeoutError;
     use std::time::Duration;
 
@@ -5656,15 +5360,12 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
         }
     };
 
-    // Convert to protobuf and write back to plugin
-    ProtobufPaneScrollbackResponse::try_from(response)
-        .map_err(|e| anyhow!("Failed to serialize pane scrollback response: {}", e))
-        .and_then(|serialized| {
-            wasi_write_object(env, &serialized.encode_to_vec())?;
-            Ok(())
-        })
-        .with_context(err_context)
-        .non_fatal();
+    env.respond(HostResponse::Scrollback(match response {
+        PaneScrollbackResponse::Ok(contents) => Ok(contents),
+        PaneScrollbackResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn write_to_pane_id(env: &PluginEnv, bytes: Vec<u8>, pane_id: PaneId) {
@@ -5778,11 +5479,12 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
     };
 
     // Encode response and write to plugin's stdin
-    let protobuf_response = ProtobufGetPanePidResponse::from(response);
-    let serialized = protobuf_response.encode_to_vec();
-    wasi_write_object(env, &serialized)
-        .with_context(err_context)
-        .non_fatal();
+    env.respond(HostResponse::Pid(match response {
+        GetPanePidResponse::Ok(value) => Ok(value),
+        GetPanePidResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn get_pane_running_command(env: &PluginEnv, pane_id: PaneId) {
@@ -5799,45 +5501,104 @@ fn get_pane_running_command(env: &PluginEnv, pane_id: PaneId) {
     write_pane_running_command_response(env, pane_id, response);
 }
 
+fn overlay_current_session_info(
+    sessions: &mut BTreeMap<String, zellij_utils::data::SessionInfo>,
+    name: &str,
+    mut current: zellij_utils::data::SessionInfo,
+    plugins: BTreeMap<PluginId, zellij_utils::input::layout::RunPlugin>,
+) {
+    // Persistence may be disabled. An initialized live manifest is authoritative
+    // for this process, while peer entries still come from the existing scan.
+    if current.name != name || current.session_id.is_none() {
+        return;
+    }
+    current.is_current_session = true;
+    current.populate_plugin_list(plugins);
+    sessions.insert(name.to_owned(), current);
+}
+
 fn get_session_list(env: &PluginEnv) {
     use crate::background_jobs::{scan_session_list_default_dirs, session_scan_state};
     use zellij_utils::data::{GetSessionListResponse, SessionListSnapshot};
 
-    let response = match session_scan_state() {
-        Some(state) => {
-            let (session_name, available_layouts, plugin_list) = {
-                let name = state.current_session_name.lock().unwrap().clone();
-                let info = state.current_session_info.lock().unwrap().clone();
-                let plugins = state.current_session_plugin_list.lock().unwrap().clone();
-                (name, info.available_layouts, plugins)
-            };
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let sent = env
+        .senders
+        .send_to_screen(ScreenInstruction::GetCurrentSessionInfo {
+            response_channel: sender,
+        })
+        .is_ok();
+    let current = if sent {
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let response = match current {
+        Some(current_session_info) => {
+            let session_name = current_session_info.name.clone();
+            // The scan cache is process-global. Use its enrichment only when it
+            // belongs to this requesting Screen's immutable session identity.
+            let plugin_list = session_scan_state()
+                .and_then(|state| {
+                    let cached_id = state
+                        .current_session_info
+                        .lock()
+                        .unwrap()
+                        .session_id
+                        .clone();
+                    (cached_id == current_session_info.session_id)
+                        .then(|| state.current_session_plugin_list.lock().unwrap().clone())
+                })
+                .unwrap_or_default();
 
-            let (live_sessions_map, resurrectable_sessions_map) =
-                scan_session_list_default_dirs(&session_name, &available_layouts, &plugin_list);
+            let (mut live_sessions_map, resurrectable_sessions_map) =
+                scan_session_list_default_dirs(
+                    &session_name,
+                    &current_session_info.available_layouts,
+                    &plugin_list,
+                );
+            overlay_current_session_info(
+                &mut live_sessions_map,
+                &session_name,
+                current_session_info,
+                plugin_list,
+            );
 
             let _ = env
                 .senders
                 .send_to_screen(ScreenInstruction::UpdateSessionInfos(
                     live_sessions_map.clone(),
                     resurrectable_sessions_map.clone(),
-                    Some((env.plugin_id, env.client_id)),
+                    Some((env.plugin_id, acting_client(env))),
                 ));
 
+            // Live memory may contain command details that this plugin cannot read.
+            let mut session_event =
+                Event::SessionUpdate(live_sessions_map.into_values().collect(), vec![]);
+            super::native_bridge::redact_event_for_plugin(env, &mut session_event);
+            let Event::SessionUpdate(live_sessions, _) = session_event else {
+                unreachable!()
+            };
             let snapshot = SessionListSnapshot {
-                live_sessions: live_sessions_map.into_values().collect(),
+                live_sessions,
                 resurrectable_sessions: resurrectable_sessions_map.into_iter().collect(),
             };
             GetSessionListResponse::Ok(snapshot)
         },
         None => GetSessionListResponse::Err(answering_error(
-            "Session-scan state not initialized".to_string(),
+            "Current session snapshot unavailable".to_string(),
         )),
     };
 
-    let protobuf_response = ProtobufGetSessionListResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| "failed to write get_session_list response".to_string())
-        .non_fatal();
+    env.respond(HostResponse::SessionList(match response {
+        GetSessionListResponse::Ok(value) => Ok(value),
+        GetSessionListResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| "failed to write get_session_list response".to_string())
+    .non_fatal();
 }
 
 fn send_get_pane_running_command_request(
@@ -5895,10 +5656,12 @@ fn write_pane_running_command_response(
     pane_id: PaneId,
     response: GetPaneRunningCommandResponse,
 ) {
-    let protobuf_response = ProtobufGetPaneRunningCommandResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| format!("Failed to get running command for pane {:?}", pane_id))
-        .non_fatal();
+    env.respond(HostResponse::Command(match response {
+        GetPaneRunningCommandResponse::Ok(value) => Ok(value),
+        GetPaneRunningCommandResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| format!("Failed to get running command for pane {:?}", pane_id))
+    .non_fatal();
 }
 
 fn get_pane_cwd(env: &PluginEnv, pane_id: PaneId) {
@@ -5960,10 +5723,12 @@ fn await_pane_cwd_response(
 }
 
 fn write_pane_cwd_response(env: &PluginEnv, pane_id: PaneId, response: GetPaneCwdResponse) {
-    let protobuf_response = ProtobufGetPaneCwdResponse::from(response);
-    wasi_write_object(env, &protobuf_response.encode_to_vec())
-        .with_context(|| format!("Failed to get CWD for pane {:?}", pane_id))
-        .non_fatal();
+    env.respond(HostResponse::Cwd(match response {
+        GetPaneCwdResponse::Ok(value) => Ok(value),
+        GetPaneCwdResponse::Err(error) => Err(error),
+    }))
+    .with_context(|| format!("Failed to get CWD for pane {:?}", pane_id))
+    .non_fatal();
 }
 
 fn save_layout(env: &PluginEnv, layout_name: String, layout_kdl: String, overwrite: bool) {
@@ -5973,12 +5738,13 @@ fn save_layout(env: &PluginEnv, layout_name: String, layout_kdl: String, overwri
         .map(|_| SaveLayoutResponse::Ok(()))
         .unwrap_or_else(|error| SaveLayoutResponse::Err(answering_error(error)));
 
-    // Serialize and send response back to plugin
-    let protobuf_response = ProtobufSaveLayoutResponse::from(response);
-    let serialized = protobuf_response.encode_to_vec();
-    wasi_write_object(env, &serialized)
-        .with_context(err_context)
-        .non_fatal();
+    // Return the response to the component
+    env.respond(HostResponse::UnitResult(match response {
+        SaveLayoutResponse::Ok(value) => Ok(value),
+        SaveLayoutResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn try_save_layout(
@@ -6032,7 +5798,7 @@ fn try_save_layout(
                                                                       // it
                                                                       // nicer
     parsed_layout.fmt();
-    std::fs::write(&file_path, &parsed_layout.to_string())
+    std::fs::write(&file_path, parsed_layout.to_string())
         .map_err(|io_error| format!("Failed to write layout file: {}", io_error))?;
 
     Ok(())
@@ -6045,11 +5811,12 @@ fn delete_layout(env: &PluginEnv, layout_name: String) {
         .map(|_| DeleteLayoutResponse::Ok(()))
         .unwrap_or_else(|e| DeleteLayoutResponse::Err(answering_error(e)));
 
-    let protobuf_response: ProtobufDeleteLayoutResponse = response.into();
-    let serialized = protobuf_response.encode_to_vec();
-    wasi_write_object(env, &serialized)
-        .with_context(err_context)
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        DeleteLayoutResponse::Ok(value) => Ok(value),
+        DeleteLayoutResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn rename_layout(env: &PluginEnv, old_layout_name: String, new_layout_name: String) {
@@ -6064,11 +5831,12 @@ fn rename_layout(env: &PluginEnv, old_layout_name: String, new_layout_name: Stri
         .map(|_| RenameLayoutResponse::Ok(()))
         .unwrap_or_else(|e| RenameLayoutResponse::Err(answering_error(e)));
 
-    let protobuf_response: ProtobufRenameLayoutResponse = response.into();
-    let serialized = protobuf_response.encode_to_vec();
-    wasi_write_object(env, &serialized)
-        .with_context(err_context)
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        RenameLayoutResponse::Ok(value) => Ok(value),
+        RenameLayoutResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn try_delete_layout(env: &PluginEnv, layout_name: &str) -> Result<(), String> {
@@ -6147,11 +5915,12 @@ fn edit_layout(env: &PluginEnv, layout_name: String, context: BTreeMap<String, S
         .map(|_| EditLayoutResponse::Ok(()))
         .unwrap_or_else(|e| EditLayoutResponse::Err(answering_error(e)));
 
-    let protobuf_response: ProtobufEditLayoutResponse = response.into();
-    let serialized = protobuf_response.encode_to_vec();
-    wasi_write_object(env, &serialized)
-        .with_context(err_context)
-        .non_fatal();
+    env.respond(HostResponse::UnitResult(match response {
+        EditLayoutResponse::Ok(value) => Ok(value),
+        EditLayoutResponse::Err(error) => Err(error),
+    }))
+    .with_context(err_context)
+    .non_fatal();
 }
 
 fn try_edit_layout(
@@ -6206,15 +5975,18 @@ fn try_edit_layout(
     // Route the action - this is fallible
     route_action(
         action,
-        acting_client(env),
-        None,
-        source_pane(env),
+        crate::route::ActionOrigin {
+            client_id: acting_client(env),
+            cli_client_id: None,
+            pane_id: source_pane(env),
+            is_cli_client: false,
+            origin_pane_id: None,
+        },
         env.senders.clone(),
         env.default_shell.clone(),
         None,
-        env.default_mode.clone(),
+        env.default_mode,
         None,
-        false,
     )
     .map(|_| ())
     .map_err(|e| format!("Failed to route edit action: {:?}", e))
@@ -6370,8 +6142,7 @@ fn break_panes_to_new_tab(
         None
     };
 
-    let response = ProtobufBreakPanesToNewTabResponse::from(tab_id);
-    wasi_write_object(env, &response.encode_to_vec()).non_fatal();
+    env.respond(HostResponse::Tab(tab_id)).non_fatal();
 }
 
 fn break_panes_to_tab_with_index(
@@ -6400,8 +6171,7 @@ fn break_panes_to_tab_with_index(
         None
     };
 
-    let response = ProtobufBreakPanesToTabWithIndexResponse::from(tab_id);
-    wasi_write_object(env, &response.encode_to_vec()).non_fatal();
+    env.respond(HostResponse::Tab(tab_id)).non_fatal();
 }
 
 fn switch_tab_to_id(env: &PluginEnv, tab_id: u64) {
@@ -6479,8 +6249,7 @@ fn break_panes_to_tab_with_id(
         None
     };
 
-    let response = ProtobufBreakPanesToTabWithIdResponse::from(result_tab_id);
-    wasi_write_object(env, &response.encode_to_vec()).non_fatal();
+    env.respond(HostResponse::Tab(result_tab_id)).non_fatal();
 }
 
 fn reload_plugin(env: &PluginEnv, plugin_id: u32) {
@@ -6552,39 +6321,6 @@ fn load_new_plugin(
     }
 }
 
-fn start_web_server(env: &PluginEnv) {
-    let _ = env
-        .senders
-        .send_to_server(ServerInstruction::StartWebServer);
-}
-
-fn stop_web_server(_env: &PluginEnv) {
-    #[cfg(feature = "web_server_capability")]
-    let _ = shutdown_all_webserver_instances();
-    #[cfg(not(feature = "web_server_capability"))]
-    log_plugin_error!("This instance of Zellij was compiled without web server capabilities");
-}
-
-fn query_web_server_status(env: &PluginEnv) {
-    let _ = env
-        .senders
-        .send_to_background_jobs(BackgroundJob::QueryZellijWebServerStatus);
-}
-
-fn share_current_session(env: &PluginEnv) {
-    let _ = env
-        .senders
-        .send_to_server(ServerInstruction::ShareCurrentSession(acting_client(env)));
-}
-
-fn stop_sharing_current_session(env: &PluginEnv) {
-    let _ = env
-        .senders
-        .send_to_server(ServerInstruction::StopSharingCurrentSession(acting_client(
-            env,
-        )));
-}
-
 fn group_and_ungroup_panes(
     env: &PluginEnv,
     panes_to_group: Vec<PaneId>,
@@ -6644,144 +6380,6 @@ fn embed_multiple_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
             pane_ids,
             acting_client(env),
         ));
-}
-
-#[cfg(feature = "web_server_capability")]
-fn generate_web_login_token(env: &PluginEnv, token_label: Option<String>, read_only: bool) {
-    let serialized = match create_token(token_label, read_only) {
-        Ok((token, token_label)) => CreateTokenResponse {
-            token: Some(token),
-            token_label: Some(token_label),
-            error: None,
-        },
-        Err(e) => CreateTokenResponse {
-            token: None,
-            token_label: None,
-            error: Some(e.to_string()),
-        },
-    };
-    let _ = wasi_write_object(env, &serialized.encode_to_vec());
-}
-
-#[cfg(not(feature = "web_server_capability"))]
-fn generate_web_login_token(env: &PluginEnv, _token_label: Option<String>, _read_only: bool) {
-    log_plugin_error!("This version of Zellij was compiled without the web server capabilities!");
-    let empty_vec: Vec<&str> = vec![];
-    let _ = wasi_write_object(env, &empty_vec);
-}
-
-#[cfg(feature = "web_server_capability")]
-fn revoke_web_login_token(env: &PluginEnv, token_label: String) {
-    let serialized = match revoke_token(&token_label) {
-        Ok(true) => {
-            zellij_utils::web_server_commands::disconnect_everywhere(
-                zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(
-                    token_label.clone(),
-                ),
-            );
-            RevokeTokenResponse {
-                successfully_revoked: true,
-                error: None,
-            }
-        },
-        Ok(false) => RevokeTokenResponse {
-            successfully_revoked: false,
-            error: Some(format!("Token with label {} not found", token_label)),
-        },
-        Err(e) => RevokeTokenResponse {
-            successfully_revoked: false,
-            error: Some(e.to_string()),
-        },
-    };
-    let _ = wasi_write_object(env, &serialized.encode_to_vec());
-}
-
-#[cfg(not(feature = "web_server_capability"))]
-fn revoke_web_login_token(env: &PluginEnv, _token_label: String) {
-    log_plugin_error!("This version of Zellij was compiled without the web server capabilities!");
-    let empty_vec: Vec<&str> = vec![];
-    let _ = wasi_write_object(env, &empty_vec);
-}
-
-#[cfg(feature = "web_server_capability")]
-fn revoke_all_web_login_tokens(env: &PluginEnv) {
-    let names: Vec<String> = list_tokens()
-        .map(|tokens| tokens.into_iter().map(|t| t.name).collect())
-        .unwrap_or_default();
-    let revoked = revoke_all_tokens();
-    if revoked.is_ok() {
-        for name in names {
-            zellij_utils::web_server_commands::disconnect_everywhere(
-                zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(name),
-            );
-        }
-    }
-    let serialized = match revoked {
-        Ok(_) => RevokeAllWebTokensResponse {
-            successfully_revoked: true,
-            error: None,
-        },
-        Err(e) => RevokeAllWebTokensResponse {
-            successfully_revoked: false,
-            error: Some(e.to_string()),
-        },
-    };
-    let _ = wasi_write_object(env, &serialized.encode_to_vec());
-}
-
-#[cfg(not(feature = "web_server_capability"))]
-fn revoke_all_web_login_tokens(env: &PluginEnv) {
-    log_plugin_error!("This version of Zellij was compiled without the web server capabilities!");
-    let empty_vec: Vec<&str> = vec![];
-    let _ = wasi_write_object(env, &empty_vec);
-}
-
-#[cfg(feature = "web_server_capability")]
-fn rename_web_login_token(env: &PluginEnv, old_name: String, new_name: String) {
-    let serialized = match rename_token(&old_name, &new_name) {
-        Ok(_) => RenameWebTokenResponse {
-            successfully_renamed: true,
-            error: None,
-        },
-        Err(e) => RenameWebTokenResponse {
-            successfully_renamed: false,
-            error: Some(e.to_string()),
-        },
-    };
-    let _ = wasi_write_object(env, &serialized.encode_to_vec());
-}
-
-#[cfg(not(feature = "web_server_capability"))]
-fn rename_web_login_token(env: &PluginEnv, _old_name: String, _new_name: String) {
-    log_plugin_error!("This version of Zellij was compiled without the web server capabilities!");
-    let empty_vec: Vec<&str> = vec![];
-    let _ = wasi_write_object(env, &empty_vec);
-}
-
-#[cfg(feature = "web_server_capability")]
-fn list_web_login_tokens(env: &PluginEnv) {
-    let serialized = match list_tokens() {
-        Ok(token_list) => ListTokensResponse {
-            tokens: token_list.iter().map(|t| t.name.clone()).collect(),
-            creation_times: token_list.iter().map(|t| t.created_at.clone()).collect(),
-            read_only_flags: token_list.iter().map(|t| t.read_only).collect(),
-            error: None,
-        },
-        Err(e) => ListTokensResponse {
-            tokens: vec![],
-            creation_times: vec![],
-            read_only_flags: vec![],
-            error: Some(e.to_string()),
-        },
-    };
-    let _ = wasi_write_object(env, &serialized.encode_to_vec());
-}
-
-#[cfg(not(feature = "web_server_capability"))]
-fn list_web_login_tokens(env: &PluginEnv) {
-    log_plugin_error!("This version of Zellij was compiled without the web server capabilities!");
-    let empty_vec: Vec<&str> = vec![];
-    let _ = wasi_write_object(env, &empty_vec);
 }
 
 fn set_self_mouse_selection_support(env: &PluginEnv, selection_support: bool) {
@@ -6938,43 +6536,6 @@ fn report_panic(env: &PluginEnv, msg: &str) {
 
 // Helper Functions ---------------------------------------------------------------------------------------------------
 
-pub fn wasi_read_string(plugin_env: &PluginEnv) -> Result<String> {
-    let err_context = || format!("failed to read string from WASI env");
-
-    let mut buf = vec![];
-    plugin_env
-        .stdout_pipe
-        .lock()
-        .unwrap()
-        .read_to_end(&mut buf)
-        .map_err(anyError::new)
-        .with_context(err_context)?;
-    let buf = String::from_utf8_lossy(&buf);
-
-    // https://stackoverflow.com/questions/66450942/in-rust-is-there-a-way-to-make-literal-newlines-in-r-using-windows-c
-    Ok(buf.replace("\n", "\n\r"))
-}
-
-pub fn wasi_write_string(plugin_env: &PluginEnv, buf: &str) -> Result<()> {
-    let mut stdin = plugin_env.stdin_pipe.lock().unwrap();
-    writeln!(stdin, "{}\r", buf)
-        .map_err(anyError::new)
-        .with_context(|| format!("failed to write string to WASI env"))
-}
-
-pub fn wasi_write_object(plugin_env: &PluginEnv, object: &(impl Serialize + ?Sized)) -> Result<()> {
-    serde_json::to_string(&object)
-        .map_err(anyError::new)
-        .and_then(|string| wasi_write_string(plugin_env, &string))
-        .with_context(|| format!("failed to serialize object for WASI env"))
-}
-
-pub fn wasi_read_bytes(plugin_env: &PluginEnv) -> Result<Vec<u8>> {
-    wasi_read_string(plugin_env)
-        .and_then(|string| serde_json::from_str(&string).map_err(anyError::new))
-        .with_context(|| format!("failed to deserialize object from WASI env"))
-}
-
 // TODO: move to permissions?
 pub(crate) fn check_command_permission(
     plugin_env: &PluginEnv,
@@ -7068,6 +6629,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::ToggleSessionPaneIgnoreOutput { .. }
         | PluginCommand::ToggleSessionPaneWatch { .. }
         | PluginCommand::FocusSessionPane { .. }
+        | PluginCommand::ManageSession { .. }
         | PluginCommand::RegisterSettingsEntry(..)
         | PluginCommand::UnregisterSettingsEntry => PermissionType::ChangeApplicationState,
         PluginCommand::CopyToClipboard(..) => PermissionType::WriteToClipboard,
@@ -7147,6 +6709,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::ShowPaneWithId(..)
         | PluginCommand::HidePaneWithId(..)
         | PluginCommand::RerunCommandPane(..)
+        | PluginCommand::SetPaneWidth(..)
         | PluginCommand::ResizePaneIdWithDirection(..)
         | PluginCommand::CloseTabWithIndex(..)
         | PluginCommand::BreakPanesToNewTab(..)
@@ -7186,7 +6749,6 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::HideFloatingPanes { .. }
         | PluginCommand::SetPaneRegexHighlights(..)
         | PluginCommand::ClearPaneHighlights(..)
-        | PluginCommand::SetSoftKeyboard(..)
         | PluginCommand::OpenContextMenu { .. }
         | PluginCommand::OpenPluginPopup { .. }
         | PluginCommand::SetPopupSize { .. }
@@ -7239,22 +6801,14 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         PluginCommand::ChangeHostFolder(..) | PluginCommand::ListWindowsVolumes => {
             PermissionType::FullHdAccess
         },
-        PluginCommand::ShareCurrentSession
-        | PluginCommand::StopSharingCurrentSession
-        | PluginCommand::StopWebServer
-        | PluginCommand::QueryWebServerStatus
-        | PluginCommand::GenerateWebLoginToken(..)
-        | PluginCommand::RevokeWebLoginToken(..)
-        | PluginCommand::RevokeAllWebLoginTokens
-        | PluginCommand::RenameWebLoginToken(..)
-        | PluginCommand::ListWebLoginTokens
-        | PluginCommand::StartWebServer => PermissionType::StartWebServer,
         PluginCommand::RemoteConnections(..) => PermissionType::ManageRemoteConnections,
         PluginCommand::InterceptKeyPresses | PluginCommand::ClearKeyPressesIntercepts => {
             PermissionType::InterceptInput
         },
         PluginCommand::GetPaneScrollback { .. } => PermissionType::ReadPaneContents,
-        PluginCommand::RunAction(..) => PermissionType::RunActionsAsUser,
+        PluginCommand::RunAction(..) | PluginCommand::RunKeybinding(..) => {
+            PermissionType::RunActionsAsUser
+        },
         PluginCommand::GetSessionEnvironmentVariables => {
             PermissionType::ReadSessionEnvironmentVariables
         },
@@ -7264,6 +6818,47 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         _ => return None,
     };
     Some(permission)
+}
+
+#[cfg(test)]
+mod native_response_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use zellij_tile::native::HostScope;
+
+    #[test]
+    fn save_session_shim_accepts_the_servers_success_response() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[
+            PermissionType::ReadApplicationState,
+        ]);
+        let client_id = env.client_id;
+        let (sender, receiver) = zellij_utils::channels::unbounded();
+        env.senders.to_screen = Some(SenderWithContext::new(sender));
+        let screen = std::thread::spawn(move || {
+            let (instruction, _) = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            let ScreenInstruction::SaveSession(actual_client, Some(mut completion)) = instruction
+            else {
+                panic!("expected a save request with completion");
+            };
+            assert_eq!(actual_client, client_id);
+            completion.set_exit_status(0);
+            drop(completion);
+        });
+        let _scope = HostScope::new(Box::new(env));
+        assert_eq!(zellij_tile::shim::save_session(), Ok(()));
+        screen.join().unwrap();
+    }
+
+    #[test]
+    fn save_session_shim_returns_the_servers_send_error() {
+        let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[
+            PermissionType::ReadApplicationState,
+        ]);
+        // No screen sender: exercise the production error response without I/O.
+        let _scope = HostScope::new(Box::new(env));
+        let error = zellij_tile::shim::save_session().unwrap_err();
+        assert!(error.starts_with("Failed to send save request:"), "{error}");
+    }
 }
 
 #[cfg(test)]
@@ -7278,6 +6873,106 @@ mod prompt_tests {
             plugin_id: 3,
             client_id: 2,
             request_id: 9,
+        }
+    }
+
+    #[test]
+    fn native_paths_preserve_absolute_locations_and_resolve_relative_to_component_cwd() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.plugin_cwd = PathBuf::from("/component/cwd");
+        for path in [
+            "/tmp/report.txt",
+            "/data/report.txt",
+            "/cache/report.txt",
+            "/host/report.txt",
+        ] {
+            assert_eq!(
+                translate_plugin_path(&env, PathBuf::from(path)),
+                PathBuf::from(path)
+            );
+        }
+        assert_eq!(
+            translate_plugin_path(&env, PathBuf::from("report.txt")),
+            PathBuf::from("/component/cwd/report.txt")
+        );
+    }
+
+    #[test]
+    fn session_list_prefers_live_current_memory_without_erasing_peers_or_trusting_uninitialized_state(
+    ) {
+        use zellij_utils::data::{SessionInfo, TabInfo};
+        let peer = SessionInfo {
+            name: "peer".into(),
+            session_id: Some("peer-id".into()),
+            ..Default::default()
+        };
+        let stale = SessionInfo {
+            name: "own".into(),
+            session_id: Some("own-id".into()),
+            tabs: vec![TabInfo {
+                name: "old name".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut sessions =
+            BTreeMap::from([("own".into(), stale.clone()), ("peer".into(), peer.clone())]);
+        let current = SessionInfo {
+            tabs: vec![TabInfo {
+                name: "renamed".into(),
+                ..Default::default()
+            }],
+            ..stale
+        };
+        overlay_current_session_info(&mut sessions, "own", current.clone(), BTreeMap::new());
+        assert_eq!(
+            sessions["own"].tabs[0].name, "renamed",
+            "disabled persistence must not hide a live rename"
+        );
+        assert!(sessions["own"].is_current_session);
+        assert_eq!(sessions["peer"], peer);
+        let initialized = sessions.clone();
+        overlay_current_session_info(
+            &mut sessions,
+            "own",
+            SessionInfo {
+                name: "own".into(),
+                ..Default::default()
+            },
+            BTreeMap::new(),
+        );
+        assert_eq!(sessions, initialized);
+        overlay_current_session_info(&mut sessions, "different", current, BTreeMap::new());
+        assert_eq!(
+            sessions, initialized,
+            "a mismatched process snapshot must not replace another session"
+        );
+    }
+
+    #[test]
+    fn a_shared_prompt_routes_its_answer_to_the_acting_client() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.client_id = 1;
+        env.shared = Some(crate::plugins::plugin_map::SharedEnv {
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (sender, receiver) = crossbeam::channel::unbounded();
+        env.senders.to_plugin = Some(zellij_utils::channels::SenderWithContext::new(sender));
+        prompt(&env, 17, PromptRequest::input("Rename"));
+        match receiver.recv_timeout(Duration::from_secs(2)).unwrap().0 {
+            PluginInstruction::PromptRequest {
+                caller,
+                owner_client_id,
+                ..
+            } => {
+                assert_eq!(owner_client_id, 2);
+                assert_eq!(
+                    caller.client_id, owner_client_id,
+                    "the result must return to the client that owns the prompt"
+                );
+            },
+            instruction => panic!("unexpected prompt instruction: {instruction:?}"),
         }
     }
 
@@ -7351,10 +7046,10 @@ mod prompt_tests {
             PluginTag::new("configuration")
         )));
         assert!(!may_change_desktop_integration(&RunPluginLocation::File(
-            PathBuf::from("/tmp/configuration.wasm")
+            PathBuf::from("/tmp/configuration.component")
         )));
         assert!(!may_change_desktop_integration(&RunPluginLocation::Remote(
-            "https://example.com/configuration.wasm".to_owned()
+            "https://example.com/configuration.component".to_owned()
         )));
     }
 
@@ -7383,7 +7078,7 @@ mod prompt_tests {
             PluginTag::new("configuration")
         )));
         assert!(!may_reply_to_prompt(&RunPluginLocation::File(
-            PathBuf::from("/tmp/prompt.wasm")
+            PathBuf::from("/tmp/prompt.component")
         )));
     }
 }
@@ -7431,8 +7126,9 @@ mod answer_tests {
         // send fails, and the reply channel it carried with it is gone too.
         let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
         let pane = PaneId::Terminal(1);
-        let queries: [(&str, Box<dyn Fn(&PluginEnv)>); 5] = [
-            ("focused pane", Box::new(|env| get_focused_pane_info(env))),
+        type PluginQuery = (&'static str, Box<dyn Fn(&PluginEnv)>);
+        let queries: [PluginQuery; 5] = [
+            ("focused pane", Box::new(get_focused_pane_info)),
             (
                 "scrollback",
                 Box::new(move |env| get_pane_scrollback(env, pane, false)),
@@ -7450,5 +7146,273 @@ mod answer_tests {
             let errors = swallowed.take();
             assert_eq!(errors.len(), 1, "{query}: {errors:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod contextual_keybinding_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding};
+
+    fn binding() -> ContextualHelpBinding {
+        ContextualHelpBinding {
+            mode: InputMode::Tmux,
+            key: KeyWithModifier::new(BareKey::Char('x')),
+            actions: vec![Action::WriteChars {
+                chars: "fake-secret-input".into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn contextual_binding_and_metadata_require_the_existing_permissions() {
+        let command = PluginCommand::RunKeybinding(binding(), BTreeMap::new());
+        let denied = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        assert_eq!(
+            check_command_permission(&denied, &command),
+            (
+                PermissionStatus::Denied,
+                Some(PermissionType::RunActionsAsUser)
+            )
+        );
+        assert_eq!(
+            crate::plugins::native_bridge::check_event_permission(
+                &denied,
+                &Event::ResolvedKeybinds(Some(vec![]))
+            ),
+            (
+                PermissionStatus::Denied,
+                Some(PermissionType::ReadApplicationState)
+            )
+        );
+        let granted = crate::plugins::plugin_tests::plugin_env_with_permissions(&[
+            PermissionType::RunActionsAsUser,
+            PermissionType::ReadApplicationState,
+        ]);
+        assert_eq!(
+            check_command_permission(&granted, &command).0,
+            PermissionStatus::Granted
+        );
+        assert_eq!(
+            crate::plugins::native_bridge::check_event_permission(
+                &granted,
+                &Event::ResolvedKeybinds(Some(vec![]))
+            )
+            .0,
+            PermissionStatus::Granted
+        );
+    }
+
+    #[test]
+    fn contextual_binding_dispatch_is_ordered_and_completes_to_the_shared_instance() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.shared = Some(SharedEnv {
+            current_slot: Some(42),
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (screen_sender, screen_receiver) = zellij_utils::channels::unbounded();
+        let (server_sender, server_receiver) = zellij_utils::channels::unbounded();
+        let (plugin_sender, plugin_receiver) = zellij_utils::channels::unbounded();
+        env.senders.to_screen = Some(SenderWithContext::new(screen_sender));
+        env.senders.to_server = Some(SenderWithContext::new(server_sender));
+        env.senders.to_plugin = Some(SenderWithContext::new(plugin_sender));
+        let mut request = binding();
+        request.actions = vec![
+            Action::WriteChars { chars: "a".into() },
+            Action::SwitchToMode {
+                input_mode: InputMode::Normal,
+            },
+            Action::WriteChars { chars: "b".into() },
+        ];
+        run_keybinding(
+            &env,
+            request.clone(),
+            BTreeMap::from([("request".into(), "1".into())]),
+        );
+        let (instruction, _) = screen_receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let ScreenInstruction::ResolveContextualHelpBinding {
+            popup_id,
+            client_id,
+            binding,
+            response,
+        } = instruction
+        else {
+            panic!("host must resolve the current binding first");
+        };
+        assert_eq!((popup_id, client_id), (42, 2));
+        assert!(binding == request);
+        response
+            .send(Some((request.actions, InputMode::Normal)))
+            .unwrap();
+        for expected in [b'a', b'b'] {
+            let (clear, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            assert!(matches!(clear, ScreenInstruction::ClearScroll(2)));
+            let (write, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::WriteCharacter(_, bytes, _, client, completion) = write else {
+                panic!("the original write action must use ordinary dispatch");
+            };
+            assert_eq!(client, 2);
+            assert!(bytes == vec![expected]);
+            drop(completion);
+            if expected == b'a' {
+                let (mode, _) = server_receiver
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                let crate::ServerInstruction::ChangeMode(2, InputMode::Normal, completion) = mode
+                else {
+                    panic!("the mode transition must stay between both writes");
+                };
+                // The real mode transition can close the popup at this point.
+                // The worker must retain and finish the rest of the sequence.
+                drop(completion);
+            }
+        }
+        loop {
+            let (instruction, _) = plugin_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            if let PluginInstruction::FromComponent { lifetime, .. } = &instruction {
+                assert!(
+                    lifetime.same_instance(&env.lifetime),
+                    "completion must retain source instance identity"
+                );
+            }
+            if let Some(PluginInstruction::Update(updates)) = instruction.for_active_component() {
+                if let Some((plugin, client, Event::ActionComplete(Action::NoOp, _, context))) =
+                    updates
+                        .iter()
+                        .find(|(_, _, event)| matches!(event, Event::ActionComplete(..)))
+                {
+                    assert_eq!((*plugin, *client), (Some(1), Some(2)));
+                    assert_eq!(context.get("request").map(String::as_str), Some("1"));
+                    assert_eq!(
+                        context.get("contextual_help_result").map(String::as_str),
+                        Some("accepted")
+                    );
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod contextual_base_dispatch_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding};
+
+    #[test]
+    fn contextual_all_client_mode_action_uses_the_resolved_acting_client_base() {
+        for base in [InputMode::Normal, InputMode::Locked] {
+            let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+            env.shared = Some(SharedEnv {
+                current_slot: Some(42),
+                current_client: Some(2),
+                ..Default::default()
+            });
+            env.default_mode = InputMode::Normal;
+            let (screen_sender, screen_receiver) = zellij_utils::channels::unbounded();
+            let (server_sender, _server_receiver) = zellij_utils::channels::unbounded();
+            let (plugin_sender, _plugin_receiver) = zellij_utils::channels::unbounded();
+            env.senders.to_screen = Some(SenderWithContext::new(screen_sender));
+            env.senders.to_server = Some(SenderWithContext::new(server_sender));
+            env.senders.to_plugin = Some(SenderWithContext::new(plugin_sender));
+            let request = ContextualHelpBinding {
+                mode: InputMode::Tmux,
+                key: KeyWithModifier::new(BareKey::Char('a')),
+                actions: vec![Action::SwitchModeForAllClients {
+                    input_mode: InputMode::Pane,
+                }],
+            };
+            run_keybinding(&env, request.clone(), BTreeMap::new());
+            let (resolve, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::ResolveContextualHelpBinding {
+                response,
+                client_id: 2,
+                ..
+            } = resolve
+            else {
+                panic!("resolve must use the acting client");
+            };
+            response.send(Some((request.actions, base))).unwrap();
+            let (dispatch, _) = screen_receiver
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            let ScreenInstruction::ChangeModeForAllClients(
+                InputMode::Pane,
+                dispatched_base,
+                completion,
+            ) = dispatch
+            else {
+                panic!("the existing all-client action must use ordinary dispatch");
+            };
+            assert_eq!(
+                dispatched_base,
+                Some(base),
+                "shared creator mode must not replace the acting client's base"
+            );
+            drop(completion);
+        }
+    }
+}
+
+#[cfg(test)]
+mod contextual_client_timer_tests {
+    use super::*;
+    use crate::channels::SenderWithContext;
+    use crate::plugins::plugin_map::SharedEnv;
+    #[test]
+    fn contextual_client_timer_rejects_invalid_durations_before_scheduling() {
+        for seconds in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, f64::MAX] {
+            assert_eq!(client_timeout_duration(seconds), None);
+        }
+        assert_eq!(client_timeout_duration(0.0), Some(Duration::ZERO));
+        assert_eq!(
+            client_timeout_duration(0.2),
+            Some(Duration::from_millis(200))
+        );
+    }
+    #[test]
+    fn contextual_client_timer_producer_uses_acting_client_and_existing_timer_authority() {
+        let mut env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        env.shared = Some(SharedEnv {
+            current_slot: Some(42),
+            current_client: Some(2),
+            ..Default::default()
+        });
+        let (sender, receiver) = zellij_utils::channels::unbounded();
+        env.senders.to_plugin = Some(SenderWithContext::new(sender));
+        assert_eq!(
+            check_command_permission(&env, &PluginCommand::SetClientTimeout(0.0)),
+            check_command_permission(&env, &PluginCommand::SetTimeout(0.0))
+        );
+        assert_eq!(
+            crate::plugins::native_bridge::check_event_permission(&env, &Event::ClientTimer(0.0)),
+            crate::plugins::native_bridge::check_event_permission(&env, &Event::Timer(0.0))
+        );
+        set_timeout_for_client(&env, 0.0);
+        let (instruction, _) = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        let PluginInstruction::FromComponent { instruction, .. } = instruction else {
+            panic!("timeout must retain its source component lifetime")
+        };
+        let PluginInstruction::Update(updates) = *instruction else {
+            panic!("timeout must deliver an update")
+        };
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].0, updates[0].1), (Some(env.plugin_id), Some(2)));
+        assert!(matches!(updates[0].2, Event::ClientTimer(_)));
     }
 }

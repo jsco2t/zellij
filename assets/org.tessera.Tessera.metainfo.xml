@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.tessera.Tessera</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Tessera</name>
+  <summary>Terminal workspace with panes, tabs, sessions and an inbox</summary>
+  <developer id="org.tessera">
+    <name>Tessera Contributors</name>
+  </developer>
+  <description>
+    <p>Tessera is a fork of Zellij, built on the excellent work of the Zellij authors and contributors. We gratefully acknowledge their foundational work.</p>
+    <p>
+      Tessera is a terminal workspace. It splits a window into panes and tabs,
+      keeps sessions running when the window closes, and brings them back later.
+    </p>
+    <p>
+      It runs inside any terminal, or as its own app with a window, a tray icon
+      and desktop notifications that tell you when a command finishes, fails or
+      needs you. The inbox gathers everything that needs you across sessions.
+    </p>
+    <ul>
+      <li>Panes, tabs, floating panes and layouts</li>
+      <li>Sessions that keep running when you close the window</li>
+      <li>An inbox and status symbols for commands that finish, fail or wait for you</li>
+      <li>Statically linked native components for the workspace interface</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">org.tessera.Tessera.desktop</launchable>
+  <provides>
+    <binary>tessera</binary>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <keywords>
+    <keyword>terminal</keyword>
+    <keyword>multiplexer</keyword>
+    <keyword>shell</keyword>
+    <keyword>workspace</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/jsco2t/zellij</url>
+  <url type="bugtracker">https://github.com/jsco2t/zellij/issues</url>
+  <url type="vcs-browser">https://github.com/jsco2t/zellij</url>
+  <content_rating type="oars-1.1"/>
+</component>

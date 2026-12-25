@@ -898,7 +898,7 @@ mod tests {
         for line in 0..lines {
             stream.extend_from_slice(format!("line-{:05}", line).as_bytes());
             if line % 7 == 0 {
-                stream.extend_from_slice(&vec![b'w'; STREAM_COLS + 20]);
+                stream.extend_from_slice(&[b'w'; STREAM_COLS + 20]);
             }
             stream.extend_from_slice(b"\r\n");
         }
@@ -1308,7 +1308,8 @@ mod tests {
             );
         }
 
-        for unreachable in ["occupancy LeadingSpacer"] {
+        {
+            let unreachable = "occupancy LeadingSpacer";
             assert!(
                 !exercised.contains(unreachable),
                 "{} is now reachable on this wire; it was recorded as impossible and its pinning \
@@ -1447,7 +1448,7 @@ mod tests {
             ) {
                 retained.refresh(
                     SceneInputs {
-                        state: state,
+                        state,
                         phase: self.phase,
                         paints: &Paints::default(),
                         cursor: self.cursor,

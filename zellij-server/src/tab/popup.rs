@@ -201,7 +201,7 @@ pub fn place_popup_stack(
     }
     popups
         .iter()
-        .zip(geoms.into_iter())
+        .zip(geoms)
         .map(|((placement, wanted_cols, wanted_rows), geom)| {
             geom.unwrap_or_else(|| place_popup_with(*placement, *wanted_cols, *wanted_rows, bounds))
         })
@@ -232,13 +232,16 @@ impl Tab {
         &mut self,
         client_id: ClientId,
         plugin_id: u32,
-        placement: PopupPlacement,
+        geometry: crate::tab::PopupGeometry,
         behavior: PopupBehavior,
-        wanted_cols: usize,
-        wanted_rows: usize,
         invoked_with: Option<Run>,
         title: String,
     ) -> Result<Vec<u32>> {
+        let crate::tab::PopupGeometry { placement, size } = geometry;
+        let zellij_utils::pane_size::Size {
+            cols: wanted_cols,
+            rows: wanted_rows,
+        } = size;
         let err_context = || format!("failed to open popup for client {client_id}");
         let replaced = if behavior.menu {
             self.close_menu_popups(client_id)
@@ -246,27 +249,33 @@ impl Tab {
             vec![]
         };
         let mut pane = Box::new(PluginPane::new(
-            plugin_id,
-            PaneGeom::default(),
+            crate::panes::PluginPaneInit {
+                pid: plugin_id,
+                position_and_size: PaneGeom::default(),
+                title,
+                pane_name: String::new(),
+                currently_connected_clients: vec![client_id],
+                invoked_with,
+            },
             self.senders
                 .to_plugin
                 .as_ref()
                 .with_context(err_context)?
                 .clone(),
-            title,
-            String::new(),
-            self.sixel_image_store.clone(),
-            self.kitty_image_store.clone(),
-            self.terminal_emulator_colors.clone(),
-            self.terminal_emulator_color_codes.clone(),
-            self.link_handler.clone(),
-            self.character_cell_size.clone(),
-            vec![client_id],
-            self.style,
-            invoked_with,
-            self.debug,
-            self.arrow_fonts,
-            self.styled_underlines,
+            crate::panes::grid::GridResources {
+                terminal_emulator_colors: self.terminal_emulator_colors.clone(),
+                terminal_emulator_color_codes: self.terminal_emulator_color_codes.clone(),
+                link_handler: self.link_handler.clone(),
+                character_cell_size: self.character_cell_size.clone(),
+                sixel_image_store: self.sixel_image_store.clone(),
+                kitty_image_store: self.kitty_image_store.clone(),
+            },
+            crate::panes::grid::GridAppearance {
+                style: self.style,
+                debug: self.debug,
+                arrow_fonts: self.arrow_fonts,
+                styled_underlines: self.styled_underlines,
+            },
         )) as Box<dyn Pane>;
         pane.set_borderless(true);
         pane.set_content_offset(Offset::default());
@@ -365,7 +374,7 @@ impl Tab {
             .collect();
         let geoms = place_popup_stack(&wanted, bounds);
         let mut resized = vec![];
-        for (popup, geom) in stack.iter_mut().zip(geoms.into_iter()) {
+        for (popup, geom) in stack.iter_mut().zip(geoms) {
             let changed = geom != popup.pane.current_geom();
             if changed {
                 popup.pane.set_geom(geom);
@@ -927,9 +936,25 @@ impl Tab {
                     .map(|plugin_id| (plugin_id, popup.pane.relative_position(&event.position)))
             })
         });
-        if event.event_type == MouseEventType::Motion {
-            let current = hit.as_ref().map(|(plugin_id, _)| *plugin_id);
-            let previous = self.popup_hover_plugin_id.get(&client_id).copied();
+        let current = hit.as_ref().map(|(plugin_id, _)| *plugin_id);
+        let previous = self.popup_hover_plugin_id.get(&client_id).copied();
+        // A touch client need not send hover before press or motion before release.
+        let contextual_pointer_event =
+            matches!(
+                event.event_type,
+                MouseEventType::Press | MouseEventType::Release
+            ) && [previous, current].into_iter().flatten().any(|plugin_id| {
+                self.popup_pane(plugin_id)
+                    .and_then(|pane| pane.invoked_with().as_ref())
+                    .and_then(|run| run.get_run_plugin())
+                    .map(|plugin| {
+                        plugin.location.display() == "zellij:bars"
+                            && plugin.configuration.inner().get("role").map(String::as_str)
+                                == Some("contextual-help")
+                    })
+                    .unwrap_or(false)
+            });
+        if event.event_type == MouseEventType::Motion || contextual_pointer_event {
             if let Some(previous) = previous.filter(|previous| Some(*previous) != current) {
                 self.send_mouse_to_popup_plugin(previous, client_id, Mouse::Hover(-1, 0));
                 self.popup_hover_plugin_id.remove(&client_id);
@@ -984,7 +1009,7 @@ impl Tab {
                 output.add_pane_rect(
                     *client_id,
                     super::pane_rect_for_pane(
-                        &popup.pane,
+                        (popup.pane).as_ref(),
                         false,
                         popup.takes_focus(),
                         zellij_utils::structured_render::PANE_POPUP,
@@ -1201,4 +1226,10 @@ mod tests {
         assert_eq!((geom.x, geom.y), (0, 0));
         assert_eq!((geom.cols.as_usize(), geom.rows.as_usize()), (80, 20));
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PopupGeometry {
+    pub placement: PopupPlacement,
+    pub size: zellij_utils::pane_size::Size,
 }

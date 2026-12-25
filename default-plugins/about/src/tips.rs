@@ -55,16 +55,16 @@ impl Page {
     pub fn tip_1(link_executable: Rc<RefCell<String>>) -> Self {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #1").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #1").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                            Text::from("Check out the Zellij screencasts/tutorials to learn how to better take advantage")
+                            Text::from("Check out the upstream Zellij screencasts/tutorials to learn how to better take advantage")
                     ))
                 ]),
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                            Text::from("of all the Zellij features. Learn about basic usage, layouts, sessions and more!")
+                            Text::from("of all the Tessera features. Learn about basic usage, layouts, sessions and more!")
                     ))
                 ])
             ])
@@ -76,7 +76,7 @@ impl Page {
                     Box::new(screencasts_link_selected_len()),
                 ))
                 .with_left_click_action(ClickAction::new_open_link(
-                    format!("https://zellij.dev/screencasts"),
+                    "https://zellij.dev/screencasts".to_string(),
                     link_executable.clone(),
                 )),
             ])])
@@ -99,7 +99,7 @@ impl Page {
     pub fn tip_2(link_executable: Rc<RefCell<String>>, base_mode: Rc<RefCell<InputMode>>) -> Self {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #2").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #2").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
@@ -150,7 +150,7 @@ impl Page {
     pub fn tip_3(link_executable: Rc<RefCell<String>>) -> Self {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #3").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #3").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![ActiveComponent::new(TextOrCustomRender::Text(
                     Text::from("Want to make your floating pane bigger?"),
@@ -182,7 +182,7 @@ impl Page {
     fn tip_4(link_executable: Rc<RefCell<String>>, base_mode: Rc<RefCell<InputMode>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij tip #4").color_range(0, ..))
+            .with_title(Text::from("Tessera tip #4").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![ActiveComponent::new(TextOrCustomRender::Text(
                     Text::from("It's possible to \"pin\" a floating pane so that it will always"),
@@ -193,7 +193,7 @@ impl Page {
             ])
             .with_bulletin_list(
                 BulletinList::new(
-                    Text::from(format!("Floating panes can be \"pinned\": ")).color_range(2, ..),
+                    Text::from("Floating panes can be \"pinned\": ".to_string()).color_range(2, ..),
                 )
                 .with_items(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
@@ -238,7 +238,7 @@ impl Page {
     pub fn tip_5(link_executable: Rc<RefCell<String>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #5").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #5").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(Text::from("Panes can be resized into stacks to be managed easier."))),
@@ -273,7 +273,7 @@ impl Page {
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                            Text::from("To disable this behavior, add stacked_resize false to the Zellij Configuration")
+                            Text::from("To disable this behavior, add stacked_resize false to the Tessera Configuration")
                                 .color_range(3, 30..=49)
                     )),
                 ])
@@ -308,10 +308,10 @@ impl Page {
     pub fn tip_6(link_executable: Rc<RefCell<String>>, base_mode: Rc<RefCell<InputMode>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #6").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #6").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
-                    ActiveComponent::new(TextOrCustomRender::Text(Text::from("Are the Zellij keybindings colliding with other applications for you?")))
+                    ActiveComponent::new(TextOrCustomRender::Text(Text::from("Are the Tessera keybindings colliding with other applications for you?")))
                 ]),
             ])
             .with_bulletin_list(BulletinList::new(Text::from("Check out the non-colliding keybindings preset:"))
@@ -319,12 +319,12 @@ impl Page {
                     ActiveComponent::new(TextOrCustomRender::Text(
                             match *base_mode.borrow() {
                                 InputMode::Locked => {
-                                    Text::from("Open the Zellij configuration with Ctrl g + o + c")
+                                    Text::from("Open the Tessera configuration with Ctrl g + o + c")
                                         .color_range(3, 35..=40)
                                         .color_indices(3, vec![44, 48])
                                 },
                                 _ => {
-                                    Text::from("Open the Zellij configuration with Ctrl o + c")
+                                    Text::from("Open the Tessera configuration with Ctrl o + c")
                                         .color_range(3, 35..=40)
                                         .color_indices(3, vec![44])
                                 }
@@ -371,10 +371,10 @@ impl Page {
     pub fn tip_7(link_executable: Rc<RefCell<String>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #7").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #7").color_range(0, ..))
             .with_paragraph(vec![ComponentLine::new(vec![ActiveComponent::new(
                 TextOrCustomRender::Text(Text::from(
-                    "Want to customize the appearance and colors of Zellij?",
+                    "Want to customize the appearance and colors of Tessera?",
                 )),
             )])])
             .with_paragraph(vec![
@@ -430,7 +430,7 @@ impl Page {
     pub fn tip_8(link_executable: Rc<RefCell<String>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #8").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #8").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
@@ -464,7 +464,7 @@ impl Page {
     pub fn tip_9(link_executable: Rc<RefCell<String>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #9").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #9").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
@@ -473,7 +473,7 @@ impl Page {
                 ]),
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                        Text::from("Awesome-zellij repository: ")
+                        Text::from("Awesome-tessera repository: ")
                             .color_range(2, ..=39)
                     )),
                     ActiveComponent::new(TextOrCustomRender::Text(Text::from("https://github.com/zellij-org/awesome-zellij")))
@@ -490,7 +490,7 @@ impl Page {
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                        Text::from("For community and support:")
+                        Text::from("Upstream Zellij community:")
                             .color_range(2, ..)
                     ))
                 ]),
@@ -538,10 +538,10 @@ impl Page {
     pub fn tip_10(link_executable: Rc<RefCell<String>>, base_mode: Rc<RefCell<InputMode>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #10").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #10").color_range(0, ..))
             .with_bulletin_list(
                 BulletinList::new(
-                    Text::from("The Zellij session-manager can:").color_range(2, 11..=25),
+                    Text::from("The Tessera session-manager can:").color_range(2, 11..=25),
                 )
                 .with_items(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(Text::from(
@@ -574,7 +574,7 @@ impl Page {
             )])])
             .with_paragraph(vec![ComponentLine::new(vec![ActiveComponent::new(
                 TextOrCustomRender::Text(
-                    Text::from("You can also use it as a welcome screen with: zellij -l welcome")
+                    Text::from("You can also use it as a welcome screen with: tessera -l welcome")
                         .color_range(0, 46..=62),
                 ),
             )])])
@@ -597,7 +597,7 @@ impl Page {
     pub fn tip_11(link_executable: Rc<RefCell<String>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #11").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #11").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
@@ -650,11 +650,11 @@ impl Page {
     pub fn tip_12(link_executable: Rc<RefCell<String>>, base_mode: Rc<RefCell<InputMode>>) -> Page {
         Page::new()
             .main_screen()
-            .with_title(Text::from("Zellij Tip #12").color_range(0, ..))
+            .with_title(Text::from("Tessera Tip #12").color_range(0, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![
                     ActiveComponent::new(TextOrCustomRender::Text(
-                        Text::from("Zellij plugins can be loaded, reloaded and tracked from the plugin-manager.")
+                        Text::from("Tessera plugins can be loaded, reloaded and tracked from the plugin-manager.")
                     )),
                 ]),
                 ComponentLine::new(vec![
@@ -710,7 +710,7 @@ fn sponsors_link_text_unselected() -> Text {
 }
 
 fn sponsors_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://github.com/sponsors/imsnif",
         y + 1,
         x + 1
@@ -723,7 +723,7 @@ fn sponsors_link_text_selected_len() -> usize {
 }
 
 fn plugin_docs_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/documentation/plugins",
         y + 1,
         x + 1
@@ -736,7 +736,7 @@ fn plugin_docs_link_text_selected_len() -> usize {
 }
 
 fn awesome_zellij_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://github.com/zellij-org/awesome-zellij",
         y + 1,
         x + 1
@@ -749,7 +749,7 @@ fn awesome_zellij_link_text_selected_len() -> usize {
 }
 
 fn discord_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://discord.com/invite/CrUAFH3",
         y + 1,
         x + 1
@@ -762,7 +762,7 @@ fn discord_link_text_selected_len() -> usize {
 }
 
 fn matrix_link_text_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://matrix.to/#/#zellij_general:matrix.org",
         y + 1,
         x + 1
@@ -775,7 +775,7 @@ fn matrix_link_text_selected_len() -> usize {
 }
 
 fn stacked_resize_screencast_link_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/tutorials/stacked-resize",
         y + 1,
         x + 1
@@ -788,7 +788,7 @@ fn stacked_resize_screencast_link_selected_len() -> usize {
 }
 
 fn colliding_keybindings_link_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/tutorials/colliding-keybindings",
         y + 1,
         x + 1
@@ -801,7 +801,7 @@ fn colliding_keybindings_link_selected_len() -> usize {
 }
 
 fn theme_link_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/documentation/themes",
         y + 1,
         x + 1
@@ -813,7 +813,7 @@ fn theme_link_selected_len() -> usize {
 }
 
 fn theme_list_selected(x: usize, y: usize) -> usize {
-    print!(
+    zellij_tile::component_print!(
         "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/documentation/theme-list",
         y + 1,
         x + 1
@@ -825,13 +825,13 @@ fn theme_list_selected_len() -> usize {
 }
 
 fn support_the_developer_text() -> Text {
-    let support_text = format!("Please support the Zellij developer <3: ");
+    let support_text = "Support the upstream Zellij developer <3: ".to_string();
     Text::from(support_text).color_range(3, ..)
 }
 
 fn screencasts_link_selected() -> Box<dyn Fn(usize, usize) -> usize> {
     Box::new(move |x, y| {
-        print!(
+        zellij_tile::component_print!(
             "\u{1b}[{};{}H\u{1b}[m\u{1b}[1;4mhttps://zellij.dev/screencasts",
             y + 1,
             x + 1,
@@ -846,14 +846,14 @@ fn screencasts_link_selected_len() -> Box<dyn Fn() -> usize> {
 
 fn tips_help_text(hovering_over_link: bool) -> Text {
     if hovering_over_link {
-        let help_text = format!("Help: Click or Shift-Click to open in browser");
+        let help_text = "Help: Click or Shift-Click to open in browser".to_string();
         Text::from(help_text)
             .color_range(3, 6..=10)
             .color_range(3, 15..=25)
     } else {
-        let help_text = format!(
+        let help_text =
             "Help: <ESC> - Dismiss, <↓↑> - Browse tips, <Ctrl c> - Don't show tips on startup"
-        );
+                .to_string();
         Text::from(help_text)
             .color_range(1, 6..=10)
             .color_range(1, 23..=26)

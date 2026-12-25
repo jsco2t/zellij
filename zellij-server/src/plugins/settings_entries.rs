@@ -117,11 +117,11 @@ mod tests {
     }
 
     fn status() -> PluginIdentity {
-        identity("/plugins/status.wasm")
+        identity("/plugins/status.component")
     }
 
     fn clock() -> PluginIdentity {
-        identity("/plugins/clock.wasm")
+        identity("/plugins/clock.component")
     }
 
     fn listed(entries: &SettingsEntries) -> Vec<(PluginId, String)> {

@@ -53,9 +53,15 @@ pub(crate) fn open_alone(
         &opts,
         &config_options,
         geometry,
-        (None, None),
+        {
+            let (tab_position_to_focus, pane_id_to_focus) = (None, None);
+            zellij_client::SessionFocus {
+                tab_position_to_focus,
+                pane_id_to_focus,
+                switch_context: None,
+            }
+        },
         local_config,
-        None,
         None,
     ) {
         Ok(connection) => connection,
@@ -73,8 +79,10 @@ pub(crate) fn open_alone(
         fonts,
         options,
         settings,
-        opts,
-        config_options,
+        crate::launch::standalone::SessionLaunchConfig {
+            opts,
+            config_options,
+        },
         startup,
     )
 }
@@ -112,10 +120,13 @@ pub(crate) fn drive(
     fonts: Option<FontStack>,
     options: Options,
     settings: config::settings::Settings,
-    opts: CliArgs,
-    config_options: SessionOptions,
+    launch: SessionLaunchConfig,
     startup: Startup,
 ) -> Result<()> {
+    let SessionLaunchConfig {
+        opts,
+        config_options,
+    } = launch;
     let windowed = fonts.is_some();
     let detacher = Detacher::new(connection.sender.clone(), connection.role);
     detach_on_signal(detacher.clone());
@@ -170,4 +181,9 @@ pub(crate) fn drive(
         },
     }
     Ok(())
+}
+
+pub struct SessionLaunchConfig {
+    pub opts: CliArgs,
+    pub config_options: SessionOptions,
 }

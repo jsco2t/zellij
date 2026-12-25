@@ -98,3 +98,16 @@ fn a_session_switch_does_not_tell_the_outer_zellij_that_the_guest_left() {
     assert!(!says_goodbye_to_host(false, false));
     assert!(!says_goodbye_to_host(false, true));
 }
+
+#[test]
+fn exiting_a_client_restores_both_titles_after_leaving_the_alternate_screen() {
+    let message = terminal_teardown_message("bye", 20, false, false);
+    let screen_exit = message.find("\x1b[?1049l").unwrap();
+    let fallback = message
+        .find("\x1b]0;\x07")
+        .expect("clear stale title on unsupported terminals");
+    let restore = message
+        .find("\x1b[23;0t")
+        .expect("restore saved window and icon titles");
+    assert!(screen_exit < fallback && fallback < restore);
+}

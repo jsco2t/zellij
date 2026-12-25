@@ -31,7 +31,7 @@ pub fn start_cli_client(
             .unwrap_or_else(|| sock_dir.join(session_name))
     };
     crate::check_ipc_pipe_length(&zellij_ipc_pipe);
-    if let Err(e) = os_input.connect_to_running_server(&*zellij_ipc_pipe) {
+    if let Err(e) = os_input.connect_to_running_server(&zellij_ipc_pipe) {
         eprintln!("{}", crate::connect_error_message(e));
         process::exit(1);
     }
@@ -226,7 +226,7 @@ fn wait_for_pipe_release(os_input: &mut Box<dyn ClientOsApi>, pipe_id: &str) -> 
 }
 
 enum PipeEvent {
-    Server(ServerToClientMsg),
+    Server(Box<ServerToClientMsg>),
     ServerGone,
     Payload(Option<String>),
 }
@@ -287,7 +287,7 @@ fn drive_streaming_pipe(
         std::thread::spawn(move || loop {
             match server_os_input.recv_from_server() {
                 Some((message, _)) => {
-                    if sender.send(PipeEvent::Server(message)).is_err() {
+                    if sender.send(PipeEvent::Server(Box::new(message))).is_err() {
                         return;
                     }
                 },
@@ -310,7 +310,7 @@ fn drive_streaming_pipe(
                 queued.push_back(payload);
             },
             Ok(PipeEvent::Server(message)) => {
-                match handle_pipe_server_message(os_input, &request.pipe_id, message) {
+                match handle_pipe_server_message(os_input, &request.pipe_id, *message) {
                     Some(PipeWaitOutcome::Released(Some(exit_code))) => return exit_code,
                     Some(PipeWaitOutcome::Released(None)) => {
                         waiting_for_release = false;
@@ -422,7 +422,7 @@ pub fn start_prompt_client(
         .env_variable("ZELLIJ_PANE_ID")
         .and_then(|e| e.trim().parse().ok());
     let Some(pane_id) = pane_id else {
-        eprintln!("zellij prompt must be run inside a Zellij pane (ZELLIJ_PANE_ID is not set)");
+        eprintln!("tessera prompt must be run inside a Tessera pane (ZELLIJ_PANE_ID is not set)");
         return prompt::EXIT_ERROR;
     };
     let zellij_ipc_pipe: PathBuf = {
@@ -433,7 +433,7 @@ pub fn start_prompt_client(
             .unwrap_or_else(|| sock_dir.join(session_name))
     };
     crate::check_ipc_pipe_length(&zellij_ipc_pipe);
-    if let Err(e) = os_input.connect_to_running_server(&*zellij_ipc_pipe) {
+    if let Err(e) = os_input.connect_to_running_server(&zellij_ipc_pipe) {
         eprintln!("{}", crate::connect_error_message(e));
         process::exit(1);
     }
@@ -820,7 +820,7 @@ pub fn start_subscribe_client(
             .unwrap_or_else(|| sock_dir.join(session_name))
     };
     crate::check_ipc_pipe_length(&zellij_ipc_pipe);
-    if let Err(e) = os_input.connect_to_running_server(&*zellij_ipc_pipe) {
+    if let Err(e) = os_input.connect_to_running_server(&zellij_ipc_pipe) {
         eprintln!("{}", crate::connect_error_message(e));
         process::exit(1);
     }
@@ -941,7 +941,7 @@ pub fn start_events_client(
             .unwrap_or_else(|| sock_dir.join(session_name))
     };
     crate::check_ipc_pipe_length(&zellij_ipc_pipe);
-    if let Err(e) = os_input.connect_to_server(&*zellij_ipc_pipe) {
+    if let Err(e) = os_input.connect_to_server(&zellij_ipc_pipe) {
         eprintln!("{}", crate::connect_error_message(e));
         process::exit(1);
     }
@@ -959,10 +959,10 @@ pub fn start_events_client(
 
     loop {
         match os_input.recv_from_server() {
-            Some((ServerToClientMsg::SessionEvent { json }, _)) => {
-                if writeln!(stdout, "{}", json).is_err() || stdout.flush().is_err() {
-                    break;
-                }
+            Some((ServerToClientMsg::SessionEvent { json }, _))
+                if (writeln!(stdout, "{}", json).is_err() || stdout.flush().is_err()) =>
+            {
+                break;
             },
             Some((ServerToClientMsg::Exit { .. }, _)) => break,
             Some((ServerToClientMsg::LogError { lines }, _)) => {

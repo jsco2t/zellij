@@ -286,7 +286,7 @@ impl<K: Clone + PartialEq> FocusGroup<K> {
         serialized
     }
     pub fn render_overlays(&mut self, rows: usize, cols: usize) {
-        print!("{}", self.serialize_overlays(rows, cols));
+        crate::component_print!("{}", self.serialize_overlays(rows, cols));
     }
     pub fn element_at(&self, line: isize, column: usize) -> Option<&K> {
         self.index_at(line, column).map(|i| &self.entries[i].0)

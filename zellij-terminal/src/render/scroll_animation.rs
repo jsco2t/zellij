@@ -325,11 +325,14 @@ impl ScrollAnimations {
         layer: &mut ScrollLayer,
         inputs: SceneInputs<'_>,
         cache: &mut GlyphCache,
-        transparency: Transparency,
-        contrast: &Contrast,
+        appearance: ScrollAppearance<'_>,
         images: &[ImageQuad],
         now: Instant,
     ) {
+        let ScrollAppearance {
+            transparency,
+            contrast,
+        } = appearance;
         let inputs = SceneInputs {
             hovered_link: None,
             ..inputs
@@ -657,8 +660,10 @@ pub(crate) mod sample {
                 preedit: None,
             },
             cache,
-            Transparency::OPAQUE,
-            &contrast,
+            crate::render::scroll_animation::ScrollAppearance {
+                transparency: Transparency::OPAQUE,
+                contrast: &contrast,
+            },
             retained.all_images(),
             start + DURATION / 4,
         );
@@ -879,8 +884,10 @@ mod tests {
                 preedit: None,
             },
             cache,
-            Transparency::OPAQUE,
-            &contrast,
+            crate::render::scroll_animation::ScrollAppearance {
+                transparency: Transparency::OPAQUE,
+                contrast: &contrast,
+            },
             &[],
             at,
         );
@@ -1060,4 +1067,9 @@ mod tests {
         );
         assert!(clip_glyph(&glyph, 40, &region).is_none());
     }
+}
+
+pub struct ScrollAppearance<'a> {
+    pub transparency: Transparency,
+    pub contrast: &'a Contrast,
 }

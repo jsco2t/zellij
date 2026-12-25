@@ -704,10 +704,10 @@ pub fn build_row(
     shaped.resize(context.size.cols, false);
     if context.shaping {
         run_keys.clear();
-        for col in 0..context.size.cols {
+        for (col, paint) in row_paints.iter().enumerate().take(context.size.cols) {
             run_keys.push(run_key(
                 cache,
-                &row_paints[col],
+                paint,
                 state.geometry(),
                 row,
                 col,

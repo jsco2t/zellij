@@ -398,8 +398,11 @@ fn ribbon_state_cases() -> Vec<(&'static str, String)> {
 }
 
 fn hover_theme_cases() -> String {
-    let mut styling = Styling::default();
-    styling.ribbon_hover = None;
+    let styling = Styling {
+        ribbon_hover: None,
+        ..Styling::default()
+    };
+
     let style = Style {
         colors: styling,
         ..Style::default()

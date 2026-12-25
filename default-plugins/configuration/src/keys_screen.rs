@@ -137,7 +137,7 @@ impl KeysScreen {
         screen.rebuild();
         screen
     }
-    pub fn as_setup_step(mut self) -> Self {
+    pub fn into_setup_step(mut self) -> Self {
         self.step_of_setup = true;
         self.rebuild();
         self
@@ -926,15 +926,7 @@ impl KeysScreen {
             self.elements.focus(&last);
         }
     }
-    fn content(
-        &self,
-        width: usize,
-    ) -> (
-        Vec<(usize, Text)>,
-        Vec<(KeysField, usize)>,
-        Option<(usize, usize, String)>,
-        usize,
-    ) {
+    fn content(&self, width: usize) -> KeysContent {
         let mut lines: Vec<(usize, Text)> = vec![];
         let mut rows: Vec<(KeysField, usize)> = vec![];
         let mut link_row: Option<(usize, usize, String)> = None;
@@ -1318,6 +1310,13 @@ fn wrap_words(text: &str, width: usize) -> Vec<String> {
     }
     lines
 }
+
+pub type KeysContent = (
+    Vec<(usize, Text)>,
+    Vec<(KeysField, usize)>,
+    Option<(usize, usize, String)>,
+    usize,
+);
 
 #[cfg(test)]
 mod setup_label_tests {

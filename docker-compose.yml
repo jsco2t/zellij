@@ -1,10 +1,10 @@
 ---
 version: "2.1"
 services:
-  zellij-e2e:
+  tessera-e2e:
     image: ghcr.io/linuxserver/openssh-server
-    container_name: zellij-e2e
-    hostname: zellij-e2e
+    container_name: tessera-e2e
+    hostname: tessera-e2e
     environment:
       PUID: 1000
       PGID: 1000
@@ -15,10 +15,10 @@ services:
     volumes:
       - type: bind
         source: ./target
-        target: /usr/src/zellij
+        target: /usr/src/tessera
       - type: bind
         source: ./src/tests/fixtures
-        target: /usr/src/zellij/fixtures
+        target: /usr/src/tessera/fixtures
     ports:
       - "127.0.0.1:2222:2222/tcp"
     restart: unless-stopped

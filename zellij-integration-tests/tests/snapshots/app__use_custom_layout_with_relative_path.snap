@@ -4,4 +4,4 @@ expression: normalized(&grid_snapshot)
 ---
  Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT 
 $ █
- Zellij (test)  Tab #1  + 
+ Tessera (test)  Tab #1  + 

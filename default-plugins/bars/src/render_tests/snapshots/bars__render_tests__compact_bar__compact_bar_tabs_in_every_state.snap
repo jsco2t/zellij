@@ -3,8 +3,8 @@ source: default-plugins/bars/src/render_tests/compact_bar.rs
 expression: report.finish()
 ---
 == Rgb, simplified_ui false, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhoooooooooooooooooooooooooooooooooooooooooooooooooo│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhooooooooooooooooooooooooooooooooooooooooooooooooo│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -23,8 +23,8 @@ n: fg=text_unselected.base bg=player_3
 o: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -42,8 +42,8 @@ m: fg=text_unselected.base bg=player_3
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -56,8 +56,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, case 1
- 0 │ Zellij (my-session) NORMAL  one  two ●  three                                                │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two ●  three                                               │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -70,8 +70,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -86,8 +86,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) ⊘  three                                         │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) ⊘  three                                        │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -101,8 +101,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, case 4
- 0 │ Zellij (my-session) NORMAL  one  two ◐ [ ] three                                             │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two ◐ [ ] three                                            │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -117,8 +117,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -135,8 +135,8 @@ l: fg=text_unselected.base bg=player_3
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddffllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddfflllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -152,8 +152,8 @@ k: fg=text_unselected.base bg=player_3
 l: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                        │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                       │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -162,8 +162,8 @@ d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, case 1
- 0 │ Zellij (my-session) NORMAL  one  two !  three                                                      │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two !  three                                                     │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -172,8 +172,8 @@ d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccgggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -184,8 +184,8 @@ f: fg=text_unselected.base bg=player_9
 g: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) -  three                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) -  three                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccfffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -195,8 +195,8 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, case 4
- 0 │ Zellij (my-session) NORMAL  one  two > [ ] three                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccgggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two > [ ] three                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccggggggggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -207,8 +207,8 @@ f: fg=text_unselected.base bg=player_1
 g: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhoooooooooooooooooooooooooooooooooooooooooooooooooo│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhooooooooooooooooooooooooooooooooooooooooooooooooo│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -227,8 +227,8 @@ n: fg=text_unselected.base bg=player_3
 o: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -246,8 +246,8 @@ m: fg=text_unselected.base bg=player_3
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -260,8 +260,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, case 1
- 0 │ Zellij (my-session) NORMAL  one  two ●  three                                                │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two ●  three                                               │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -274,8 +274,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -290,8 +290,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) ⊘  three                                         │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) ⊘  three                                        │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -305,8 +305,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, case 4
- 0 │ Zellij (my-session) NORMAL  one  two ◐ [ ] three                                             │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two ◐ [ ] three                                            │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -321,8 +321,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -339,8 +339,8 @@ l: fg=text_unselected.base bg=player_3
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddffllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddfflllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -356,8 +356,8 @@ k: fg=text_unselected.base bg=player_3
 l: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                        │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                       │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -366,8 +366,8 @@ d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, case 1
- 0 │ Zellij (my-session) NORMAL  one  two !  three                                                      │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two !  three                                                     │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -376,8 +376,8 @@ d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccgggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -388,8 +388,8 @@ f: fg=text_unselected.base bg=player_9
 g: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) -  three                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) -  three                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccfffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -399,8 +399,8 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, case 4
- 0 │ Zellij (my-session) NORMAL  one  two > [ ] three                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccgggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two > [ ] three                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccggggggggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -411,8 +411,8 @@ f: fg=text_unselected.base bg=player_1
 g: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhoooooooooooooooooooooooooooooooooooooooooooooooooo│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddefggggggggggggggggggghfggggggggggggghfiiiiiiiiihfgggggggghfggggggjjhfggggggjjhfgggggggghfgggggggghfggggggkkhfgggggggglmnghfggggggggjjhooooooooooooooooooooooooooooooooooooooooooooooooo│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -431,8 +431,8 @@ n: fg=text_unselected.base bg=player_3
 o: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddecdddddddddddddddddddecdddddddddddddefggggggggghcddddddddecddddddiiecddddddiiecddddddddecddddddddecddddddjjecddddddddklmdecddddddddiiennnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -450,8 +450,8 @@ m: fg=text_unselected.base bg=player_3
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                  │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -464,8 +464,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, case 1
- 0 │ Zellij (my-session) NORMAL  one  two ●  three                                                │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (my-session) NORMAL  one  two ●  three                                               │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggghcdddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -478,8 +478,8 @@ h: fg=ribbon_selected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) ✗ [  ] three                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggggggggggggggggggghigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -494,8 +494,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) ⊘  three                                         │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) ⊘  three                                        │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefgggggggggggghhicdddddddejjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -509,8 +509,8 @@ i: fg=ribbon_selected.bg bg=text_unselected.bg bold
 j: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, case 4
- 0 │ Zellij (my-session) NORMAL  one  two ◐ [ ] three                                             │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 0 │ Tessera (my-session) NORMAL  one  two ◐ [ ] three                                            │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddefggggghhgigjcdddddddekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -525,8 +525,8 @@ j: fg=ribbon_selected.bg bg=text_unselected.bg bold
 k: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, active tab 0
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddeeeeeeeeeeeeefffffffffeeeeeeeeddddddggeeeeeehhddddddddeeeeeeeeddddddiieeeeeeeejkleddddddddggmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -543,8 +543,8 @@ l: fg=text_unselected.base bg=player_3
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, active tab 3
- 0 │ Zellij (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddffllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+ 0 │ Tessera (my-session) NORMAL  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v                                                                          │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccdddddddddddddddddddccccccccccccceeeeeeeeeccccccccddddddffccccccggddddddddccccccccddddddhhccccccccijkcddddddddfflllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -560,8 +560,8 @@ k: fg=text_unselected.base bg=player_3
 l: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, case 0
- 0 │ Zellij (my-session) NORMAL  one  two  three                                                        │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two  three                                                       │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -570,8 +570,8 @@ d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, case 1
- 0 │ Zellij (my-session) NORMAL  one  two !  three                                                      │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 0 │ Tessera (my-session) NORMAL  one  two !  three                                                     │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddccccccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -580,8 +580,8 @@ d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
 e: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, case 2
- 0 │ Zellij (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                     │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccgggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two (FULLSCREEN) x [  ] three                                    │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddddddddddddddddddefdcccccccggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -592,8 +592,8 @@ f: fg=text_unselected.base bg=player_9
 g: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, case 3
- 0 │ Zellij (my-session) NORMAL  one  two (SYNC) -  three                                               │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (my-session) NORMAL  one  two (SYNC) -  three                                              │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccddddddddddddeecccccccfffffffffffffffffffffffffffffffffffffffffffff│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold
@@ -603,8 +603,8 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg dim
 f: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, case 4
- 0 │ Zellij (my-session) NORMAL  one  two > [ ] three                                                   │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccgggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 0 │ Tessera (my-session) NORMAL  one  two > [ ] three                                                  │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcccccdddddeedfdcccccccggggggggggggggggggggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold

@@ -156,18 +156,24 @@ fn vttest1_0() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-0";
     let content = read_fixture(fixture_name);
@@ -188,18 +194,24 @@ fn vttest1_1() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-1";
     let content = read_fixture(fixture_name);
@@ -220,18 +232,24 @@ fn vttest1_2() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-2";
     let content = read_fixture(fixture_name);
@@ -252,18 +270,24 @@ fn vttest1_3() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-3";
     let content = read_fixture(fixture_name);
@@ -284,18 +308,24 @@ fn vttest1_4() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-4";
     let content = read_fixture(fixture_name);
@@ -316,18 +346,24 @@ fn vttest1_5() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest1-5";
     let content = read_fixture(fixture_name);
@@ -348,18 +384,24 @@ fn vttest2_0() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-0";
     let content = read_fixture(fixture_name);
@@ -380,18 +422,24 @@ fn vttest2_1() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-1";
     let content = read_fixture(fixture_name);
@@ -412,18 +460,24 @@ fn vttest2_2() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-2";
     let content = read_fixture(fixture_name);
@@ -444,18 +498,24 @@ fn vttest2_3() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-3";
     let content = read_fixture(fixture_name);
@@ -476,18 +536,24 @@ fn vttest2_4() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-4";
     let content = read_fixture(fixture_name);
@@ -508,18 +574,24 @@ fn vttest2_5() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-5";
     let content = read_fixture(fixture_name);
@@ -540,18 +612,24 @@ fn vttest2_6() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-6";
     let content = read_fixture(fixture_name);
@@ -572,18 +650,24 @@ fn vttest2_7() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-7";
     let content = read_fixture(fixture_name);
@@ -604,18 +688,24 @@ fn vttest2_8() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-8";
     let content = read_fixture(fixture_name);
@@ -636,18 +726,24 @@ fn vttest2_9() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-9";
     let content = read_fixture(fixture_name);
@@ -668,18 +764,24 @@ fn vttest2_10() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-10";
     let content = read_fixture(fixture_name);
@@ -700,18 +802,24 @@ fn vttest2_11() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-11";
     let content = read_fixture(fixture_name);
@@ -732,18 +840,24 @@ fn vttest2_12() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-12";
     let content = read_fixture(fixture_name);
@@ -764,18 +878,24 @@ fn vttest2_13() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-13";
     let content = read_fixture(fixture_name);
@@ -796,18 +916,24 @@ fn vttest2_14() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest2-14";
     let content = read_fixture(fixture_name);
@@ -828,18 +954,24 @@ fn vttest3_0() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest3-0";
     let content = read_fixture(fixture_name);
@@ -860,18 +992,24 @@ fn vttest8_0() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-0";
     let content = read_fixture(fixture_name);
@@ -892,18 +1030,24 @@ fn vttest8_1() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-1";
     let content = read_fixture(fixture_name);
@@ -924,18 +1068,24 @@ fn vttest8_2() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-2";
     let content = read_fixture(fixture_name);
@@ -956,18 +1106,24 @@ fn vttest8_3() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-3";
     let content = read_fixture(fixture_name);
@@ -988,18 +1144,24 @@ fn vttest8_4() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-4";
     let content = read_fixture(fixture_name);
@@ -1020,18 +1182,24 @@ fn vttest8_5() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vttest8-5";
     let content = read_fixture(fixture_name);
@@ -1052,18 +1220,24 @@ fn csi_b() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "csi-b";
     let content = read_fixture(fixture_name);
@@ -1084,18 +1258,24 @@ fn csi_capital_i() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "csi-capital-i";
     let content = read_fixture(fixture_name);
@@ -1116,18 +1296,24 @@ fn csi_capital_z() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "csi-capital-z";
     let content = read_fixture(fixture_name);
@@ -1148,18 +1334,24 @@ fn terminal_reports() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "terminal_reports";
     let content = read_fixture(fixture_name);
@@ -1180,18 +1372,24 @@ fn wide_characters() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters";
     let content = read_fixture(fixture_name);
@@ -1212,18 +1410,24 @@ fn wide_characters_line_wrap() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_line_wrap";
     let content = read_fixture(fixture_name);
@@ -1244,18 +1448,24 @@ fn insert_character_in_line_with_wide_character() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_middle_line_insert";
     let content = read_fixture(fixture_name);
@@ -1276,18 +1486,24 @@ fn delete_char_in_middle_of_line_with_widechar() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide-chars-delete-middle";
     let content = read_fixture(fixture_name);
@@ -1308,18 +1524,24 @@ fn delete_char_in_middle_of_line_with_multiple_widechars() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide-chars-delete-middle-after-multi";
     let content = read_fixture(fixture_name);
@@ -1340,18 +1562,24 @@ fn fish_wide_characters_override_clock() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fish_wide_characters_override_clock";
     let content = read_fixture(fixture_name);
@@ -1372,18 +1600,24 @@ fn bash_delete_wide_characters() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "bash_delete_wide_characters";
     let content = read_fixture(fixture_name);
@@ -1404,18 +1638,24 @@ fn delete_wide_characters_before_cursor() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "delete_wide_characters_before_cursor";
     let content = read_fixture(fixture_name);
@@ -1436,18 +1676,24 @@ fn delete_wide_characters_before_cursor_when_cursor_is_on_wide_character() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "delete_wide_characters_before_cursor_when_cursor_is_on_wide_character";
     let content = read_fixture(fixture_name);
@@ -1468,18 +1714,24 @@ fn delete_wide_character_under_cursor() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "delete_wide_character_under_cursor";
     let content = read_fixture(fixture_name);
@@ -1500,18 +1752,24 @@ fn replace_wide_character_under_cursor() {
     let mut grid = Grid::new(
         21,
         104,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "replace_wide_character_under_cursor";
     let content = read_fixture(fixture_name);
@@ -1532,18 +1790,24 @@ fn wrap_wide_characters() {
     let mut grid = Grid::new(
         21,
         90,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_full";
     let content = read_fixture(fixture_name);
@@ -1564,18 +1828,24 @@ fn wrap_wide_characters_on_size_change() {
     let mut grid = Grid::new(
         21,
         93,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_full";
     let content = read_fixture(fixture_name);
@@ -1597,18 +1867,24 @@ fn unwrap_wide_characters_on_size_change() {
     let mut grid = Grid::new(
         21,
         93,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_full";
     let content = read_fixture(fixture_name);
@@ -1631,18 +1907,24 @@ fn wrap_wide_characters_in_the_middle_of_the_line() {
     let mut grid = Grid::new(
         21,
         91,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_line_middle";
     let content = read_fixture(fixture_name);
@@ -1663,18 +1945,24 @@ fn wrap_wide_characters_at_the_end_of_the_line() {
     let mut grid = Grid::new(
         21,
         90,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "wide_characters_line_end";
     let content = read_fixture(fixture_name);
@@ -1695,18 +1983,24 @@ fn copy_selected_text_from_viewport() {
     let mut grid = Grid::new(
         27,
         125,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "grid_copy";
     let content = read_fixture(fixture_name);
@@ -1735,18 +2029,24 @@ fn copy_wrapped_selected_text_from_viewport() {
     let mut grid = Grid::new(
         22,
         73,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "grid_copy_wrapped";
     let content = read_fixture(fixture_name);
@@ -1774,18 +2074,24 @@ fn copy_selected_text_from_lines_above() {
     let mut grid = Grid::new(
         27,
         125,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "grid_copy";
     let content = read_fixture(fixture_name);
@@ -1814,18 +2120,24 @@ fn copy_selected_text_from_lines_below() {
     let mut grid = Grid::new(
         27,
         125,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "grid_copy";
     let content = read_fixture(fixture_name);
@@ -1862,18 +2174,24 @@ fn run_bandwhich_from_fish_shell() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fish_and_bandwhich";
     let content = read_fixture(fixture_name);
@@ -1894,18 +2212,24 @@ fn fish_tab_completion_options() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fish_tab_completion_options";
     let content = read_fixture(fixture_name);
@@ -1932,18 +2256,24 @@ pub fn fish_select_tab_completion_options() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fish_select_tab_completion_options";
     let content = read_fixture(fixture_name);
@@ -1974,18 +2304,24 @@ pub fn vim_scroll_region_down() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vim_scroll_region_down";
     let content = read_fixture(fixture_name);
@@ -2013,18 +2349,24 @@ pub fn vim_ctrl_d() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vim_ctrl_d";
     let content = read_fixture(fixture_name);
@@ -2051,18 +2393,24 @@ pub fn vim_ctrl_u() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vim_ctrl_u";
     let content = read_fixture(fixture_name);
@@ -2083,18 +2431,24 @@ pub fn htop() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "htop";
     let content = read_fixture(fixture_name);
@@ -2115,18 +2469,24 @@ pub fn htop_scrolling() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "htop_scrolling";
     let content = read_fixture(fixture_name);
@@ -2147,18 +2507,24 @@ pub fn htop_right_scrolling() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "htop_right_scrolling";
     let content = read_fixture(fixture_name);
@@ -2189,18 +2555,24 @@ pub fn vim_overwrite() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "vim_overwrite";
     let content = read_fixture(fixture_name);
@@ -2223,18 +2595,24 @@ pub fn clear_scroll_region() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "clear_scroll_region";
     let content = read_fixture(fixture_name);
@@ -2255,18 +2633,24 @@ pub fn display_tab_characters_properly() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "tab_characters";
     let content = read_fixture(fixture_name);
@@ -2287,18 +2671,24 @@ pub fn neovim_insert_mode() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "nvim_insert";
     let content = read_fixture(fixture_name);
@@ -2319,18 +2709,24 @@ pub fn bash_cursor_linewrap() {
     let mut grid = Grid::new(
         28,
         116,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "bash_cursor_linewrap";
     let content = read_fixture(fixture_name);
@@ -2353,18 +2749,24 @@ pub fn fish_paste_multiline() {
     let mut grid = Grid::new(
         28,
         149,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fish_paste_multiline";
     let content = read_fixture(fixture_name);
@@ -2385,18 +2787,24 @@ pub fn git_log() {
     let mut grid = Grid::new(
         28,
         149,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "git_log";
     let content = read_fixture(fixture_name);
@@ -2419,18 +2827,24 @@ pub fn git_diff_scrollup() {
     let mut grid = Grid::new(
         28,
         149,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "git_diff_scrollup";
     let content = read_fixture(fixture_name);
@@ -2451,18 +2865,24 @@ pub fn emacs_longbuf() {
     let mut grid = Grid::new(
         60,
         284,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "emacs_longbuf_tutorial";
     let content = read_fixture(fixture_name);
@@ -2483,18 +2903,24 @@ pub fn top_and_quit() {
     let mut grid = Grid::new(
         56,
         235,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "top_and_quit";
     let content = read_fixture(fixture_name);
@@ -2522,18 +2948,24 @@ pub fn exa_plus_omf_theme() {
     let mut grid = Grid::new(
         56,
         235,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "exa_plus_omf_theme";
     let content = read_fixture(fixture_name);
@@ -2554,18 +2986,24 @@ pub fn scroll_up() {
     let mut grid = Grid::new(
         10,
         50,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2587,18 +3025,24 @@ pub fn scroll_down() {
     let mut grid = Grid::new(
         10,
         50,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2621,18 +3065,24 @@ pub fn scroll_up_with_line_wraps() {
     let mut grid = Grid::new(
         10,
         25,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2654,18 +3104,24 @@ pub fn scroll_down_with_line_wraps() {
     let mut grid = Grid::new(
         10,
         25,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2688,18 +3144,24 @@ pub fn scroll_up_decrease_width_and_scroll_down() {
     let mut grid = Grid::new(
         10,
         50,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2727,18 +3189,24 @@ pub fn scroll_up_increase_width_and_scroll_down() {
     let mut grid = Grid::new(
         10,
         25,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scrolling";
     let content = read_fixture(fixture_name);
@@ -2766,18 +3234,24 @@ fn saved_cursor_across_resize() {
     let mut grid = Grid::new(
         4,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut parse = |s, grid: &mut Grid| {
         vte_parser.feed(&mut *grid, &Vec::from(s));
@@ -2814,18 +3288,24 @@ fn saved_cursor_across_resize_longline() {
     let mut grid = Grid::new(
         4,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut parse = |s, grid: &mut Grid| {
         vte_parser.feed(&mut *grid, &Vec::from(s));
@@ -2855,18 +3335,24 @@ fn saved_cursor_across_resize_rewrap() {
     let mut grid = Grid::new(
         4,
         4 * 8,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let mut parse = |s, grid: &mut Grid| {
         vte_parser.feed(&mut *grid, &Vec::from(s));
@@ -2896,18 +3382,24 @@ pub fn move_cursor_below_scroll_region() {
     let mut grid = Grid::new(
         34,
         114,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "move_cursor_below_scroll_region";
     let content = read_fixture(fixture_name);
@@ -2928,18 +3420,24 @@ pub fn insert_wide_characters_in_existing_line() {
     let mut grid = Grid::new(
         21,
         86,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "chinese_characters_line_middle";
     let content = read_fixture(fixture_name);
@@ -2966,18 +3464,24 @@ pub fn full_screen_scroll_region_and_scroll_up() {
     let mut grid = Grid::new(
         54,
         80,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scroll_region_full_screen";
     let content = read_fixture(fixture_name);
@@ -3001,18 +3505,24 @@ pub fn ring_bell() {
     let mut grid = Grid::new(
         134,
         64,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "ring_bell";
     let content = read_fixture(fixture_name);
@@ -3033,18 +3543,24 @@ pub fn alternate_screen_change_size() {
     let mut grid = Grid::new(
         20,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "alternate_screen_change_size";
     let content = read_fixture(fixture_name);
@@ -3069,18 +3585,24 @@ pub fn fzf_fullscreen() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "fzf_fullscreen";
     let content = read_fixture(fixture_name);
@@ -3105,18 +3627,24 @@ pub fn replace_multiple_wide_characters_under_cursor() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "replace_multiple_wide_characters";
     let content = read_fixture(fixture_name);
@@ -3141,18 +3669,24 @@ pub fn replace_non_wide_characters_with_wide_characters() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "replace_non_wide_characters_with_wide_characters";
     let content = read_fixture(fixture_name);
@@ -3173,18 +3707,24 @@ pub fn scroll_down_ansi() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "scroll_down";
     let content = read_fixture(fixture_name);
@@ -3205,21 +3745,27 @@ pub fn ansi_capital_t() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "foo\u{1b}[14Tbar".as_bytes();
-    vte_parser.feed(&mut grid, &content);
+    vte_parser.feed(&mut grid, content);
     assert_snapshot!(format!("{:?}", grid));
 }
 
@@ -3236,21 +3782,27 @@ pub fn ansi_capital_s() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nfoo\u{1b}[14Sbar".as_bytes();
-    vte_parser.feed(&mut grid, &content);
+    vte_parser.feed(&mut grid, content);
     assert_snapshot!(format!("{:?}", grid));
 }
 
@@ -3267,26 +3819,32 @@ fn terminal_pixel_size_reports() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            height: 21,
-            width: 8,
-        }))),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        osc8_hyperlinks,
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                height: 21,
+                width: 8,
+            }))),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: osc8_hyperlinks,
+            arrow_fonts: debug,
+            styled_underlines: arrow_fonts,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: styled_underlines,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "terminal_pixel_size_reports";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
-    // CSI 14t and CSI 16t are forwarded to the host; Zellij no longer
+    // CSI 14t and CSI 16t are forwarded to the host; Tessera no longer
     // synthesises local replies from character_cell_size for these.
     assert!(grid.pending_messages_to_pty.is_empty());
     use crate::host_query::HostQuery;
@@ -3312,25 +3870,31 @@ fn terminal_pixel_size_reports_in_unsupported_terminals() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)), // in an unsupported terminal, we don't have this info
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let fixture_name = "terminal_pixel_size_reports";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
     // Forwarding is independent of character_cell_size availability —
     // the host terminal is authoritative for these queries regardless
-    // of what Zellij knows locally.
+    // of what Tessera knows locally.
     assert!(grid.pending_messages_to_pty.is_empty());
     use crate::host_query::HostQuery;
     assert_eq!(
@@ -3355,21 +3919,27 @@ pub fn ansi_csi_at_sign() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "foo\u{1b}[2D\u{1b}[2@".as_bytes();
-    vte_parser.feed(&mut grid, &content);
+    vte_parser.feed(&mut grid, content);
     assert_snapshot!(format!("{:?}", grid));
 }
 
@@ -3390,18 +3960,24 @@ pub fn sixel_images_are_reaped_when_scrolled_off() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store.clone(),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store: sixel_image_store.clone(),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let pane_content = read_fixture("sixel-image-500px.six");
     vte_parser.feed(&mut grid, &pane_content);
@@ -3479,18 +4055,24 @@ pub fn sixel_images_are_reaped_when_resetting() {
     let mut grid = Grid::new(
         51,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store.clone(),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store: sixel_image_store.clone(),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let pane_content = read_fixture("sixel-image-500px.six");
     vte_parser.feed(&mut grid, &pane_content);
@@ -3520,18 +4102,24 @@ pub fn sixel_image_in_alternate_buffer() {
     let mut grid = Grid::new(
         30,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store.clone(),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store: sixel_image_store.clone(),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
 
     let move_to_alternate_screen = "\u{1b}[?1049h";
@@ -3568,18 +4156,24 @@ pub fn sixel_with_image_scrolling_decsdm() {
     let mut grid = Grid::new(
         30,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
 
     // enter DECSDM
@@ -3629,23 +4223,29 @@ pub fn osc_4_background_query() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}]10;?\u{1b}\\";
     vte_parser.feed(&mut grid, content.as_bytes());
     // Post-refactor: OSC 10;? is forwarded to the host, not answered
-    // from Zellij's cached palette. pending_messages_to_pty must stay
+    // from Tessera's cached palette. pending_messages_to_pty must stay
     // empty.
     assert!(grid.pending_messages_to_pty.is_empty());
     let forwarded_string: String = grid
@@ -3669,18 +4269,24 @@ pub fn osc_4_foreground_query() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}]11;?\u{1b}\\";
     vte_parser.feed(&mut grid, content.as_bytes());
@@ -3708,18 +4314,24 @@ pub fn osc_4_color_query() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}]4;222;?\u{1b}\\";
     vte_parser.feed(&mut grid, content.as_bytes());
@@ -3746,18 +4358,24 @@ pub fn xtsmgraphics_color_register_count() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}[?1;1;S\u{1b}\\";
     vte_parser.feed(&mut grid, content.as_bytes());
@@ -3789,18 +4407,24 @@ pub fn xtsmgraphics_pixel_graphics_geometry() {
     let mut grid = Grid::new(
         51,
         97,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}[?2;1;S\u{1b}\\";
     vte_parser.feed(&mut grid, content.as_bytes());
@@ -3832,18 +4456,24 @@ pub fn cursor_hide_persists_through_alternate_screen() {
     let mut grid = Grid::new(
         30,
         112,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
 
     let hide_cursor = "\u{1b}[?25l";
@@ -3888,18 +4518,24 @@ fn table_ui_component() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "table-ui-component";
@@ -3921,18 +4557,24 @@ fn table_ui_component_with_coordinates() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "table-ui-component-with-coordinates";
@@ -3954,18 +4596,24 @@ fn ribbon_ui_component() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "ribbon-ui-component";
@@ -3987,18 +4635,24 @@ fn ribbon_ui_component_with_coordinates() {
     let mut grid = Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "ribbon-ui-component-with-coordinates";
@@ -4020,18 +4674,24 @@ fn nested_list_ui_component() {
     let mut grid = Grid::new(
         41,
         120,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "nested-list-ui-component";
@@ -4053,18 +4713,24 @@ fn nested_list_ui_component_with_coordinates() {
     let mut grid = Grid::new(
         41,
         120,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "nested-list-ui-component-with-coordinates";
@@ -4086,18 +4752,24 @@ fn text_ui_component() {
     let mut grid = Grid::new(
         41,
         120,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "text-ui-component";
@@ -4119,18 +4791,24 @@ fn text_ui_component_with_coordinates() {
     let mut grid = Grid::new(
         41,
         120,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     grid.ui_components_enabled = true;
     let fixture_name = "text-ui-component-with-coordinates";
@@ -4160,21 +4838,27 @@ fn cannot_escape_scroll_region() {
     let mut grid = Grid::new(
         41,
         120,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let content = "\u{1b}[1;42r\u{1b}[42;1HHi there!".as_bytes();
-    vte_parser.feed(&mut grid, &content);
+    vte_parser.feed(&mut grid, content);
     assert_snapshot!(format!("{:?}", grid));
 }
 
@@ -4193,18 +4877,24 @@ fn preserve_background_color_on_resize() {
     let mut grid = Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
 
     let mut parse = |s, grid: &mut Grid| {
@@ -4275,18 +4965,24 @@ fn create_grid_with_content(content: &str) -> Grid {
     let mut grid = Grid::new(
         20,
         80,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     vte_parser.feed(&mut grid, content.as_bytes());
     grid
@@ -4776,18 +5472,24 @@ fn osc_11_set_and_query_pane_default_bg() {
     let mut grid = Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
 
     // Set background via OSC 11
@@ -4798,7 +5500,7 @@ fn osc_11_set_and_query_pane_default_bg() {
 
     // Query background via OSC 11 — because a pane-scoped override is
     // in place, the query is short-circuited: apps inside the pane
-    // must see what Zellij is actually rendering, not the host
+    // must see what Tessera is actually rendering, not the host
     // terminal's bg. The reply uses xterm's canonical
     // `rgb:RRRR/GGGG/BBBB` form with each 8-bit channel widened by
     // repetition (0x00 → 0x0000, 0x1a → 0x1a1a, 0x3a → 0x3a3a).
@@ -4822,18 +5524,24 @@ fn osc_10_set_and_query_pane_default_fg() {
     let mut grid = Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
 
     // Set foreground via OSC 10
@@ -4865,18 +5573,24 @@ fn osc_110_111_reset_pane_default_colors() {
     let mut grid = Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
 
     // Set both fg and bg
@@ -4911,18 +5625,24 @@ fn osc_11_set_bg_produces_ansi_in_render_output() {
     let mut grid = Grid::new(
         5,
         10,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
 
     // Set background via OSC 11
@@ -5032,10 +5752,10 @@ fn clear_plugin_highlights_removes_highlights() {
         HighlightLayer::Hint,
     )];
     grid.set_plugin_regex_highlights(1, highlights, &Style::default());
-    assert!(grid.plugin_highlights.get(&1).is_some());
+    assert!(grid.plugin_highlights.contains_key(&1));
 
     grid.clear_plugin_highlights(1);
-    assert!(grid.plugin_highlights.get(&1).is_none());
+    assert!(!grid.plugin_highlights.contains_key(&1));
 }
 
 #[test]
@@ -5060,12 +5780,12 @@ fn multiple_plugins_highlights_independent() {
     grid.set_plugin_regex_highlights(1, h1, &Style::default());
     grid.set_plugin_regex_highlights(2, h2, &Style::default());
 
-    assert!(grid.plugin_highlights.get(&1).is_some());
-    assert!(grid.plugin_highlights.get(&2).is_some());
+    assert!(grid.plugin_highlights.contains_key(&1));
+    assert!(grid.plugin_highlights.contains_key(&2));
 
     grid.clear_plugin_highlights(1);
-    assert!(grid.plugin_highlights.get(&1).is_none());
-    assert!(grid.plugin_highlights.get(&2).is_some());
+    assert!(!grid.plugin_highlights.contains_key(&1));
+    assert!(grid.plugin_highlights.contains_key(&2));
 }
 
 #[test]
@@ -5176,18 +5896,24 @@ fn plugin_highlight_at_wrapped_line() {
     let mut grid = Grid::new(
         5,
         10,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     // Feed a long string that wraps: "abcdefghij" fills row 0, "klmnopqrst" fills row 1
     let content = "abcdefghijklmnopqrst";
@@ -5244,18 +5970,24 @@ fn combined_pattern_highlights_entries_on_wrapped_line() {
     let mut grid = Grid::new(
         5,
         10,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     let mut vte_parser = vt_parser::Parser::new();
     vte_parser.feed(&mut grid, "12345 abc.rs b.rs".as_bytes());
@@ -5397,18 +6129,24 @@ fn create_grid_with_scrollback() -> Grid {
     let mut grid = Grid::new(
         5,
         40,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     let mut parser = vt_parser::Parser::new();
     for i in 0..25 {
@@ -5488,18 +6226,24 @@ fn create_grid_with_colored_scrollback() -> Grid {
     let mut grid = Grid::new(
         5,
         40,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     let mut parser = vt_parser::Parser::new();
     for i in 0..25 {
@@ -5828,11 +6572,11 @@ fn row_text(row: &super::super::Row) -> String {
 }
 
 fn scrollback_texts(grid: &Grid) -> Vec<String> {
-    grid.lines_above.iter().map(|r| row_text(r)).collect()
+    grid.lines_above.iter().map(row_text).collect()
 }
 
 fn viewport_texts(grid: &Grid) -> Vec<String> {
-    grid.viewport.iter().map(|r| row_text(r)).collect()
+    grid.viewport.iter().map(row_text).collect()
 }
 
 fn create_grid_with_size_and_raw(rows: usize, cols: usize, content: &[u8]) -> Grid {
@@ -5842,20 +6586,26 @@ fn create_grid_with_size_and_raw(rows: usize, cols: usize, content: &[u8]) -> Gr
     let mut grid = Grid::new(
         rows,
         cols,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
-    vte_parser.feed(&mut grid, &content);
+    vte_parser.feed(&mut grid, content);
     grid
 }
 
@@ -6296,7 +7046,7 @@ fn row_without_scroll_has_no_bg_color() {
     );
 }
 
-// XTSAVE (CSI ? Pm s) and XTRESTORE (CSI ? Pm r) save and restore DEC private modes. Zellij
+// XTSAVE (CSI ? Pm s) and XTRESTORE (CSI ? Pm r) save and restore DEC private modes. Tessera
 // doesn't support them, so they must be ignored rather than run as SCOSC and DECSTBM (#6082).
 
 #[test]
@@ -6356,21 +7106,27 @@ fn new_grid_for_forwarding_test() -> Grid {
     Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            width: 8,
-            height: 16,
-        }))),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 8,
+                height: 16,
+            }))),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     )
 }
 
@@ -6409,7 +7165,7 @@ fn csi_16t_forwards_to_host_not_local() {
 
 #[test]
 fn csi_18t_still_answered_locally() {
-    // 18 reports Zellij's own text-area size in cells — Zellij is
+    // 18 reports Tessera's own text-area size in cells — Tessera is
     // authoritative for this, do NOT forward.
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6420,7 +7176,7 @@ fn csi_18t_still_answered_locally() {
 
 #[test]
 fn osc_11_set_stays_local() {
-    // OSC 11;<rgb> (set pane default bg) must stay local — Zellij needs
+    // OSC 11;<rgb> (set pane default bg) must stay local — Tessera needs
     // to track it for its own rendering.
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6468,10 +7224,10 @@ fn osc_10_query_without_override_forwards_to_host() {
 
 #[test]
 fn set_pane_default_colors_short_circuits_osc_queries() {
-    // The CLI path (`zellij action set-pane-color`) lands on
+    // The CLI path (`tessera action set-pane-color`) lands on
     // `Grid::set_pane_default_colors`. A later OSC 10/11 query must
     // read that override, not be forwarded — the entire point of the
-    // CLI override is that apps see the color Zellij is painting, not
+    // CLI override is that apps see the color Tessera is painting, not
     // the underlying host's.
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6512,9 +7268,9 @@ fn osc_11_override_short_circuits_only_the_overridden_channel() {
 
 #[test]
 fn csi_2026_dollar_p_stays_local() {
-    // DECRQM mode 2026 (synchronised output) is emulated by Zellij
+    // DECRQM mode 2026 (synchronised output) is emulated by Tessera
     // itself — never forwarded. The response is the DECRPM form
-    // `\x1b[?2026;2$y` (2 = "reset but recognised"; Zellij brackets its
+    // `\x1b[?2026;2$y` (2 = "reset but recognised"; Tessera brackets its
     // own frames, so individual panes are treated as "not enabled").
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6583,7 +7339,7 @@ fn a_synchronized_update_held_past_the_cap_releases_on_the_next_paint() {
 #[test]
 fn csi_2031_dollar_p_when_disabled_replies_reset() {
     // DECRQM mode 2031 (Application Theme Reporting) is per-pane state
-    // tracked locally by Zellij. With no prior `CSI ? 2031 h`, the mode
+    // tracked locally by Tessera. With no prior `CSI ? 2031 h`, the mode
     // is reset, so the DECRPM reply must report value=2.
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6619,7 +7375,7 @@ fn csi_2031_dollar_p_when_enabled_replies_set() {
 
 #[test]
 fn csi_22t_and_23t_stay_local() {
-    // CSI 22t / 23t manipulate the pane's title stack — Zellij owns
+    // CSI 22t / 23t manipulate the pane's title stack — Tessera owns
     // that state, so forwarding would route an app's push/pop to the
     // host's unrelated title stack instead of the visible pane title.
     // They produce no reply; both queues must stay empty after each.
@@ -6637,7 +7393,7 @@ fn csi_22t_and_23t_stay_local() {
         "22t produces no reply"
     );
 
-    // The push actually landed on Zellij's per-pane stack: restore it.
+    // The push actually landed on Tessera's per-pane stack: restore it.
     grid.set_title("different".to_string());
     parser.feed(&mut grid, b"\x1b[23;0t");
     assert!(
@@ -6670,7 +7426,7 @@ fn an_empty_osc_title_clears_the_title_instead_of_setting_an_empty_one() {
 
 #[test]
 fn osc_4_set_stays_local() {
-    // OSC 4;<index>;<rgb> writes to Zellij's in-memory palette; only
+    // OSC 4;<index>;<rgb> writes to Tessera's in-memory palette; only
     // the query form (`OSC 4;N;?`) ever forwards to the host.
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
@@ -6781,18 +7537,24 @@ fn new_grid_for_nested_frames() -> Grid {
     Grid::new(
         41,
         110,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     )
 }
 
@@ -7265,21 +8027,27 @@ fn new_kitty_grid(rows: usize, columns: usize) -> (Grid, Rc<RefCell<KittyImageSt
     let grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            width: 10,
-            height: 20,
-        }))),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        kitty_image_store.clone(),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 10,
+                height: 20,
+            }))),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: kitty_image_store.clone(),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     (grid, kitty_image_store)
 }
@@ -8634,15 +9402,13 @@ fn kitty_image_absolute_cell_row(grid: &Grid) -> isize {
 
 fn buffer_cell_row_of_canonical_line(grid: &Grid, canonical_index: usize) -> isize {
     let mut canonical_seen = 0usize;
-    let mut wrapped_row = 0isize;
-    for row in grid.lines_above.iter().chain(grid.viewport.iter()) {
+    for (wrapped_row, row) in (0isize..).zip(grid.lines_above.iter().chain(grid.viewport.iter())) {
         if row.is_canonical {
             if canonical_seen == canonical_index {
                 return wrapped_row;
             }
             canonical_seen += 1;
         }
-        wrapped_row += 1;
     }
     -1
 }
@@ -10022,18 +10788,24 @@ fn create_sized_grid_with_content(rows: usize, columns: usize, content: &str) ->
     let mut grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     vte_parser.feed(&mut grid, content.as_bytes());
     grid
@@ -10384,23 +11156,29 @@ fn grid_with_sixel_in_a_wrapped_line() -> (Grid, Rc<RefCell<SixelImageStore>>) {
     let mut grid = Grid::new(
         10,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            width: 8,
-            height: 21,
-        }))),
-        sixel_image_store.clone(),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 8,
+                height: 21,
+            }))),
+            sixel_image_store: sixel_image_store.clone(),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
-    feed_bytes(&mut grid, &vec![b'A'; 30]);
+    feed_bytes(&mut grid, &[b'A'; 30]);
     feed_bytes(&mut grid, b"\x1b[2;1H");
     feed_bytes(&mut grid, &read_fixture("sixel-image-100px.six"));
     (grid, sixel_image_store)
@@ -11152,18 +11930,24 @@ fn empty_grid(rows: usize, cols: usize, grapheme_mode: bool) -> Grid {
     let mut grid = Grid::new(
         rows,
         cols,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     grid.set_grapheme_mode_by_default(grapheme_mode);
     grid
@@ -11193,7 +11977,7 @@ fn bulk_text_path_matches_the_one_character_at_a_time_path() {
     }
     inputs.push((
         "tab-bar".into(),
-        b"\x1b[1;38;2;0;0;0;48;2;180;180;180m Zellij (session) \x1b[0m\x1b[38;5;2;48;5;0m Tab #1 \x1b[m +    https://example.com/x hfm mailto:a@b.c\x1b[K\r\n".repeat(5),
+        b"\x1b[1;38;2;0;0;0;48;2;180;180;180m Tessera (session) \x1b[0m\x1b[38;5;2;48;5;0m Tab #1 \x1b[m +    https://example.com/x hfm mailto:a@b.c\x1b[K\r\n".repeat(5),
     ));
     inputs.push((
         "mixed".into(),
@@ -11557,21 +12341,27 @@ fn hostile_output_grid(sixel_image_store: Rc<RefCell<SixelImageStore>>) -> Grid 
     Grid::new(
         24,
         80,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            width: 8,
-            height: 21,
-        }))),
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 8,
+                height: 21,
+            }))),
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     )
 }
 
@@ -11661,7 +12451,7 @@ fn oversized_xtgettcap_request_is_dropped() {
     let mut vte_parser = vt_parser::Parser::new();
     let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
     let mut sequence = b"\x1bP+q".to_vec();
-    sequence.extend(std::iter::repeat(b';').take(10_000));
+    sequence.extend(std::iter::repeat_n(b';', 10_000));
     sequence.extend_from_slice(b"\x1b\\");
     vte_parser.feed(&mut grid, &sequence);
     assert!(grid.pending_messages_to_pty.is_empty());
@@ -11678,18 +12468,24 @@ pub fn diagnostics_count_history_kept_aside_by_the_alternate_screen() {
     let mut grid = Grid::new(
         5,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     // 12 lines plus the cursor's empty line, in a 5-row viewport.
     for line in 1..=12 {
@@ -11732,18 +12528,24 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     let mut grid = Grid::new(
         5,
         20,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     // The limit is the default 10 000 lines in tests. 10 010 lines plus the
     // cursor's line, minus the 5-row viewport, is 10 006 lines of history.
@@ -11752,4 +12554,27 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     let diagnostics = grid.diagnostics();
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
+}
+
+#[test]
+fn nested_title_stack_restores_absent_and_present_titles_without_leaking() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    assert_eq!(grid.title, None);
+    for _ in 0..3 {
+        parser.feed(
+            &mut grid,
+            b"\x1b[22;0t\x1b]0;inner\x07\x1b[22;0t\x1b]0;deeper\x07",
+        );
+        assert_eq!(
+            grid.title_stack.len(),
+            2,
+            "an absent baseline must occupy a stack entry"
+        );
+        parser.feed(&mut grid, b"\x1b]0;\x07\x1b[23;0t");
+        assert_eq!(grid.title.as_deref(), Some("inner"));
+        parser.feed(&mut grid, b"\x1b]0;\x07\x1b[23;0t");
+        assert_eq!(grid.title, None);
+        assert!(grid.title_stack.is_empty());
+    }
 }

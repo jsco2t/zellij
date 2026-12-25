@@ -13,7 +13,6 @@ mod host_status;
 mod input_handler;
 mod keyboard_parser;
 mod nested_reannounce;
-#[cfg(feature = "web_server_capability")]
 pub mod remote_attach;
 mod server_launch;
 pub mod session_resolution;
@@ -21,8 +20,7 @@ mod stdin_ansi_parser;
 mod stdin_handler;
 #[cfg(windows)]
 mod stdin_handler_windows;
-#[cfg(feature = "web_server_capability")]
-pub mod web_client;
+mod terminal_title;
 
 use log::info;
 use std::io::{self, Write};
@@ -33,20 +31,14 @@ use zellij_utils::errors::FatalError;
 
 pub use server_launch::{launch_style, spawn_server, spawn_server_with, LaunchStyle, ServerLaunch};
 
-#[cfg(feature = "web_server_capability")]
 use futures_util::{SinkExt, StreamExt};
-#[cfg(feature = "web_server_capability")]
 use tokio_tungstenite::tungstenite::Message;
 
-#[cfg(feature = "web_server_capability")]
-use crate::web_client::control_message::{
-    WebClientToWebServerControlMessage, WebClientToWebServerControlMessagePayload,
-    WebServerToWebClientControlMessage,
+use crate::remote_attach::control_message::{
+    ClientToServerControlMessage, ClientToServerControlPayload, ServerToClientControlMessage,
 };
 
-#[cfg(feature = "web_server_capability")]
 static ASYNC_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-#[cfg(feature = "web_server_capability")]
 use std::sync::OnceLock;
 
 const ENTER_ALTERNATE_SCREEN: &str = "\u{1b}[?1049h";
@@ -100,7 +92,6 @@ impl OuterGraphemeClusterMode {
 ///
 /// The number of workers can be configured to any nonzero value. Passing zero or `None` will spawn
 /// one worker per physical CPU on the current machine.
-#[cfg(feature = "web_server_capability")]
 pub(crate) fn async_runtime(maybe_number_of_workers: Option<usize>) -> tokio::runtime::Handle {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => handle.clone(),
@@ -125,7 +116,7 @@ pub(crate) fn async_runtime(maybe_number_of_workers: Option<usize>) -> tokio::ru
             let runtime = ASYNC_RUNTIME.get_or_init(|| {
                 tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(number_of_workers)
-                    .thread_name("zellij client async-runtime")
+                    .thread_name("tessera client async-runtime")
                     .enable_all()
                     .build()
                     .expect("Failed to create tokio runtime")
@@ -209,7 +200,7 @@ pub(crate) enum ClientInstruction {
     Connected,
     Log(Vec<String>),
     LogError(Vec<String>),
-    SwitchSession(ConnectToSession),
+    SwitchSession(Box<ConnectToSession>),
     SetSynchronizedOutput(Option<SyncOutput>),
     UnblockCliPipeInput(()), // String -> pipe name
     CliPipeOutput((), ()),   // String -> pipe name, String -> output
@@ -240,7 +231,7 @@ impl From<ServerToClientMsg> for ClientInstruction {
             ServerToClientMsg::Log { lines } => ClientInstruction::Log(lines),
             ServerToClientMsg::LogError { lines } => ClientInstruction::LogError(lines),
             ServerToClientMsg::SwitchSession { connect_to_session } => {
-                ClientInstruction::SwitchSession(connect_to_session)
+                ClientInstruction::SwitchSession(Box::new(connect_to_session))
             },
             ServerToClientMsg::UnblockCliPipeInput { .. } => {
                 ClientInstruction::UnblockCliPipeInput(())
@@ -266,8 +257,6 @@ impl From<ServerToClientMsg> for ClientInstruction {
             ServerToClientMsg::PaneRenderUpdate { .. } => ClientInstruction::UnblockInputThread,
             ServerToClientMsg::SubscribedPaneClosed { .. } => ClientInstruction::UnblockInputThread,
             ServerToClientMsg::SessionEvent { .. } => ClientInstruction::UnblockInputThread,
-            ServerToClientMsg::SetSoftKeyboard { .. } => ClientInstruction::UnblockInputThread,
-            ServerToClientMsg::MobileState { .. } => ClientInstruction::UnblockInputThread,
             ServerToClientMsg::HostTerminalThemeChanged { .. } => {
                 ClientInstruction::UnblockInputThread
             },
@@ -400,7 +389,7 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
                 ""
             };
             let rendered = format!(
-                "{}{}{}{}{}{}{}\r\n{}\n",
+                "{}{}{}{}{}{}{}{}\r\n{}\n",
                 kitty_exit,
                 DISABLE_BRACKETED_PASTE,
                 DISABLE_HOST_THEME_NOTIFY,
@@ -408,8 +397,10 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
                 EXIT_ALTERNATE_SCREEN,
                 RESET_STYLE,
                 SHOW_CURSOR,
+                terminal_title::RESTORE,
                 message
             );
+            terminal_title::disarm();
             let mut stdout = io::stdout();
             let _ = stdout.write_all(rendered.as_bytes());
             let _ = stdout.flush();
@@ -543,9 +534,8 @@ impl ClientInfo {
         }
     }
     pub fn set_layout_info(&mut self, new_layout_info: LayoutInfo) {
-        match self {
-            ClientInfo::New(_, layout_info, _, _) => *layout_info = Some(new_layout_info),
-            _ => {},
+        if let ClientInfo::New(_, layout_info, _, _) = self {
+            *layout_info = Some(new_layout_info)
         }
     }
     pub fn set_cwd(&mut self, new_cwd: PathBuf) {
@@ -556,9 +546,8 @@ impl ClientInfo {
         }
     }
     pub fn set_initial_panes(&mut self, new_initial_panes: Vec<CommandOrPlugin>) {
-        match self {
-            ClientInfo::New(_, _, _, initial_panes) => *initial_panes = Some(new_initial_panes),
-            _ => {},
+        if let ClientInfo::New(_, _, _, initial_panes) = self {
+            *initial_panes = Some(new_initial_panes)
         }
     }
 }
@@ -584,7 +573,6 @@ pub(crate) enum InputInstruction {
     Exit,
 }
 
-#[cfg(feature = "web_server_capability")]
 pub async fn run_remote_client_terminal_loop(
     os_input: Box<dyn ClientOsApi>,
     mut connections: remote_attach::WebSocketConnections,
@@ -594,20 +582,20 @@ pub async fn run_remote_client_terminal_loop(
     use crate::os_input_output::{AsyncSignals, AsyncStdin};
 
     let synchronised_output = match os_input.env_variable("TERM").as_deref() {
-        Some("alacritty") => Some(SyncOutput::DCS),
+        Some("alacritty") => Some(SyncOutput::Dcs),
         _ => None,
     };
 
     let mut async_stdin: Box<dyn AsyncStdin> = os_input.get_async_stdin_reader();
     let mut async_signals: Box<dyn AsyncSignals> = os_input
         .get_async_signal_listener()
-        .map_err(|e| RemoteClientError::IoError(e))?;
+        .map_err(RemoteClientError::IoError)?;
 
     let create_resize_message = |size: Size| {
         Message::Text(
-            serde_json::to_string(&WebClientToWebServerControlMessage {
+            serde_json::to_string(&ClientToServerControlMessage {
                 web_client_id: connections.web_client_id.clone(),
-                payload: WebClientToWebServerControlMessagePayload::TerminalResize(size),
+                payload: ClientToServerControlPayload::TerminalResize(size),
             })
             .unwrap()
             .into(),
@@ -652,9 +640,9 @@ pub async fn run_remote_client_terminal_loop(
                                 },
                                 Some(_) => {
                                     let control_msg = Message::Text(
-                                        serde_json::to_string(&WebClientToWebServerControlMessage {
+                                        serde_json::to_string(&ClientToServerControlMessage {
                                             web_client_id: connections.web_client_id.clone(),
-                                            payload: WebClientToWebServerControlMessagePayload::NestedSessionFrameFromHost {
+                                            payload: ClientToServerControlPayload::NestedSessionFrameFromHost {
                                                 payload_bytes,
                                             },
                                         })
@@ -768,7 +756,7 @@ pub async fn run_remote_client_terminal_loop(
                         break;
                     }
                     None => {
-                        log::error!("Received empty message from web server");
+                        log::error!("Received empty message from remote server");
                         break;
                     }
                     _ => {}
@@ -778,44 +766,44 @@ pub async fn run_remote_client_terminal_loop(
             control_msg = connections.control_ws.next() => {
                 match control_msg {
                     Some(Ok(Message::Text(msg))) => {
-                        let deserialized_msg: Result<WebServerToWebClientControlMessage, _> =
+                        let deserialized_msg: Result<ServerToClientControlMessage, _> =
                             serde_json::from_str(&msg);
                         match deserialized_msg {
-                            Ok(WebServerToWebClientControlMessage::SetConfig(..)) => {
+                            Ok(ServerToClientControlMessage::SetConfig(..)) => {
                                 // no-op
                             }
-                            Ok(WebServerToWebClientControlMessage::QueryTerminalSize) => {
+                            Ok(ServerToClientControlMessage::QueryTerminalSize) => {
                                 let new_size = os_input.get_terminal_size();
                                 if let Err(e) = connections.control_ws.send(create_resize_message(new_size)).await {
                                     log::error!("Failed to send resize message: {}", e);
                                 }
                             }
-                            Ok(WebServerToWebClientControlMessage::Log { lines }) => {
+                            Ok(ServerToClientControlMessage::Log { lines }) => {
                                 for line in lines {
                                     log::info!("{}", line);
                                 }
                             }
-                            Ok(WebServerToWebClientControlMessage::LogError { lines }) => {
+                            Ok(ServerToClientControlMessage::LogError { lines }) => {
                                 for line in lines {
                                     log::error!("{}", line);
                                 }
                             }
-                            Ok(WebServerToWebClientControlMessage::SwitchedSession{ .. }) => {
+                            Ok(ServerToClientControlMessage::SwitchedSession{ .. }) => {
                                 // no-op
                             }
-                            Ok(WebServerToWebClientControlMessage::SetSoftKeyboard{ .. }) => {
+                            Ok(ServerToClientControlMessage::SetSoftKeyboard{ .. }) => {
                                 // no-op
                             }
-                            Ok(WebServerToWebClientControlMessage::MobileState{ .. }) => {
+                            Ok(ServerToClientControlMessage::MobileState{ .. }) => {
                                 // no-op
                             }
-                            Ok(WebServerToWebClientControlMessage::HostTerminalThemeChanged{ .. }) => {
+                            Ok(ServerToClientControlMessage::HostTerminalThemeChanged{ .. }) => {
                             }
-                            Ok(WebServerToWebClientControlMessage::ForwardQueryToHost{ .. }) => {
+                            Ok(ServerToClientControlMessage::ForwardQueryToHost{ .. }) => {
                             }
-                            Ok(WebServerToWebClientControlMessage::Exit{ .. }) => {
+                            Ok(ServerToClientControlMessage::Exit{ .. }) => {
                             }
-                            Ok(WebServerToWebClientControlMessage::NestedSessionFrame { payload_bytes }) => {
+                            Ok(ServerToClientControlMessage::NestedSessionFrame { payload_bytes }) => {
                                 if host_contacted.load(std::sync::atomic::Ordering::Relaxed) {
                                     let mut stdout = os_input.get_stdout_writer();
                                     let _ = stdout.write_all(&nested_session::encode_frame_from_payload(&payload_bytes));
@@ -846,18 +834,20 @@ pub async fn run_remote_client_terminal_loop(
     Ok(None)
 }
 
-#[cfg(feature = "web_server_capability")]
 pub fn start_remote_client(
     os_input: Box<dyn ClientOsApi>,
     remote_session_url: &str,
-    token: Option<String>,
-    remember: bool,
-    forget: bool,
-    ca_cert: Option<std::path::PathBuf>,
-    insecure: bool,
+    options: RemoteClientOptions,
     async_worker_tasks: Option<usize>,
 ) -> Result<Option<ConnectToSession>, RemoteClientError> {
-    info!("Starting Zellij client!");
+    let RemoteClientOptions {
+        token,
+        remember,
+        forget,
+        ca_cert,
+        insecure,
+    } = options;
+    info!("Starting Tessera client!");
 
     let remote_session_name = remote_session_url
         .trim_end_matches('/')
@@ -871,25 +861,26 @@ pub fn start_remote_client(
     let connections = remote_attach::attach_to_remote_session(
         runtime.clone(),
         remote_session_url,
-        token,
-        remember,
-        forget,
-        ca_cert.as_deref(),
-        insecure,
+        crate::remote_attach::RemoteAttachOptions {
+            token,
+            remember,
+            forget,
+            ca_cert: ca_cert.as_deref(),
+            insecure,
+            prompting: remote_attach::Prompting::Interactive,
+        },
         remote_attach::ClientDeclaration::default(),
-        remote_attach::Prompting::Interactive,
     )?;
 
     run_remote_session(os_input, connections, remote_session_name, runtime, None)
 }
 
-#[cfg(feature = "web_server_capability")]
 pub fn start_remote_client_switch(
     os_input: Box<dyn ClientOsApi>,
     target: &ConnectToSession,
     async_worker_tasks: Option<usize>,
 ) -> Result<Option<ConnectToSession>, RemoteClientError> {
-    info!("Switching to a remote Zellij session");
+    info!("Switching to a remote Tessera session");
     let return_to = target.way_back();
     let Some(server_url) = target.remote_url.clone() else {
         return Ok(return_to);
@@ -937,7 +928,6 @@ pub fn start_remote_client_switch(
     run_remote_session(os_input, connections, session, runtime, return_to)
 }
 
-#[cfg(feature = "web_server_capability")]
 fn run_remote_session(
     mut os_input: Box<dyn ClientOsApi>,
     connections: remote_attach::WebSocketConnections,
@@ -948,6 +938,7 @@ fn run_remote_session(
     os_input.unset_raw_mode().unwrap();
 
     let mut stdout = os_input.get_stdout_writer();
+    terminal_title::begin(&mut *stdout).unwrap();
     stdout.write_all(ENTER_ALTERNATE_SCREEN.as_bytes()).unwrap();
     stdout
         .write_all(CLEAR_CLIENT_TERMINAL_ATTRIBUTES.as_bytes())
@@ -1005,6 +996,7 @@ fn run_remote_session(
         os_input.unset_raw_mode().unwrap();
         os_input.restore_console_mode();
         let error = terminal_teardown_message(&e, full_screen_ws.rows, false, false);
+        terminal_title::disarm();
         let mut stdout = os_input.get_stdout_writer();
         stdout.write_all(error.as_bytes()).unwrap();
         stdout.flush().unwrap();
@@ -1016,12 +1008,14 @@ fn run_remote_session(
         std::process::exit(exit_status);
     };
 
-    runtime.block_on(run_remote_client_terminal_loop(
+    if let Err(error) = runtime.block_on(run_remote_client_terminal_loop(
         os_input.clone(),
         connections,
         Some(remote_session_name.clone()),
         host_contacted.clone(),
-    ))?;
+    )) {
+        reset_controlling_terminal_state(error.to_string(), 1);
+    }
 
     if says_goodbye_to_host(
         host_contacted.load(std::sync::atomic::Ordering::Relaxed),
@@ -1034,7 +1028,7 @@ fn run_remote_session(
         let _ = stdout.flush();
     }
 
-    let exit_msg = String::from("Bye from Zellij!");
+    let exit_msg = String::from("Bye from Tessera!");
 
     if reconnect_to_session.is_none() {
         reset_controlling_terminal_state(exit_msg, 0);
@@ -1060,11 +1054,13 @@ pub fn first_message(
     config_options: &Options,
     terminal_window_size: Size,
     host_terminal_env: std::collections::BTreeMap<String, String>,
-    tab_position_to_focus: Option<usize>,
-    pane_id_to_focus: Option<(u32, bool)>,
-    switch_context: Option<zellij_utils::session_history::SwitchContext>,
+    focus: SessionFocus,
 ) -> Handshake {
-    let is_web_client = false;
+    let SessionFocus {
+        tab_position_to_focus,
+        pane_id_to_focus,
+        switch_context,
+    } = focus;
     let layout_from_cli_args = |config_options: &Options| {
         if let Some(layout_string) = &cli_args.layout_string {
             Some(LayoutInfo::Stringified(layout_string.clone()))
@@ -1124,14 +1120,12 @@ pub fn first_message(
                 pane_to_focus: pane_id_to_focus.map(|(pane_id, is_plugin)| {
                     zellij_utils::ipc::PaneReference { pane_id, is_plugin }
                 }),
-                is_web_client,
             },
             starts_server: false,
         },
         ClientInfo::Watch(..) => Handshake {
             message: ClientToServerMsg::AttachWatcherClient {
                 terminal_size: terminal_window_size,
-                is_web_client,
             },
             starts_server: false,
         },
@@ -1147,7 +1141,6 @@ pub fn first_message(
                     cwd.clone(),
                     None,
                 ),
-                is_web_client,
             },
             starts_server: true,
         },
@@ -1162,7 +1155,6 @@ pub fn first_message(
                     layout_cwd.clone(),
                     initial_panes.clone(),
                 ),
-                is_web_client,
             },
             starts_server: true,
         },
@@ -1176,20 +1168,26 @@ pub(crate) fn says_goodbye_to_host(host_contacted: bool, switching_sessions: boo
 pub fn start_client(
     mut os_input: Box<dyn ClientOsApi>,
     cli_args: CliArgs,
-    config: Config,          // saved to disk (or default?)
-    config_options: Options, // CLI options merged into (getting priority over) saved config options
+    config: Config,
+    config_options: Options,
     info: ClientInfo,
-    tab_position_to_focus: Option<usize>,
-    pane_id_to_focus: Option<(u32, bool)>, // (pane_id, is_plugin)
-    is_a_reconnect: bool,
-    start_detached_and_exit: bool,
-    switch_context: Option<zellij_utils::session_history::SwitchContext>,
+    startup: ClientStartup,
 ) -> Option<ConnectToSession> {
+    let ClientStartup {
+        focus,
+        is_a_reconnect,
+        start_detached_and_exit,
+    } = startup;
+    let SessionFocus {
+        tab_position_to_focus,
+        pane_id_to_focus,
+        switch_context,
+    } = focus;
     if start_detached_and_exit {
         start_server_detached(os_input, cli_args, config, config_options, info);
         return None;
     }
-    info!("Starting Zellij client!");
+    info!("Starting Tessera client!");
 
     let reminders = zellij_utils::desktop_integration::ReminderContext {
         show_startup_tips: config_options.show_startup_tips.unwrap_or(true),
@@ -1198,7 +1196,6 @@ pub fn start_client(
             zellij_utils::input::cli_assets::DESKTOP_TERMINAL_ENV_KEY,
         )
         .is_some(),
-        web_client: false,
     };
     let own_session_name = info.get_session_name().to_owned();
     if let Some(message) = sock_dir_ipc_pipe_length_error(&ZELLIJ_SOCK_DIR) {
@@ -1215,6 +1212,10 @@ pub fn start_client(
         .unwrap_or(true);
     let mut reconnect_to_session = None;
     os_input.unset_raw_mode().unwrap();
+
+    // A reconnect keeps the same terminal and saved baseline. Remote sessions
+    // also use this process-level ownership rather than pushing another title.
+    terminal_title::begin(&mut *os_input.get_stdout_writer()).unwrap();
 
     if !is_a_reconnect {
         // we don't do this for a reconnect because our controlling terminal already has the
@@ -1256,9 +1257,11 @@ pub fn start_client(
         &config_options,
         full_screen_ws,
         host_terminal_env(),
-        tab_position_to_focus,
-        pane_id_to_focus,
-        switch_context,
+        crate::SessionFocus {
+            tab_position_to_focus,
+            pane_id_to_focus,
+            switch_context,
+        },
     );
 
     envs::set_session_name(own_session_name.clone());
@@ -1271,12 +1274,12 @@ pub fn start_client(
     };
 
     if starts_server {
-        if let Err(e) = os_input.spawn_server(&*ipc_pipe, cli_args.debug) {
+        if let Err(e) = os_input.spawn_server(&ipc_pipe, cli_args.debug) {
             exit_after_startup_error(Some(terminal_teardown), spawn_server_error_message(e));
         }
     }
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
+    if let Err(e) = os_input.connect_to_server(&ipc_pipe) {
         exit_after_startup_error(Some(terminal_teardown), connect_error_message(e));
     }
     os_input.send_to_server(first_msg);
@@ -1359,7 +1362,7 @@ pub fn start_client(
             }
         });
 
-    // Apps running inside Zellij panes can issue a whitelisted set
+    // Apps running inside Tessera panes can issue a whitelisted set
     // of queries to the host terminal (bg/fg colour, palette
     // registers, window pixel dimensions). Each query opens a
     // "forward slot" on the client: we write the query + a
@@ -1388,11 +1391,13 @@ pub fn start_client(
             move || {
                 input_loop(
                     os_input,
-                    config,
-                    config_options,
+                    crate::input_handler::InputHandlerSettings {
+                        config,
+                        options: config_options,
+                        mode: default_mode,
+                    },
                     command_is_executing,
                     send_client_instructions,
-                    default_mode,
                     receive_input_instructions,
                     nested_reannounce,
                 )
@@ -1467,13 +1472,13 @@ pub fn start_client(
                         }
                     },
                     Err(IpcReceiveError::Disconnected) => {
-                        log::error!("Lost connection to the Zellij server");
+                        log::error!("Lost connection to the Tessera server");
                         send_client_instructions
                             .send(ClientInstruction::UnblockInputThread)
                             .unwrap();
                         send_client_instructions
                             .send(ClientInstruction::Error(
-                                "Lost connection to the Zellij server".to_string(),
+                                "Lost connection to the Tessera server".to_string(),
                             ))
                             .unwrap();
                         break;
@@ -1515,6 +1520,7 @@ pub fn start_client(
             false,
             include_grapheme_cluster_exit,
         );
+        terminal_title::disarm();
         let mut stdout = os_input.get_stdout_writer();
         let _ = stdout.write_all(error.as_bytes());
         let _ = stdout.flush();
@@ -1524,7 +1530,7 @@ pub fn start_client(
     let mut exit_msg = String::new();
     let mut host_status_writer = host_status::HostStatusWriter::default();
     let mut synchronised_output = match os_input.env_variable("TERM").as_deref() {
-        Some("alacritty") => Some(SyncOutput::DCS),
+        Some("alacritty") => Some(SyncOutput::Dcs),
         _ => None,
     };
     let mut outer_grapheme_cluster_mode = OuterGraphemeClusterMode::default();
@@ -1576,7 +1582,7 @@ pub fn start_client(
                 }
             },
             ClientInstruction::SwitchSession(connect_to_session) => {
-                reconnect_to_session = Some(connect_to_session);
+                reconnect_to_session = Some(*connect_to_session);
                 os_input.send_to_server(ClientToServerMsg::ClientExited);
                 break;
             },
@@ -1690,13 +1696,13 @@ pub fn start_client(
                     },
                 );
             },
-            ClientInstruction::EmitNestedSessionFrame(payload_bytes) => {
-                if nested_reannounce.host_contacted() {
-                    let frame = nested_session::encode_frame_from_payload(&payload_bytes);
-                    let mut out = os_input.get_stdout_writer();
-                    let _ = out.write_all(&frame);
-                    let _ = out.flush();
-                }
+            ClientInstruction::EmitNestedSessionFrame(payload_bytes)
+                if nested_reannounce.host_contacted() =>
+            {
+                let frame = nested_session::encode_frame_from_payload(&payload_bytes);
+                let mut out = os_input.get_stdout_writer();
+                let _ = out.write_all(&frame);
+                let _ = out.flush();
             },
             ClientInstruction::HostProgramStatus(status) => {
                 if let Some(sequence) = host_status_writer.update(status) {
@@ -1747,7 +1753,6 @@ pub fn start_client(
             false,
             outer_grapheme_cluster_mode.is_enabled(),
         );
-
         let exit_drain_timeout = if nested_reannounce.host_contacted() {
             NESTED_EXIT_DRAIN_TIMEOUT
         } else {
@@ -1763,6 +1768,7 @@ pub fn start_client(
         let _ = os_input.unset_raw_mode();
         os_input.restore_console_mode();
         let mut stdout = os_input.get_stdout_writer();
+        terminal_title::disarm();
         let _ = stdout.write_all(goodbye_message.as_bytes());
         if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
             if let Some(line) = exit_line_once(&reminders) {
@@ -1823,17 +1829,12 @@ pub fn start_server_detached(
             let ipc_pipe = create_ipc_pipe(&name, None);
             os_input.update_session_name(name);
 
-            if let Err(e) = os_input.spawn_server(&*ipc_pipe, cli_args.debug) {
+            if let Err(e) = os_input.spawn_server(&ipc_pipe, cli_args.debug) {
                 exit_after_startup_error(None, spawn_server_error_message(e));
             }
 
-            let is_web_client = false;
-
             (
-                ClientToServerMsg::FirstClientConnected {
-                    cli_assets,
-                    is_web_client,
-                },
+                ClientToServerMsg::FirstClientConnected { cli_assets },
                 ipc_pipe,
             )
         },
@@ -1879,16 +1880,12 @@ pub fn start_server_detached(
             let ipc_pipe = create_ipc_pipe(&name, None);
             os_input.update_session_name(name);
 
-            if let Err(e) = os_input.spawn_server(&*ipc_pipe, cli_args.debug) {
+            if let Err(e) = os_input.spawn_server(&ipc_pipe, cli_args.debug) {
                 exit_after_startup_error(None, spawn_server_error_message(e));
             }
-            let is_web_client = false;
 
             (
-                ClientToServerMsg::FirstClientConnected {
-                    cli_assets,
-                    is_web_client,
-                },
+                ClientToServerMsg::FirstClientConnected { cli_assets },
                 ipc_pipe,
             )
         },
@@ -1898,7 +1895,7 @@ pub fn start_server_detached(
         },
     };
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
+    if let Err(e) = os_input.connect_to_server(&ipc_pipe) {
         eprintln!("{}", connect_error_message(e));
         std::process::exit(1);
     }
@@ -1938,7 +1935,7 @@ fn exit_line_once(
 
 fn exit_line() -> String {
     let name = zellij_utils::distribution::name();
-    let mut line = format!("Zellij can also run as its own app: {} terminal\n", name);
+    let mut line = format!("Tessera can also run as its own app: {} terminal\n", name);
     if launcher_missing() {
         line.push_str(&format!(
             "Add it to your app menu with: {} setup --install-desktop-entry\n",
@@ -2019,7 +2016,7 @@ fn terminal_teardown_message(
         ""
     };
     format!(
-        "{}{}{}{}{}{}{}{}{}{}\n",
+        "{}{}{}{}{}{}{}{}{}{}{}\n",
         kitty_exit,
         DISABLE_BRACKETED_PASTE,
         DISABLE_HOST_THEME_NOTIFY,
@@ -2028,6 +2025,7 @@ fn terminal_teardown_message(
         EXIT_ALTERNATE_SCREEN,
         RESET_STYLE,
         SHOW_CURSOR,
+        terminal_title::RESTORE,
         goto_start_of_last_line,
         message
     )
@@ -2035,3 +2033,23 @@ fn terminal_teardown_message(
 
 #[cfg(test)]
 mod unit;
+
+pub struct SessionFocus {
+    pub tab_position_to_focus: Option<usize>,
+    pub pane_id_to_focus: Option<(u32, bool)>,
+    pub switch_context: Option<zellij_utils::session_history::SwitchContext>,
+}
+
+pub struct ClientStartup {
+    pub focus: SessionFocus,
+    pub is_a_reconnect: bool,
+    pub start_detached_and_exit: bool,
+}
+
+pub struct RemoteClientOptions {
+    pub token: Option<String>,
+    pub remember: bool,
+    pub forget: bool,
+    pub ca_cert: Option<std::path::PathBuf>,
+    pub insecure: bool,
+}

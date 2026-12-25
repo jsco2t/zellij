@@ -3001,9 +3001,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
-== width 108
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  ...   │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllm.....nn│
+== width 114
+ 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  ...      │
+   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjkllllllllllm.....nnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3021,8 +3021,8 @@ m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
 == width 126
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  ...      │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllmjjjkllllllllllm.....nnnnn│
+ 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  ...    │
+   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjkllllllllllmjjjklllllllllm.....nnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3040,8 +3040,8 @@ m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
 == width 138
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  ...    │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllmjjjkllllllllllmjjjklllllllllm.....nnn│
+ 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  ...  │
+   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllm.....n│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3059,8 +3059,8 @@ m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
 == width 150
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  ...  │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllm.....n│
+ 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  a  About  ...  │
+   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllmjjjklllllllm.....n│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3078,8 +3078,8 @@ m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
 == width 162
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  a  About  ...  │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllmjjjklllllllm.....n│
+ 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  a  About  ENTER  Select  │
+   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllmjjjklllllllmjjjjjjjkllllllllmn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3096,28 +3096,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: bg=text_unselected.bg
 
-== width 174
- 0 │ Ctrl + <o> SESSION   n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  a  About  ENTER  Select  │
-   │aaaaaaabcddeddddddddddfghijjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllmjjjklllllllmjjjkllllllllllmjjjklllllllllmjjjklllllllllmjjjklllllllmjjjjjjjkllllllllmn│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.bg bg=text_unselected.bg
-c: fg=text_unselected.bg bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-f: fg=ribbon_selected.bg bg=text_unselected.bg bold
-g: fg=ribbon_selected.base bg=text_unselected.e0 bold
-h: fg=text_unselected.e0 bg=text_unselected.e0 bold
-i: fg=text_unselected.e0 bg=ribbon_selected.base bold
-j: fg=text_unselected.e2 bg=text_unselected.bg bold
-k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-n: bg=text_unselected.bg
-
-== width 210
- 0 │ Ctrl + <o> SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane      │
-   │aaaaaaabcddeddddddddddfghijjjklllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllllllllllmjjjklllllllmjjjkllllllllllmjjjkllllllllllllllllmjjjkllllllllllllllllmjjjklllllllmjjjjjjjklllllllllllllmnnnnn│
+== width 198
+ 0 │ Ctrl + <o> SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane      │
+   │aaaaaaabcddeddddddddddfghijjjklllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllllllllllmjjjkllllllllllmjjjkllllllllllllllllmjjjkllllllllllllllllmjjjklllllllmjjjjjjjklllllllllllllmnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -3231,8 +3212,8 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
 == width 96
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  ...     │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhh.....iiii│
+ 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  ...  │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhhhh.....i│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -3245,8 +3226,8 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
 == width 108
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  ...    │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhggghhhhhhhhhh.....iii│
+ 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  ...  │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhhhhggghhhhhhhhh.....i│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -3259,8 +3240,8 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
 == width 120
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  ...    │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhggghhhhhhhhhhggghhhhhhhhh.....iii│
+ 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  ...  │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhh.....i│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -3273,8 +3254,8 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
 == width 132
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  ...    │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhh.....iii│
+ 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  a  About  ...    │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhhggghhhhhhh.....iii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -3287,8 +3268,8 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
 == width 144
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  a  About  ...      │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhhggghhhhhhh.....iiiii│
+ 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  c  Settings  l  Layouts  p  Plugins  a  About  ENTER  Select      │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhhggghhhhhhhggggggghhhhhhhhiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
@@ -3300,23 +3281,9 @@ g: fg=text_unselected.e2 bg=text_unselected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 i: bg=text_unselected.bg
 
-== width 150
- 0 │ Ctrl +  <o> SESSION     n  Next  i  Inbox  d  Detach  r  Rename  w  Manager  s  Share  c  Settings  l  Layouts  p  Plugins  a  About  ENTER  Select  │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhggghhhhhhhggghhhhhhhhhhggghhhhhhhhhggghhhhhhhhhggghhhhhhhggggggghhhhhhhhi│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-c: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.base bg=text_unselected.e0 bold
-e: fg=text_unselected.e0 bg=text_unselected.e0 bold
-f: fg=text_unselected.e0 bg=ribbon_selected.base bold
-g: fg=text_unselected.e2 bg=text_unselected.bg bold
-h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-i: bg=text_unselected.bg
-
-== width 186
- 0 │ Ctrl +  <o> SESSION     n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane      │
-   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhhhhhhhhhggghhhhhhhggghhhhhhhhhhggghhhhhhhhhhhhhhhhggghhhhhhhhhhhhhhhhggghhhhhhhggggggghhhhhhhhhhhhhiiiii│
+== width 174
+ 0 │ Ctrl +  <o> SESSION     n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane    │
+   │aaaaaaaabbcbbbbbbbbbbdefggghhhhhhhhhhhggghhhhhhhggghhhhhhhhggghhhhhhhhggghhhhhhhhhhhhhhhhhggghhhhhhhhhhggghhhhhhhhhhhhhhhhggghhhhhhhhhhhhhhhhggghhhhhhhggggggghhhhhhhhhhhhhiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_selected.base bg=ribbon_selected.bg bold

@@ -355,8 +355,8 @@ impl ScreenBuffer {
                 (self.cursor.y as usize).min(self.rows.saturating_sub(1)),
             )
         });
-        for index in 0..written.len() {
-            self.recount_blinking(written[index].line);
+        for row in &written {
+            self.recount_blinking(row.line);
         }
 
         Ok(Applied {

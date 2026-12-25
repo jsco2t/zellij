@@ -51,18 +51,24 @@ impl Stores {
         let mut grid = Grid::new(
             rows,
             cols,
-            Rc::new(RefCell::new(Default::default())),
-            Rc::new(RefCell::new(HashMap::new())),
-            self.links.clone(),
-            self.cell_size.clone(),
-            self.sixels.clone(),
-            self.kitty.clone(),
-            ZellijStyle::default(),
-            false,
-            true,
-            true,
-            true,
-            false,
+            zellij_server::panes::grid::GridResources {
+                terminal_emulator_colors: Rc::new(RefCell::new(Default::default())),
+                terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+                link_handler: self.links.clone(),
+                character_cell_size: self.cell_size.clone(),
+                sixel_image_store: self.sixels.clone(),
+                kitty_image_store: self.kitty.clone(),
+            },
+            zellij_server::panes::grid::GridAppearance {
+                style: ZellijStyle::default(),
+                debug: false,
+                arrow_fonts: true,
+                styled_underlines: true,
+            },
+            zellij_server::panes::grid::GridProtocols {
+                osc8_hyperlinks: true,
+                explicitly_disable_kitty_keyboard_protocol: false,
+            },
         );
         grid.ui_components_enabled = true;
         grid
@@ -255,22 +261,26 @@ impl Emitter {
             )
         };
         let mut output = Output::new(
-            self.stores.sixels.clone(),
-            self.stores.cell_size.clone(),
-            true,
-            true,
-            self.stores.kitty.clone(),
-            Rc::new(RefCell::new(HashMap::from([(
-                CLIENT,
-                KittyHostCapability {
-                    graphics: true,
-                    zlib: false,
-                },
-            )]))),
-            Rc::new(RefCell::new(HashMap::new())),
-            kitty_state,
-            Rc::new(RefCell::new(HashMap::from([(CLIENT, true)]))),
-            structured_clients,
+            zellij_server::output::OutputResources {
+                sixel_image_store: self.stores.sixels.clone(),
+                character_cell_size: self.stores.cell_size.clone(),
+                kitty_image_store: self.stores.kitty.clone(),
+                kitty_host_capabilities: Rc::new(RefCell::new(HashMap::from([(
+                    CLIENT,
+                    KittyHostCapability {
+                        graphics: true,
+                        zlib: false,
+                    },
+                )]))),
+                kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+                kitty_host_state: kitty_state,
+                sixel_host_capabilities: Rc::new(RefCell::new(HashMap::from([(CLIENT, true)]))),
+                structured_render_clients: structured_clients,
+            },
+            zellij_server::output::OutputCapabilities {
+                styled_underlines: true,
+                osc8_hyperlinks: true,
+            },
         );
         output.add_clients(&HashSet::from([CLIENT]), self.stores.links.clone(), None);
         output

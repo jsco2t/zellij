@@ -106,12 +106,12 @@ fn stopped(name: &str) -> String {
 fn refusal(name: &str, state: &str, attach_does: &str) -> String {
     format!(
         "The session \"{name}\" {state}.\n\n\
-         Your configuration sets session_name \"{name}\", so Zellij opens that session when it \
-         starts. attach_to_session is not turned on, so Zellij only creates \"{name}\" when no \
+         Your configuration sets session_name \"{name}\", so Tessera opens that session when it \
+         starts. attach_to_session is not turned on, so Tessera only creates \"{name}\" when no \
          session by that name exists, and never joins one that already does.\n\n\
-         To always open \"{name}\" when Zellij starts, add attach_to_session true to your \
-         configuration: Zellij then {attach_does}, or creates it if it does not exist.\n\n\
-         To open a new session instead, use New Window, or run: zellij terminal --new-session"
+         To always open \"{name}\" when Tessera starts, add attach_to_session true to your \
+         configuration: Tessera then {attach_does}, or creates it if it does not exist.\n\n\
+         To open a new session instead, use New Window, or run: tessera terminal --new-session"
     )
 }
 
@@ -266,8 +266,7 @@ mod tests {
     #[test]
     fn an_invalid_configured_session_name_is_refused_rather_than_ending_the_app() {
         let refusal = configured_target(&TerminalArgs::default(), &configured("a/b", Some(true)))
-            .err()
-            .expect("a name with a slash to be refused");
+            .expect_err("a name with a slash to be refused");
         assert_eq!(refusal.text, "Session name cannot contain '/'.");
         assert_eq!(
             configured_client("a/b", true, &SessionOptions::default(), None).err(),
@@ -277,8 +276,8 @@ mod tests {
 
     #[test]
     fn a_configured_session_that_does_not_exist_is_created_in_the_chosen_folder() {
-        let name = format!("zellij-terminal-configured-missing-{}", std::process::id());
-        let folder = PathBuf::from("/tmp/zellij-terminal-configured-folder");
+        let name = format!("tessera-terminal-configured-missing-{}", std::process::id());
+        let folder = PathBuf::from("/tmp/tessera-terminal-configured-folder");
         for attach in [true, false] {
             match configured_client(
                 &name,
@@ -308,7 +307,7 @@ mod tests {
             assert!(text.starts_with("The session \"main\" "), "{}", text);
             assert!(text.contains("session_name \"main\""), "{}", text);
             assert!(text.contains("attach_to_session true"), "{}", text);
-            assert!(text.contains("zellij terminal --new-session"), "{}", text);
+            assert!(text.contains("tessera terminal --new-session"), "{}", text);
         }
         assert!(running("main").contains("is already running"));
         assert!(running("main").contains("joins it"));

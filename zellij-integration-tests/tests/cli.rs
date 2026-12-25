@@ -15,7 +15,7 @@ fn override_layout_from_default_to_compact() {
 
     let grid_snapshot =
         zellij.wait_until("compact bar rendered with session name", |grid_snapshot| {
-            grid_snapshot.contains("Zellij (test")
+            grid_snapshot.contains("Tessera (test")
                 && grid_snapshot.contains("NORMAL")
                 && grid_snapshot.contains("Tab #1")
                 && !grid_snapshot.status_bar_appears()

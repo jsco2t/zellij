@@ -16,7 +16,6 @@ mod widget_common;
 #[cfg(test)]
 mod widget_tests;
 
-pub use prost::{self, *};
 pub use zellij_utils::plugin_api;
 
 pub use button::*;

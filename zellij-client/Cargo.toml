@@ -1,41 +1,30 @@
 [package]
+repository.workspace = true
 name = "zellij-client"
 version.workspace = true
 authors = ["Kunal Mohan <kunalmohan99@gmail.com>"]
 edition.workspace = true
-description = "The client-side library for Zellij"
+description = "The client-side library for Tessera"
 license.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-# TODO: we might want to move these to be workspace dependencies as well, but
-# work is currently being done on moving all our async stuff to tokio from async_std,
-# so let's see how that works out before rocking the boat
-futures = { version = "0.3.30", optional = true }
-axum = { version = "0.8.4", features = ["ws"], optional = true }
-axum-extra = { version = "0.12", features = ["cookie"], optional = true }
-axum-server = { version = "0.8", features = ["tls-rustls"], optional = true }
-time = { version = "0.3", optional = true }
-tower-http = { version = "0.6.4", features = ["cors"], optional = true }
-
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 crossterm = { workspace = true, features = ["events", "bracketed-paste"] }
 dialoguer = { workspace = true }
-interprocess = { workspace = true }
 lazy_static = { workspace = true }
 log = { workspace = true }
+libc = { workspace = true }
 num_cpus = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-include_dir = { workspace = true }
 zellij-utils = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
 isahc = { workspace = true }
 tokio-tungstenite = "0.28"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
@@ -50,7 +39,6 @@ urlencoding = "2.1"
 signal-hook = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-daemonize = { workspace = true }
 nix = { workspace = true, features = ["fs", "term"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -62,6 +50,9 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+axum = { version = "0.8.4", features = ["ws"] }
+axum-extra = { version = "0.12", features = ["cookie"] }
+axum-server = { version = "0.8", features = ["tls-rustls"] }
 clap = { workspace = true }
 insta = "1.48"
 rcgen = "0.14"
@@ -72,20 +63,5 @@ tempfile = "3"
 # forward-timeout timer tests to drive virtual time deterministically.
 tokio = { workspace = true, features = ["test-util"] }
 
-[build-dependencies]
-anyhow = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
-
 [features]
 unstable = []
-regenerate_web_assets = ["dep:anyhow", "dep:serde_json", "dep:sha2"]
-web_server_capability = [
-    "dep:futures",
-    "dep:axum",
-    "dep:axum-extra",
-    "dep:time",
-    "dep:axum-server",
-    "dep:tower-http",
-    "zellij-utils/web_server_capability",
-]

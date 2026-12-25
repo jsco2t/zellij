@@ -1,4 +1,5 @@
 use crate::platform::Platform;
+use std::path::Path;
 use std::path::PathBuf;
 use zellij_tile::graphemes;
 use zellij_tile::prelude::*;
@@ -26,7 +27,7 @@ pub fn render_instruction_line(y: usize, max_cols: usize) {
 }
 
 pub fn render_list_tip(y: usize, max_cols: usize) {
-    let tip = Text::from(format!("(<↓↑> - Navigate, <TAB> - Select)"))
+    let tip = Text::from("(<↓↑> - Navigate, <TAB> - Select)".to_string())
         .color_range(3, 1..5)
         .color_range(3, 18..23);
     print_text_with_coordinates(tip, 0, y, Some(max_cols), None);
@@ -76,7 +77,7 @@ pub fn render_search_term(search_term: &str) {
         .color_range(2, 0..prompt.len())
         .color_range(3, prompt.len()..);
     print_text(text);
-    println!("")
+    zellij_tile::component_println!("")
 }
 
 pub fn render_virtual_root_header(_cols: usize) {
@@ -88,12 +89,12 @@ pub fn render_virtual_root_header(_cols: usize) {
         .color_range(2, 0..prompt_len)
         .color_range(0, prompt_len..path_end);
     print_text(text);
-    println!();
-    println!();
+    zellij_tile::component_println!();
+    zellij_tile::component_println!();
 }
 
 pub fn render_current_path(
-    full_path: &PathBuf,
+    full_path: &Path,
     path_is_dir: bool,
     handling_filepick: bool,
     max_cols: usize,
@@ -131,7 +132,7 @@ pub fn render_current_path(
             current_path
         } else {
             truncate_path(
-                full_path.clone(),
+                full_path.to_path_buf(),
                 current_path_len.saturating_sub(max_path_len),
                 platform,
             )
@@ -143,8 +144,8 @@ pub fn render_current_path(
             .color_range(3, path_end + 1..path_end + 9);
         print_text(current_path);
     }
-    println!();
-    println!();
+    zellij_tile::component_println!();
+    zellij_tile::component_println!();
 }
 
 fn truncate_path(path: PathBuf, mut columns_to_remove: usize, platform: Platform) -> String {

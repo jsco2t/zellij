@@ -435,7 +435,7 @@ pub const ACTION_SPECS: &[ActionSpec] = &[
     ),
     plain(
         "OpenSessionInTerminal",
-        "Open this session in a desktop window (it opens on the computer running Zellij)",
+        "Open this session in a desktop window (it opens on the computer running Tessera)",
     ),
     plain("MarkPaneSeen", "Clear past events of the focused pane"),
     plain(
@@ -514,7 +514,7 @@ pub const ACTION_SPECS: &[ActionSpec] = &[
         &[child("name", "Session name", ArgKind::Text)],
     ),
     plain("Detach", "Detach from the session"),
-    plain("Quit", "Quit Zellij"),
+    plain("Quit", "Quit Tessera"),
     plain("FocusHostSession", "Focus the host session"),
     plain("FocusGuestSession", "Focus the guest session"),
     plain("ToggleHostFullscreen", "Toggle the host session fullscreen"),
@@ -647,7 +647,7 @@ fn kdl_text_value(text: &str) -> String {
 
 fn pairs_from_text(text: &str) -> Result<Vec<(String, String)>, String> {
     let mut pairs = vec![];
-    for part in text.split(|c| c == ',' || c == ';') {
+    for part in text.split([',', ';']) {
         let part = part.trim();
         if part.is_empty() {
             continue;
@@ -798,10 +798,8 @@ fn values_for(spec: &ActionSpec, node: &KdlNode) -> Option<Vec<String>> {
         .collect();
     for (index, arg) in spec.args.iter().enumerate() {
         match arg.place {
-            ArgPlace::Positional => {
-                if !arguments.is_empty() {
-                    values[index] = arguments.remove(0);
-                }
+            ArgPlace::Positional if !arguments.is_empty() => {
+                values[index] = arguments.remove(0);
             },
             ArgPlace::Rest | ArgPlace::RestNumbers => {
                 values[index] = arguments.join(" ");
@@ -1663,9 +1661,11 @@ impl ActionPicker {
                         layout.print_styled(
                             &rows[row],
                             "",
-                            list_x,
-                            screen_y,
-                            row_width,
+                            crate::page::RowBounds {
+                                x: list_x,
+                                y: screen_y,
+                                width: row_width,
+                            },
                             look,
                             &[(1, DIM, 0..description_length)],
                         );

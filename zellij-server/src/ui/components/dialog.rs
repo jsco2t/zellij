@@ -20,7 +20,7 @@ pub fn dialog(
         .unwrap_or(0)
         .min(fields.len().saturating_sub(1));
     let selected = state.number("sel").unwrap_or(0);
-    let title = fields.get(0).map(|f| decode_text(f)).unwrap_or_default();
+    let title = fields.first().map(|f| decode_text(f)).unwrap_or_default();
     let buttons: Vec<String> = fields
         .iter()
         .skip(1)

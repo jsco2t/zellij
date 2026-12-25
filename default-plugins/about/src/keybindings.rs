@@ -37,7 +37,7 @@ impl Feature {
 
 #[derive(Debug, Clone)]
 pub enum Detection {
-    ActionBoundAnywhere(Action),
+    ActionBoundAnywhere(Box<Action>),
     KeyBoundToActions,
 }
 
@@ -67,7 +67,7 @@ impl ExpectedBind {
             mode,
             key,
             bound_actions: vec![action.clone()],
-            detection: Detection::ActionBoundAnywhere(action),
+            detection: Detection::ActionBoundAnywhere(Box::new(action)),
             description,
             returns_to_base_mode,
             in_base_mode: false,
@@ -637,7 +637,7 @@ fn actions_bound_to_key(
         })
 }
 
-fn describe_actions(actions: &Vec<Action>) -> String {
+fn describe_actions(actions: &[Action]) -> String {
     let significant_actions: Vec<&Action> = actions
         .iter()
         .filter(|action| !matches!(action, Action::SwitchToMode { .. }))

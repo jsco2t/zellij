@@ -766,8 +766,8 @@ fn toggle_shows_the_label_above_the_switch_inside_an_unbroken_frame() {
     assert_eq!(label_line[right], '│');
     assert!(lines[label_row + 1].chars().nth(left + 1) == Some(' '));
     assert!(lines[label_row + 2].contains("[off]") || lines[label_row + 2].contains("off"));
-    for row in label_row..label_row + 4 {
-        let chars: Vec<char> = lines[row].chars().collect();
+    for (row, line) in lines.iter().enumerate().skip(label_row).take(4) {
+        let chars: Vec<char> = line.chars().collect();
         assert_eq!(chars[left], '│', "left border broken on row {}", row);
         assert_eq!(chars[right], '│', "right border broken on row {}", row);
     }

@@ -82,7 +82,7 @@ impl NewLayoutFromCurrentSessionScreen {
 
     fn update_layout_from_session(&mut self) -> Option<Screen> {
         let Ok(focused_pane_info) = get_focused_pane_info() else {
-            eprintln!("Cannot retrieve focused tab info");
+            zellij_tile::component_eprintln!("Cannot retrieve focused tab info");
             return None;
         };
         let focused_tab_index = focused_pane_info.0;
@@ -99,7 +99,7 @@ impl NewLayoutFromCurrentSessionScreen {
                 })),
                 Err(error_msg) => Some(Screen::Error(super::ErrorScreen {
                     message: format!("Failed to dump session layout: {}", error_msg),
-                    return_to_screen: Box::new(Default::default()),
+                    return_to_screen: Box::default(),
                 })),
             }
         } else {
@@ -115,7 +115,7 @@ impl NewLayoutFromCurrentSessionScreen {
                 })),
                 Err(error_msg) => Some(Screen::Error(super::ErrorScreen {
                     message: format!("Failed to dump session layout: {}", error_msg),
-                    return_to_screen: Box::new(Default::default()),
+                    return_to_screen: Box::default(),
                 })),
             }
         }
@@ -165,7 +165,7 @@ impl NewLayoutFromCurrentSessionScreen {
         save_layout(layout_name.to_owned(), self.session_layout.clone(), false)
             .map_err(|err| format!("Failed to save layout '{}': {}", layout_name, err))?;
 
-        eprintln!(
+        zellij_tile::component_eprintln!(
             "Successfully saved current session as layout: {}",
             layout_name
         );

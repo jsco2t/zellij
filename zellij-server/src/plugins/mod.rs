@@ -1,6 +1,7 @@
 mod api_trace;
 mod error_log;
-mod linear_memory;
+mod native_bridge;
+pub(crate) use native_bridge::NativeBridgeSettings;
 mod pinned_executor;
 mod pipes;
 mod plugin_loader;
@@ -9,20 +10,18 @@ mod plugin_worker;
 mod prompt_requests;
 mod settings_entries;
 mod shared;
-mod wasm_bridge;
 mod watch_filesystem;
 mod zellij_exports;
 use log::info;
 
-pub(crate) use linear_memory::PluginLinearMemory;
 pub use pinned_executor::PinnedExecutor;
+pub use plugin_map::ComponentLifetime;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::PathBuf,
     time::Duration,
 };
-use wasmi::Engine;
 
 use crate::diagnostics::DiagnosticsReplyTo;
 use crate::panes::PaneId;
@@ -34,9 +33,9 @@ use zellij_utils::data::PaneRenderReport;
 use zellij_utils::diagnostics::DiagnosticsReport;
 use zellij_utils::input::layout::TabLayoutInfo;
 
+pub use native_bridge::PluginRenderAsset;
+use native_bridge::{NativeBridge, PipePopupRoute};
 pub use prompt_requests::{PopupRequest, PromptCaller, SERVER_NOTICE_CALLER_ID};
-pub use wasm_bridge::PluginRenderAsset;
-use wasm_bridge::{PipePopupRoute, WasmBridge};
 
 use crate::tab::{PopupBehavior, PopupPlacement};
 use zellij_utils::{
@@ -44,7 +43,7 @@ use zellij_utils::{
         ClientInfo, CommandOrPlugin, Event, EventType, FloatingPaneCoordinates, InputMode,
         KeybindPresetInfo, KeybindPresetWithError, LayoutInfo, LayoutWithError, MessageToPlugin,
         OutsideClick, PermissionStatus, PermissionType, PipeMessage, PipePopupPlacement,
-        PipeSource, SettingKey, WebServerStatus,
+        PipeSource, SettingKey,
     },
     errors::{prelude::*, ContextType, PluginContext},
     input::{
@@ -68,6 +67,10 @@ pub struct DumpSessionLayoutResponse {
 
 #[derive(Clone, Debug)]
 pub enum PluginInstruction {
+    FromComponent {
+        lifetime: ComponentLifetime,
+        instruction: Box<PluginInstruction>,
+    },
     Load(
         Option<bool>,   // should float
         bool,           // should be opened in place
@@ -111,8 +114,8 @@ pub enum PluginInstruction {
         Option<Vec<CommandOrPlugin>>, // initial_panes
         bool,                         // block_on_first_terminal
         bool,                         // should change focus to new tab
-        (ClientId, bool),             // bool -> is_web_client
-        Option<NotificationEnd>,      // completion signal
+        ClientId,
+        Option<NotificationEnd>, // completion signal
     ),
     OverrideLayout(
         Option<PathBuf>,        // cwd
@@ -254,8 +257,6 @@ pub enum PluginInstruction {
     /// Send the trace records waiting to the trace's subscribers.
     FlushApiTrace,
     ChangePluginHostDir(PathBuf, PluginId, ClientId),
-    WebServerStarted(String), // String -> the base url of the web server
-    FailedToStartWebServer(String),
     PaneRenderReport(PaneRenderReport),
     UserInput {
         client_id: ClientId,
@@ -307,13 +308,32 @@ pub enum PluginInstruction {
     Exit,
 }
 
+impl PluginInstruction {
+    pub(super) fn for_active_component(self) -> Option<Self> {
+        let mut instruction = self;
+        while let Self::FromComponent {
+            lifetime,
+            instruction: inner,
+        } = instruction
+        {
+            if !lifetime.is_active() {
+                return None;
+            }
+            instruction = *inner;
+        }
+        Some(instruction)
+    }
+}
+
 impl From<&PluginInstruction> for PluginContext {
     fn from(plugin_instruction: &PluginInstruction) -> Self {
         match *plugin_instruction {
             PluginInstruction::Load(..) => PluginContext::Load,
             PluginInstruction::LoadBackgroundPlugin(..) => PluginContext::LoadBackgroundPlugin,
             PluginInstruction::LoadPopup { .. } => PluginContext::LoadPopup,
-            PluginInstruction::Update(..) => PluginContext::Update,
+            PluginInstruction::Update(..) | PluginInstruction::FromComponent { .. } => {
+                PluginContext::Update
+            },
             PluginInstruction::Unload(..) => PluginContext::Unload,
             PluginInstruction::Reload(..) => PluginContext::Reload,
             PluginInstruction::ReloadPluginWithId(..) => PluginContext::ReloadPluginWithId,
@@ -376,8 +396,6 @@ impl From<&PluginInstruction> for PluginContext {
             PluginInstruction::RedactDiagnostics(..) => PluginContext::RedactDiagnostics,
             PluginInstruction::FlushApiTrace => PluginContext::FlushApiTrace,
             PluginInstruction::ChangePluginHostDir(..) => PluginContext::ChangePluginHostDir,
-            PluginInstruction::WebServerStarted(..) => PluginContext::WebServerStarted,
-            PluginInstruction::FailedToStartWebServer(..) => PluginContext::FailedToStartWebServer,
             PluginInstruction::PaneRenderReport(..) => PluginContext::PaneRenderReport,
             PluginInstruction::UserInput { .. } => PluginContext::UserInput,
             PluginInstruction::LayoutListUpdate(..) => PluginContext::LayoutListUpdate,
@@ -408,28 +426,29 @@ impl From<&PluginInstruction> for PluginContext {
 
 pub(crate) fn plugin_thread_main(
     bus: Bus<PluginInstruction>,
-    engine: Engine,
     data_dir: PathBuf,
     mut layout: Box<Layout>,
-    layout_dir: Option<PathBuf>,
-    available_layouts: Vec<LayoutInfo>,
-    available_layout_errors: Vec<LayoutWithError>,
-    path_to_default_shell: PathBuf,
-    zellij_cwd: PathBuf,
-    session_env_vars: std::collections::BTreeMap<String, String>,
-    default_shell: Option<TerminalAction>,
-    plugin_aliases: PluginAliases,
-    default_mode: InputMode,
-    default_keybinds: SharedKeybinds,
-    background_plugins: Vec<RunPluginOrAlias>,
-    // the client id that started the session,
-    // we need it here because the thread's own list of connected clients might not yet be updated
-    // on session start when we need to load the background plugins, and so we must have an
-    // explicit client_id that has started the session
+    settings: crate::plugins::NativeBridgeSettings,
+    startup: PluginStartup,
     initiating_client_id: ClientId,
     redact_diagnostics: bool,
 ) -> Result<()> {
-    info!("Wasm main thread starts");
+    let crate::plugins::NativeBridgeSettings {
+        path_to_default_shell,
+        zellij_cwd,
+        session_env_vars,
+        default_shell,
+        layout_dir,
+        available_layouts,
+        available_layout_errors,
+        default_mode,
+        default_keybinds,
+    } = settings;
+    let PluginStartup {
+        plugin_aliases,
+        background_plugins,
+    } = startup;
+    info!("Native component coordinator starts");
     let plugin_dir = data_dir.join("plugins/");
     let plugin_global_data_dir = plugin_dir.join("data");
     layout.populate_plugin_aliases_in_layout(&plugin_aliases);
@@ -438,26 +457,26 @@ pub(crate) fn plugin_thread_main(
     // https://tokio.rs/tokio/topics/shutdown#waiting-for-things-to-finish-shutting-down
     let (shutdown_send, mut shutdown_receive) = tokio::sync::mpsc::channel::<()>(1);
 
-    let mut wasm_bridge = WasmBridge::new(
+    let mut native_bridge = NativeBridge::new(
         bus.senders.clone(),
-        engine,
-        plugin_dir,
-        path_to_default_shell,
-        zellij_cwd.clone(),
-        session_env_vars,
-        default_shell,
-        layout_dir,
-        available_layouts,
-        available_layout_errors,
-        default_mode,
-        default_keybinds,
+        crate::plugins::NativeBridgeSettings {
+            path_to_default_shell,
+            zellij_cwd: zellij_cwd.clone(),
+            session_env_vars,
+            default_shell,
+            layout_dir,
+            available_layouts,
+            available_layout_errors,
+            default_mode,
+            default_keybinds,
+        },
     );
-    wasm_bridge.set_redacting_diagnostics(redact_diagnostics);
+    native_bridge.set_redacting_diagnostics(redact_diagnostics);
 
     for run_plugin_or_alias in background_plugins {
         load_background_plugin(
             run_plugin_or_alias,
-            &mut wasm_bridge,
+            &mut native_bridge,
             &bus,
             &plugin_aliases,
             initiating_client_id,
@@ -466,8 +485,14 @@ pub(crate) fn plugin_thread_main(
 
     loop {
         let (event, mut err_ctx) = bus.recv().expect("failed to receive event on channel");
+        let Some(event) = event.for_active_component() else {
+            continue;
+        };
         err_ctx.add_call(ContextType::Plugin((&event).into()));
         match event {
+            PluginInstruction::FromComponent { .. } => {
+                unreachable!("component envelope already unwrapped")
+            },
             PluginInstruction::Load(
                 should_float,
                 should_be_open_in_place,
@@ -488,23 +513,25 @@ pub(crate) fn plugin_thread_main(
                 run_plugin_or_alias.populate_run_plugin_if_needed(&plugin_aliases);
                 let cwd = run_plugin_or_alias.get_initial_cwd().or(cwd).or_else(|| {
                     if let Some(plugin_id) = focused_plugin_id {
-                        wasm_bridge.get_plugin_cwd(plugin_id, client_id)
+                        native_bridge.get_plugin_cwd(plugin_id, client_id)
                     } else {
                         None
                     }
                 });
                 let run_plugin = run_plugin_or_alias.get_run_plugin();
                 let start_suppressed = false;
-                match wasm_bridge.load_plugin(
+                match native_bridge.load_plugin(
                     &run_plugin,
-                    tab_index,
-                    size,
-                    cwd.clone(),
-                    skip_cache,
+                    crate::plugins::native_bridge::PluginLoadOptions {
+                        tab_index,
+                        size,
+                        cwd: cwd.clone(),
+                        skip_cache,
+                    },
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
-                        wasm_bridge.remember_unresolved_alias(
+                        native_bridge.remember_unresolved_alias(
                             plugin_id,
                             &run_plugin,
                             &run_plugin_or_alias,
@@ -558,12 +585,14 @@ pub(crate) fn plugin_thread_main(
                 });
                 let skip_cache = false;
                 let location = run_plugin_or_alias.location_string();
-                match wasm_bridge.load_plugin(
+                match native_bridge.load_popup(
                     &run_plugin,
-                    Some(tab_index),
-                    size,
-                    None,
-                    skip_cache,
+                    crate::plugins::native_bridge::PluginLoadOptions {
+                        tab_index: Some(tab_index),
+                        size,
+                        cwd: None,
+                        skip_cache,
+                    },
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
@@ -571,7 +600,7 @@ pub(crate) fn plugin_thread_main(
                         // doesn't exist: the popup shows why, and its caller
                         // gets the error, rather than waiting on a plugin
                         // that will never answer.
-                        let never_began = wasm_bridge.load_never_began(plugin_id);
+                        let never_began = native_bridge.load_never_began(plugin_id);
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPopup {
                             plugin_id,
                             client_id,
@@ -584,7 +613,7 @@ pub(crate) fn plugin_thread_main(
                             anchor_pane,
                         }));
                         if !initial_events.is_empty() {
-                            wasm_bridge.update_plugins(
+                            native_bridge.update_plugins(
                                 initial_events
                                     .into_iter()
                                     .map(|event| (Some(plugin_id), Some(client_id), event))
@@ -596,28 +625,28 @@ pub(crate) fn plugin_thread_main(
                             let error = format!("Failed to resolve plugin {location}");
                             match popup_request {
                                 PopupRequest::Cli(pipe_id) => {
-                                    wasm_bridge.fail_pipe_popup(pipe_id, error);
+                                    native_bridge.fail_pipe_popup(pipe_id, error);
                                 },
                                 PopupRequest::Prompt(caller) => {
-                                    wasm_bridge.fail_prompt_popup(*caller, error);
+                                    native_bridge.fail_prompt_popup(*caller, error);
                                 },
                             }
                         } else if let Some((popup_request, caller_args)) = pipe {
                             let pipe_messages = match popup_request {
-                                PopupRequest::Cli(pipe_id) => wasm_bridge.attach_pipe_popup(
+                                PopupRequest::Cli(pipe_id) => native_bridge.attach_pipe_popup(
                                     &pipe_id,
                                     plugin_id,
                                     client_id,
                                     caller_args,
                                 ),
-                                PopupRequest::Prompt(caller) => wasm_bridge.attach_prompt_popup(
+                                PopupRequest::Prompt(caller) => native_bridge.attach_prompt_popup(
                                     caller,
                                     plugin_id,
                                     client_id,
                                     caller_args,
                                 ),
                             };
-                            wasm_bridge.pipe_messages(
+                            native_bridge.pipe_messages(
                                 pipe_messages,
                                 shutdown_send.clone(),
                                 None,
@@ -629,10 +658,10 @@ pub(crate) fn plugin_thread_main(
                         let error = format!("Failed to load the prompt plugin: {}", e);
                         match pipe {
                             Some((PopupRequest::Cli(pipe_id), _)) => {
-                                wasm_bridge.fail_pipe_popup(&pipe_id, error);
+                                native_bridge.fail_pipe_popup(&pipe_id, error);
                             },
                             Some((PopupRequest::Prompt(caller), _)) => {
-                                wasm_bridge.fail_prompt_popup(caller, error);
+                                native_bridge.fail_prompt_popup(caller, error);
                             },
                             None => {},
                         }
@@ -642,17 +671,17 @@ pub(crate) fn plugin_thread_main(
             PluginInstruction::LoadBackgroundPlugin(run_plugin_or_alias, client_id) => {
                 load_background_plugin(
                     run_plugin_or_alias,
-                    &mut wasm_bridge,
+                    &mut native_bridge,
                     &bus,
                     &plugin_aliases,
                     client_id,
                 );
             },
             PluginInstruction::Update(updates) => {
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::Unload(pid) => {
-                wasm_bridge.unload_plugin(pid)?;
+                native_bridge.unload_plugin(pid)?;
             },
             PluginInstruction::Reload(
                 should_float,
@@ -665,7 +694,7 @@ pub(crate) fn plugin_thread_main(
                 run_plugin_or_alias.populate_run_plugin_if_needed(&plugin_aliases);
                 match run_plugin_or_alias.get_run_plugin() {
                     Some(run_plugin) => {
-                        match wasm_bridge.reload_plugin(&run_plugin) {
+                        match native_bridge.reload_plugin(&run_plugin) {
                             Ok(_) => {
                                 let _ = bus
                                     .senders
@@ -681,12 +710,14 @@ pub(crate) fn plugin_thread_main(
                                     // the cli who spawned the command and is not an existing client_id
                                     let skip_cache = true; // when reloading we always skip cache
                                     let start_suppressed = false;
-                                    match wasm_bridge.load_plugin(
+                                    match native_bridge.load_plugin(
                                         &Some(run_plugin),
-                                        Some(tab_index),
-                                        size,
-                                        None,
-                                        skip_cache,
+                                        crate::plugins::native_bridge::PluginLoadOptions {
+                                            tab_index: Some(tab_index),
+                                            size,
+                                            cwd: None,
+                                            skip_cache,
+                                        },
                                         None,
                                     ) {
                                         Ok((plugin_id, _client_id)) => {
@@ -727,23 +758,23 @@ pub(crate) fn plugin_thread_main(
                 }
             },
             PluginInstruction::ReloadPluginWithId(plugin_id) => {
-                wasm_bridge.reload_plugin_with_id(plugin_id).non_fatal();
+                native_bridge.reload_plugin_with_id(plugin_id).non_fatal();
             },
             PluginInstruction::Resize(pid, new_columns, new_rows) => {
-                wasm_bridge.resize_plugin(pid, new_columns, new_rows, shutdown_send.clone())?;
+                native_bridge.resize_plugin(pid, new_columns, new_rows, shutdown_send.clone())?;
             },
             PluginInstruction::AddClient(client_id) => {
-                wasm_bridge.add_client(client_id)?;
+                native_bridge.add_client(client_id)?;
             },
             PluginInstruction::RemoveClient(client_id) => {
-                wasm_bridge.session_history_infos.remove(&client_id);
-                wasm_bridge.remove_client(client_id);
+                native_bridge.session_history_infos.remove(&client_id);
+                native_bridge.remove_client(client_id);
             },
             PluginInstruction::UpdatePluginTabIndices(tab_indices) => {
-                wasm_bridge.update_plugin_tab_indices(tab_indices);
+                native_bridge.update_plugin_tab_indices(tab_indices);
             },
             PluginInstruction::UpdateClientVisiblePlugins(visible_plugins) => {
-                wasm_bridge.update_client_visible_plugins(visible_plugins);
+                native_bridge.update_client_visible_plugins(visible_plugins);
             },
             PluginInstruction::NewTab(
                 cwd,
@@ -754,14 +785,14 @@ pub(crate) fn plugin_thread_main(
                 initial_panes,
                 block_on_first_terminal,
                 should_change_focus_to_new_tab,
-                (client_id, is_web_client),
+                client_id,
                 completion_tx,
             ) => {
                 // prefer connected clients so as to avoid opening plugins in the background for
                 // CLI clients unless no-one else is connected
-                let client_id = if wasm_bridge.client_is_connected(&client_id) {
+                let client_id = if native_bridge.client_is_connected(&client_id) {
                     client_id
-                } else if let Some(first_client_id) = wasm_bridge.get_first_client_id() {
+                } else if let Some(first_client_id) = native_bridge.get_first_client_id() {
                     first_client_id
                 } else {
                     client_id
@@ -789,17 +820,16 @@ pub(crate) fn plugin_thread_main(
                     }
                 }
 
-                tab_layout.as_mut().map(|t| {
+                if let Some(t) = tab_layout.as_mut() {
                     t.populate_plugin_aliases_in_layout(&plugin_aliases);
                     if let Some(cwd) = cwd.as_ref() {
                         t.add_cwd_to_layout(cwd);
                     }
-                    t
-                });
+                }
                 floating_panes_layout.iter_mut().for_each(|f| {
-                    f.run
-                        .as_mut()
-                        .map(|f| f.populate_run_plugin_if_needed(&plugin_aliases));
+                    if let Some(f) = f.run.as_mut() {
+                        f.populate_run_plugin_if_needed(&plugin_aliases);
+                    };
                 });
                 let extracted_run_instructions = tab_layout
                     .clone()
@@ -826,16 +856,18 @@ pub(crate) fn plugin_thread_main(
                             .get_initial_cwd()
                             .or_else(|| cwd.clone());
                         let skip_cache = false;
-                        match wasm_bridge.load_plugin(
+                        match native_bridge.load_plugin(
                             &run_plugin,
-                            Some(tab_id),
-                            size,
-                            cwd,
-                            skip_cache,
+                            crate::plugins::native_bridge::PluginLoadOptions {
+                                tab_index: Some(tab_id),
+                                size,
+                                cwd,
+                                skip_cache,
+                            },
                             Some(client_id),
                         ) {
                             Ok((plugin_id, _client_id)) => {
-                                wasm_bridge.remember_unresolved_alias(
+                                native_bridge.remember_unresolved_alias(
                                     plugin_id,
                                     &run_plugin,
                                     &run_plugin_or_alias,
@@ -854,14 +886,14 @@ pub(crate) fn plugin_thread_main(
                 drop(bus.senders.send_to_pty(PtyInstruction::NewTab(
                     cwd,
                     terminal_action,
-                    tab_layout,
+                    (tab_layout).map(Box::new),
                     floating_panes_layout,
                     tab_id,
                     plugin_ids,
                     initial_panes,
                     block_on_first_terminal,
                     should_change_focus_to_new_tab,
-                    (client_id, is_web_client),
+                    client_id,
                     completion_tx,
                 )));
             },
@@ -875,9 +907,9 @@ pub(crate) fn plugin_thread_main(
                 completion_tx,
             ) => {
                 // 1. Prefer connected clients over CLI clients
-                let client_id = if wasm_bridge.client_is_connected(&client_id) {
+                let client_id = if native_bridge.client_is_connected(&client_id) {
                     client_id
-                } else if let Some(first_client_id) = wasm_bridge.get_first_client_id() {
+                } else if let Some(first_client_id) = native_bridge.get_first_client_id() {
                     first_client_id
                 } else {
                     client_id
@@ -892,9 +924,9 @@ pub(crate) fn plugin_thread_main(
                         .tiled_layout
                         .populate_plugin_aliases_in_layout(&plugin_aliases);
                     tab_layout_info.floating_layouts.iter_mut().for_each(|f| {
-                        f.run
-                            .as_mut()
-                            .map(|r| r.populate_run_plugin_if_needed(&plugin_aliases));
+                        if let Some(r) = f.run.as_mut() {
+                            r.populate_run_plugin_if_needed(&plugin_aliases);
+                        };
                     });
 
                     // Extract run instructions from tiled layout
@@ -923,16 +955,18 @@ pub(crate) fn plugin_thread_main(
                             let cwd = run_plugin_or_alias.get_initial_cwd();
                             let skip_cache = false;
 
-                            match wasm_bridge.load_plugin(
+                            match native_bridge.load_plugin(
                                 &run_plugin,
-                                Some(tab_layout_info.tab_index),
-                                size,
-                                cwd,
-                                skip_cache,
+                                crate::plugins::native_bridge::PluginLoadOptions {
+                                    tab_index: Some(tab_layout_info.tab_index),
+                                    size,
+                                    cwd,
+                                    skip_cache,
+                                },
                                 Some(client_id),
                             ) {
                                 Ok((plugin_id, _client_id)) => {
-                                    wasm_bridge.remember_unresolved_alias(
+                                    native_bridge.remember_unresolved_alias(
                                         plugin_id,
                                         &run_plugin,
                                         &run_plugin_or_alias,
@@ -968,14 +1002,14 @@ pub(crate) fn plugin_thread_main(
                 plugin_ids,
                 done_receiving_permissions,
             } => {
-                wasm_bridge.apply_cached_events(
+                native_bridge.apply_cached_events(
                     plugin_ids,
                     done_receiving_permissions,
                     shutdown_send.clone(),
                 )?;
             },
             PluginInstruction::ApplyCachedWorkerMessages(plugin_id) => {
-                wasm_bridge.apply_cached_worker_messages(plugin_id)?;
+                native_bridge.apply_cached_worker_messages(plugin_id)?;
             },
             PluginInstruction::PostMessagesToPluginWorker(
                 plugin_id,
@@ -983,7 +1017,7 @@ pub(crate) fn plugin_thread_main(
                 worker_name,
                 messages,
             ) => {
-                wasm_bridge.post_messages_to_plugin_worker(
+                native_bridge.post_messages_to_plugin_worker(
                     plugin_id,
                     client_id,
                     worker_name,
@@ -996,29 +1030,31 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                     Event::CustomMessage(message, payload),
                 )];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::PluginSubscribedToEvents(plugin_id, client_id, events) => {
-                wasm_bridge.notify_screen_of_background_plugin_subscriptions(
+                native_bridge.notify_screen_of_background_plugin_subscriptions(
                     plugin_id,
                     client_id,
                     events.clone(),
                 );
-                if events.contains(&EventType::InitialKeybinds) {
-                    wasm_bridge.send_initial_keybinds_to_plugin(plugin_id, client_id);
+                if events.contains(&EventType::InitialKeybinds)
+                    || events.contains(&EventType::ResolvedKeybinds)
+                {
+                    native_bridge.send_initial_keybinds_to_plugin(plugin_id, client_id);
                 }
                 if events.contains(&EventType::HostTerminalThemeChanged) {
-                    wasm_bridge.send_host_terminal_theme_mode_to_plugin(plugin_id, client_id);
+                    native_bridge.send_host_terminal_theme_mode_to_plugin(plugin_id, client_id);
                 }
                 if events.contains(&EventType::GlobalAttentionUpdate) {
-                    wasm_bridge.send_global_attention_to_plugin(
+                    native_bridge.send_global_attention_to_plugin(
                         plugin_id,
                         client_id,
                         shutdown_send.clone(),
                     )?;
                 }
                 if events.contains(&EventType::SessionHistoryUpdate) {
-                    wasm_bridge.send_session_history_to_plugin(
+                    native_bridge.send_session_history_to_plugin(
                         plugin_id,
                         client_id,
                         shutdown_send.clone(),
@@ -1037,7 +1073,7 @@ pub(crate) fn plugin_thread_main(
                 status,
                 cache_path,
             ) => {
-                if let Err(e) = wasm_bridge.cache_plugin_permissions(
+                if let Err(e) = native_bridge.cache_plugin_permissions(
                     plugin_id,
                     client_id,
                     permissions,
@@ -1052,9 +1088,9 @@ pub(crate) fn plugin_thread_main(
                     client_id,
                     Event::PermissionRequestResult(status),
                 )];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
                 let done_receiving_permissions = true;
-                wasm_bridge.apply_cached_events(
+                native_bridge.apply_cached_events(
                     vec![plugin_id],
                     done_receiving_permissions,
                     shutdown_send.clone(),
@@ -1067,7 +1103,7 @@ pub(crate) fn plugin_thread_main(
             ) => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
-                    &wasm_bridge,
+                    &native_bridge,
                     &plugin_aliases,
                     None,
                 );
@@ -1084,7 +1120,7 @@ pub(crate) fn plugin_thread_main(
             ) => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
-                    &wasm_bridge,
+                    &native_bridge,
                     &plugin_aliases,
                     None,
                 );
@@ -1101,7 +1137,7 @@ pub(crate) fn plugin_thread_main(
             } => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
-                    &wasm_bridge,
+                    &native_bridge,
                     &plugin_aliases,
                     Some(plugin_id),
                 );
@@ -1126,10 +1162,10 @@ pub(crate) fn plugin_thread_main(
                             None,
                             Event::CustomMessage("session_layout".to_owned(), layout),
                         )];
-                        wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                        native_bridge.update_plugins(updates, shutdown_send.clone())?;
                     },
                     Err(e) => {
-                        let error_msg = format!("{}", e);
+                        let error_msg = e.to_string();
                         let response = DumpSessionLayoutResponse {
                             layout_result: Err(error_msg.clone()),
                             metadata: None,
@@ -1141,7 +1177,7 @@ pub(crate) fn plugin_thread_main(
                             None,
                             Event::CustomMessage("session_layout_error".to_owned(), error_msg),
                         )];
-                        wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                        native_bridge.update_plugins(updates, shutdown_send.clone())?;
                     },
                 }
             },
@@ -1152,7 +1188,7 @@ pub(crate) fn plugin_thread_main(
             ) => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
-                    &wasm_bridge,
+                    &native_bridge,
                     &plugin_aliases,
                     Some(plugin_id),
                 );
@@ -1173,29 +1209,29 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                     Event::ListClients(client_list_for_plugin),
                 )];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::RecordPluginError(plugin_id, report) => {
                 let load_failed = report.is_load_failure();
-                wasm_bridge.record_plugin_errors(plugin_id, report.into());
+                native_bridge.record_plugin_errors(plugin_id, report.into());
                 if load_failed {
-                    wasm_bridge.load_failed(plugin_id);
+                    native_bridge.load_failed(plugin_id);
                 }
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
-                wasm_bridge.record_plugin_errors(plugin_id, reports.take());
+                native_bridge.record_plugin_errors(plugin_id, reports.take());
             },
             PluginInstruction::ApiTraceSubscriptionsChanged => {
-                wasm_bridge.refresh_api_trace();
+                native_bridge.refresh_api_trace();
             },
             PluginInstruction::RedactDiagnostics(redact) => {
-                wasm_bridge.set_redacting_diagnostics(redact);
+                native_bridge.set_redacting_diagnostics(redact);
             },
             PluginInstruction::FlushApiTrace => {
-                wasm_bridge.flush_api_trace(shutdown_send.clone())?;
+                native_bridge.flush_api_trace(shutdown_send.clone())?;
             },
             PluginInstruction::DeliverDiagnostics(mut report, reply_to) => {
-                wasm_bridge.fill_diagnostics(&mut report);
+                native_bridge.fill_diagnostics(&mut report);
                 match reply_to {
                     DiagnosticsReplyTo::Plugin {
                         plugin_id,
@@ -1203,7 +1239,7 @@ pub(crate) fn plugin_thread_main(
                     } => {
                         let updates =
                             vec![(Some(plugin_id), Some(client_id), Event::Diagnostics(report))];
-                        wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                        native_bridge.update_plugins(updates, shutdown_send.clone())?;
                     },
                     DiagnosticsReplyTo::Channel(sender) => {
                         // The caller may have given up waiting.
@@ -1214,7 +1250,7 @@ pub(crate) fn plugin_thread_main(
             PluginInstruction::LogLayoutToHd(mut session_layout_metadata) => {
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
-                    &wasm_bridge,
+                    &native_bridge,
                     &plugin_aliases,
                     None,
                 );
@@ -1242,7 +1278,7 @@ pub(crate) fn plugin_thread_main(
                 popup_capture_all_keys,
                 popup_outside_click,
             } => {
-                if wasm_bridge.cli_pipe_is_finished(&pipe_id) {
+                if native_bridge.cli_pipe_is_finished(&pipe_id) {
                     continue;
                 }
                 let mut args = args;
@@ -1257,10 +1293,10 @@ pub(crate) fn plugin_thread_main(
                         &args,
                         true,
                     );
-                    match wasm_bridge.route_pipe_popup_message(&pipe_id, pipe_message) {
+                    match native_bridge.route_pipe_popup_message(&pipe_id, pipe_message) {
                         PipePopupRoute::Queued => {},
                         PipePopupRoute::Deliver(plugin_id, client_id, pipe_message) => {
-                            wasm_bridge.pipe_messages(
+                            native_bridge.pipe_messages(
                                 vec![(Some(plugin_id), Some(client_id), pipe_message)],
                                 shutdown_send.clone(),
                                 None,
@@ -1274,7 +1310,7 @@ pub(crate) fn plugin_thread_main(
                                 cwd.clone(),
                             ) {
                                 Ok(run_plugin_or_alias) => {
-                                    wasm_bridge.start_pipe_popup(
+                                    native_bridge.start_pipe_popup(
                                         &pipe_id,
                                         pipe_message,
                                         cli_client_id,
@@ -1292,12 +1328,12 @@ pub(crate) fn plugin_thread_main(
                                     ));
                                 },
                                 Err(e) => {
-                                    wasm_bridge.start_pipe_popup(
+                                    native_bridge.start_pipe_popup(
                                         &pipe_id,
                                         pipe_message,
                                         cli_client_id,
                                     );
-                                    wasm_bridge.fail_pipe_popup(
+                                    native_bridge.fail_pipe_popup(
                                         &pipe_id,
                                         format!("Failed to find plugin {}: {}", plugin_url, e),
                                     );
@@ -1315,23 +1351,27 @@ pub(crate) fn plugin_thread_main(
                         // send to specific plugin(s)
                         pipe_to_specific_plugins(
                             PipeSource::Cli(pipe_id.clone()),
-                            &plugin_url,
-                            &configuration,
-                            &cwd,
-                            skip_cache,
-                            should_float,
-                            &pane_id_to_replace,
-                            &pane_title,
-                            Some(cli_client_id),
+                            PluginPipeTarget {
+                                plugin_url: &plugin_url,
+                                configuration: &configuration,
+                                cwd: &cwd,
+                                skip_cache,
+                                should_float,
+                                pane_id_to_replace: &pane_id_to_replace,
+                                pane_title: &pane_title,
+                                cli_client_id: Some(cli_client_id),
+                                floating_pane_coordinates,
+                                should_focus: None,
+                            },
                             &mut pipe_messages,
-                            &name,
-                            &payload,
-                            &args,
+                            PipeContent {
+                                name: &name,
+                                payload: &payload,
+                                args: &args,
+                            },
                             &bus,
-                            &mut wasm_bridge,
+                            &mut native_bridge,
                             &plugin_aliases,
-                            floating_pane_coordinates,
-                            None,
                         );
                     },
                     None => {
@@ -1341,14 +1381,14 @@ pub(crate) fn plugin_thread_main(
                             &name,
                             &payload,
                             &args,
-                            &mut wasm_bridge,
+                            &mut native_bridge,
                             &mut pipe_messages,
                         );
                     },
                 }
                 let has_recipients = !pipe_messages.is_empty();
-                wasm_bridge.pipe_messages(pipe_messages, shutdown_send.clone(), None)?;
-                if !has_recipients && !wasm_bridge.cli_pipe_is_pending(&pipe_id) {
+                native_bridge.pipe_messages(pipe_messages, shutdown_send.clone(), None)?;
+                if !has_recipients && !native_bridge.cli_pipe_is_pending(&pipe_id) {
                     let _ = bus
                         .senders
                         .send_to_server(ServerInstruction::UnblockCliPipeInput(pipe_id, None));
@@ -1359,10 +1399,10 @@ pub(crate) fn plugin_thread_main(
                 exit_code,
                 plugin_id,
             } => {
-                wasm_bridge.set_cli_pipe_exit_code(&pipe_id, exit_code, plugin_id);
+                native_bridge.set_cli_pipe_exit_code(&pipe_id, exit_code, plugin_id);
             },
             PluginInstruction::PipePopupFailed { pipe_id, error } => {
-                wasm_bridge.fail_pipe_popup(&pipe_id, error);
+                native_bridge.fail_pipe_popup(&pipe_id, error);
             },
             PluginInstruction::PromptRequest {
                 caller,
@@ -1389,7 +1429,7 @@ pub(crate) fn plugin_thread_main(
                 } else {
                     zellij_utils::prompt::PROMPT_PLUGIN_URL
                 };
-                wasm_bridge.start_prompt_popup(caller, pipe_message, request.is_notice());
+                native_bridge.start_prompt_popup(caller, pipe_message, request.is_notice());
                 match RunPluginOrAlias::from_url(plugin_url, &None, Some(&plugin_aliases), None) {
                     Ok(run_plugin_or_alias) => {
                         drop(
@@ -1407,7 +1447,7 @@ pub(crate) fn plugin_thread_main(
                         );
                     },
                     Err(e) => {
-                        wasm_bridge.fail_prompt_popup(
+                        native_bridge.fail_prompt_popup(
                             caller,
                             format!("Failed to find the prompt plugin: {}", e),
                         );
@@ -1419,13 +1459,13 @@ pub(crate) fn plugin_thread_main(
                 request_id,
                 result,
             } => {
-                wasm_bridge.prompt_replied(prompt_plugin_id, request_id, result);
+                native_bridge.prompt_replied(prompt_plugin_id, request_id, result);
             },
             PluginInstruction::PromptPopupFailed { caller, error } => {
-                wasm_bridge.fail_prompt_popup(caller, error);
+                native_bridge.fail_prompt_popup(caller, error);
             },
             PluginInstruction::WithdrawPrompt(caller) => {
-                wasm_bridge.withdraw_prompt(caller);
+                native_bridge.withdraw_prompt(caller);
             },
             PluginInstruction::KeybindPipe {
                 name,
@@ -1458,23 +1498,27 @@ pub(crate) fn plugin_thread_main(
                             // send to specific plugin(s)
                             pipe_to_specific_plugins(
                                 PipeSource::Keybind,
-                                &plugin_url,
-                                &configuration,
-                                &cwd,
-                                skip_cache,
-                                should_float,
-                                &pane_id_to_replace,
-                                &pane_title,
-                                Some(cli_client_id),
+                                PluginPipeTarget {
+                                    plugin_url: &plugin_url,
+                                    configuration: &configuration,
+                                    cwd: &cwd,
+                                    skip_cache,
+                                    should_float,
+                                    pane_id_to_replace: &pane_id_to_replace,
+                                    pane_title: &pane_title,
+                                    cli_client_id: Some(cli_client_id),
+                                    floating_pane_coordinates,
+                                    should_focus: None,
+                                },
                                 &mut pipe_messages,
-                                &name,
-                                &payload,
-                                &args,
+                                PipeContent {
+                                    name: &name,
+                                    payload: &payload,
+                                    args: &args,
+                                },
                                 &bus,
-                                &mut wasm_bridge,
+                                &mut native_bridge,
                                 &plugin_aliases,
-                                floating_pane_coordinates,
-                                None,
                             );
                         },
                         None => {
@@ -1484,20 +1528,20 @@ pub(crate) fn plugin_thread_main(
                                 &name,
                                 &payload,
                                 &args,
-                                &mut wasm_bridge,
+                                &mut native_bridge,
                                 &mut pipe_messages,
                             );
                         },
                     }
                 }
-                wasm_bridge.pipe_messages(
+                native_bridge.pipe_messages(
                     pipe_messages,
                     shutdown_send.clone(),
                     notification_end,
                 )?;
             },
             PluginInstruction::CachePluginEvents { plugin_id } => {
-                wasm_bridge.cache_plugin_events(plugin_id);
+                native_bridge.cache_plugin_events(plugin_id);
             },
             PluginInstruction::MessageFromPlugin {
                 source_plugin_id,
@@ -1528,23 +1572,27 @@ pub(crate) fn plugin_thread_main(
                         // send to specific plugin(s)
                         pipe_to_specific_plugins(
                             PipeSource::Plugin(source_plugin_id),
-                            &plugin_url,
-                            &Some(message.plugin_config),
-                            &None,
-                            skip_cache,
-                            should_float,
-                            &pane_id_to_replace.map(|p| p.into()),
-                            &pane_title,
-                            None,
+                            PluginPipeTarget {
+                                plugin_url: &plugin_url,
+                                configuration: &Some(message.plugin_config),
+                                cwd: &None,
+                                skip_cache,
+                                should_float,
+                                pane_id_to_replace: &pane_id_to_replace.map(|p| p.into()),
+                                pane_title: &pane_title,
+                                cli_client_id: None,
+                                floating_pane_coordinates,
+                                should_focus: message.new_plugin_args.and_then(|n| n.should_focus),
+                            },
                             &mut pipe_messages,
-                            &message.message_name,
-                            &message.message_payload,
-                            &Some(message.message_args),
+                            PipeContent {
+                                name: &message.message_name,
+                                payload: &message.message_payload,
+                                args: &Some(message.message_args),
+                            },
                             &bus,
-                            &mut wasm_bridge,
+                            &mut native_bridge,
                             &plugin_aliases,
-                            floating_pane_coordinates,
-                            message.new_plugin_args.and_then(|n| n.should_focus),
                         );
                     },
                     (None, Some(destination_plugin_id)) => {
@@ -1583,15 +1631,15 @@ pub(crate) fn plugin_thread_main(
                             &message.message_name,
                             &message.message_payload,
                             &Some(message.message_args),
-                            &mut wasm_bridge,
+                            &mut native_bridge,
                             &mut pipe_messages,
                         );
                     },
                 }
-                wasm_bridge.pipe_messages(pipe_messages, shutdown_send.clone(), None)?;
+                native_bridge.pipe_messages(pipe_messages, shutdown_send.clone(), None)?;
             },
             PluginInstruction::UnblockCliPipes(pipes_to_unblock) => {
-                let pipes_to_release = wasm_bridge.update_cli_pipe_state(pipes_to_unblock);
+                let pipes_to_release = native_bridge.update_cli_pipe_state(pipes_to_unblock);
                 for release in pipes_to_release {
                     let _ = bus
                         .senders
@@ -1610,14 +1658,14 @@ pub(crate) fn plugin_thread_main(
                 layout_dir,
                 was_written_to_disk,
             } => {
-                wasm_bridge
+                native_bridge
                     .reconfigure(client_id, keybinds, default_mode, default_shell, layout_dir)
                     .non_fatal();
                 // TODO: notify plugins that this happened so that they can eg. rebind temporary keys that
                 // were lost
                 if was_written_to_disk {
                     let updates = vec![(None, None, Event::ConfigWasWrittenToDisk)];
-                    wasm_bridge
+                    native_bridge
                         .update_plugins(updates, shutdown_send.clone())
                         .non_fatal();
                 }
@@ -1628,13 +1676,13 @@ pub(crate) fn plugin_thread_main(
                     None,
                     Event::FailedToWriteConfigToDisk(file_path.map(|f| f.display().to_string())),
                 )];
-                wasm_bridge
+                native_bridge
                     .update_plugins(updates, shutdown_send.clone())
                     .non_fatal();
             },
             PluginInstruction::ConfigWasWrittenToDisk => {
                 let updates = vec![(None, None, Event::ConfigWasWrittenToDisk)];
-                wasm_bridge
+                native_bridge
                     .update_plugins(updates, shutdown_send.clone())
                     .non_fatal();
             },
@@ -1644,25 +1692,24 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                     Event::ConfigChangesDropped(dropped_settings),
                 )];
-                wasm_bridge
+                native_bridge
                     .update_plugins(updates, shutdown_send.clone())
                     .non_fatal();
             },
             PluginInstruction::ConfigFileChangedSinceRead(client_id) => {
                 let updates = vec![(None, Some(client_id), Event::ConfigFileChangedSinceRead)];
-                wasm_bridge
+                native_bridge
                     .update_plugins(updates, shutdown_send.clone())
                     .non_fatal();
             },
             PluginInstruction::WatchFilesystem => {
-                wasm_bridge.start_fs_watcher_if_not_started();
+                native_bridge.start_fs_watcher_if_not_started();
             },
             PluginInstruction::ChangePluginHostDir(new_host_folder, plugin_id, client_id) => {
-                if let Ok(_) = wasm_bridge.change_plugin_host_dir(
-                    new_host_folder.clone(),
-                    plugin_id,
-                    client_id,
-                ) {
+                if native_bridge
+                    .change_plugin_host_dir(new_host_folder.clone(), plugin_id, client_id)
+                    .is_ok()
+                {
                     drop(
                         bus.senders.send_to_pty(PtyInstruction::ReportPluginCwd(
                             plugin_id,
@@ -1671,24 +1718,8 @@ pub(crate) fn plugin_thread_main(
                     );
                 }
             },
-            PluginInstruction::WebServerStarted(base_url) => {
-                let updates = vec![(
-                    None,
-                    None,
-                    Event::WebServerStatus(WebServerStatus::Online(base_url)),
-                )];
-                wasm_bridge
-                    .update_plugins(updates, shutdown_send.clone())
-                    .non_fatal();
-            },
-            PluginInstruction::FailedToStartWebServer(error) => {
-                let updates = vec![(None, None, Event::FailedToStartWebServer(error))];
-                wasm_bridge
-                    .update_plugins(updates, shutdown_send.clone())
-                    .non_fatal();
-            },
             PluginInstruction::PaneRenderReport(pane_render_report) => {
-                wasm_bridge
+                native_bridge
                     .handle_pane_render_report(pane_render_report, shutdown_send.clone())
                     .non_fatal();
             },
@@ -1705,53 +1736,53 @@ pub(crate) fn plugin_thread_main(
                     None,
                     Event::UserAction(action, client_id, terminal_id, cli_client_id),
                 )];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::LayoutListUpdate(layouts, errors) => {
-                wasm_bridge.update_available_layouts(layouts, errors);
+                native_bridge.update_available_layouts(layouts, errors);
             },
             PluginInstruction::KeybindPresetListUpdate(presets, errors) => {
-                wasm_bridge.update_available_keybind_presets(presets, errors);
+                native_bridge.update_available_keybind_presets(presets, errors);
             },
             PluginInstruction::GlobalAttentionUpdate(global) => {
-                wasm_bridge.last_global_attention = Some(global.clone());
-                wasm_bridge.update_plugins(
+                native_bridge.last_global_attention = Some(global.clone());
+                native_bridge.update_plugins(
                     vec![(None, None, Event::GlobalAttentionUpdate(global))],
                     shutdown_send.clone(),
                 )?;
             },
             PluginInstruction::SessionHistoryUpdate(client_id, info) => {
-                wasm_bridge
+                native_bridge
                     .session_history_infos
                     .insert(client_id, info.clone());
-                wasm_bridge.update_plugins(
+                native_bridge.update_plugins(
                     vec![(None, Some(client_id), Event::SessionHistoryUpdate(info))],
                     shutdown_send.clone(),
                 )?;
             },
             PluginInstruction::RequestStateUpdateForPlugin(plugin_id) => {
-                wasm_bridge.state_update_for_plugin(plugin_id);
+                native_bridge.state_update_for_plugin(plugin_id);
             },
             PluginInstruction::RegisterSettingsEntry {
                 plugin_id,
                 plugin_identity,
                 title,
             } => {
-                wasm_bridge.register_settings_entry(plugin_id, plugin_identity, &title);
+                native_bridge.register_settings_entry(plugin_id, plugin_identity, &title);
             },
             PluginInstruction::UnregisterSettingsEntry(plugin_id) => {
-                wasm_bridge.unregister_settings_entry(plugin_id);
+                native_bridge.unregister_settings_entry(plugin_id);
             },
             PluginInstruction::UpdateSessionSaveTime(timestamp_millis) => {
-                // Store timestamp in WasmBridge (as Unix epoch for internal use)
-                *wasm_bridge.last_session_save_time.lock().unwrap() = Some(timestamp_millis);
+                // Store timestamp in NativeBridge (as Unix epoch for internal use)
+                *native_bridge.last_session_save_time.lock().unwrap() = Some(timestamp_millis);
             },
             PluginInstruction::GetLastSessionSaveTime { response_channel } => {
-                let timestamp = *wasm_bridge.last_session_save_time.lock().unwrap();
+                let timestamp = *native_bridge.last_session_save_time.lock().unwrap();
                 let _ = response_channel.send(timestamp);
             },
             PluginInstruction::DetectPluginConfigChanges(new_plugins) => {
-                wasm_bridge
+                native_bridge
                     .detect_and_notify_plugin_config_changes(&new_plugins, shutdown_send.clone())?;
             },
             PluginInstruction::HighlightClicked {
@@ -1769,16 +1800,16 @@ pub(crate) fn plugin_thread_main(
                     context,
                 };
                 let updates = vec![(Some(plugin_id), Some(client_id), event)];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                native_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::PopupBecamePane {
                 plugin_id,
                 client_id,
                 pipe_after,
             } => {
-                wasm_bridge.popup_became_pane(plugin_id);
+                native_bridge.popup_became_pane(plugin_id);
                 if let Some(pipe_name) = pipe_after {
-                    wasm_bridge.pipe_messages(
+                    native_bridge.pipe_messages(
                         vec![(
                             Some(plugin_id),
                             Some(client_id),
@@ -1794,7 +1825,7 @@ pub(crate) fn plugin_thread_main(
             },
         }
     }
-    info!("wasm main thread exits");
+    info!("Native component coordinator exits");
 
     // first drop our sender, then call recv.
     // once all senders are dropped or the timeout is reached, recv will return an error, that we ignore
@@ -1808,7 +1839,7 @@ pub(crate) fn plugin_thread_main(
         }
     });
 
-    wasm_bridge.cleanup();
+    native_bridge.cleanup();
 
     fs::remove_dir_all(&plugin_global_data_dir)
         .or_else(|err| {
@@ -1824,7 +1855,7 @@ pub(crate) fn plugin_thread_main(
 
 fn populate_session_layout_metadata(
     session_layout_metadata: &mut SessionLayoutMetadata,
-    wasm_bridge: &WasmBridge,
+    native_bridge: &NativeBridge,
     plugin_aliases: &PluginAliases,
     exclude_plugin_id: Option<u32>,
 ) {
@@ -1836,7 +1867,7 @@ fn populate_session_layout_metadata(
     let plugin_ids = session_layout_metadata.all_plugin_ids();
     let mut plugin_ids_to_cmds: HashMap<u32, RunPlugin> = HashMap::new();
     for plugin_id in plugin_ids {
-        let plugin_cmd = wasm_bridge.run_plugin_of_plugin_id(plugin_id);
+        let plugin_cmd = native_bridge.run_plugin_of_plugin_id(plugin_id);
         match plugin_cmd {
             Some(plugin_cmd) => {
                 plugin_ids_to_cmds.insert(plugin_id, plugin_cmd.clone());
@@ -1853,74 +1884,89 @@ fn pipe_to_all_plugins(
     name: &str,
     payload: &Option<String>,
     args: &Option<BTreeMap<String, String>>,
-    wasm_bridge: &mut WasmBridge,
+    native_bridge: &mut NativeBridge,
     pipe_messages: &mut Vec<(Option<PluginId>, Option<ClientId>, PipeMessage)>,
 ) {
     let is_private = false;
-    let all_plugin_ids = wasm_bridge.all_plugin_ids();
+    let all_plugin_ids = native_bridge.all_plugin_ids();
     for (plugin_id, client_id) in all_plugin_ids {
         pipe_messages.push((
             Some(plugin_id),
             Some(client_id),
-            PipeMessage::new(pipe_source.clone(), name, payload, &args, is_private),
+            PipeMessage::new(pipe_source.clone(), name, payload, args, is_private),
         ));
     }
-    for instance_id in wasm_bridge.shared_instance_ids() {
+    for instance_id in native_bridge.shared_instance_ids() {
         pipe_messages.push((
             Some(instance_id),
             None,
-            PipeMessage::new(pipe_source.clone(), name, payload, &args, is_private),
+            PipeMessage::new(pipe_source.clone(), name, payload, args, is_private),
         ));
+    }
+}
+
+fn shared_pipe_client_context(
+    source: &PipeSource,
+    target: Option<ClientId>,
+    origin: Option<ClientId>,
+) -> Option<ClientId> {
+    if matches!(source, PipeSource::Keybind) {
+        target.or(origin)
+    } else {
+        target
     }
 }
 
 fn pipe_to_specific_plugins(
     pipe_source: PipeSource,
-    plugin_url: &str,
-    configuration: &Option<BTreeMap<String, String>>,
-    cwd: &Option<PathBuf>,
-    skip_cache: bool,
-    should_float: bool,
-    pane_id_to_replace: &Option<PaneId>,
-    pane_title: &Option<String>,
-    cli_client_id: Option<ClientId>,
+    target: PluginPipeTarget<'_>,
     pipe_messages: &mut Vec<(Option<PluginId>, Option<ClientId>, PipeMessage)>,
-    name: &str,
-    payload: &Option<String>,
-    args: &Option<BTreeMap<String, String>>,
+    content: PipeContent<'_>,
     bus: &Bus<PluginInstruction>,
-    wasm_bridge: &mut WasmBridge,
+    native_bridge: &mut NativeBridge,
     plugin_aliases: &PluginAliases,
-    floating_pane_coordinates: Option<FloatingPaneCoordinates>,
-    should_focus: Option<bool>,
 ) {
+    let PluginPipeTarget {
+        plugin_url,
+        configuration,
+        cwd,
+        skip_cache,
+        should_float,
+        pane_id_to_replace,
+        pane_title,
+        cli_client_id,
+        floating_pane_coordinates,
+        should_focus,
+    } = target;
+    let PipeContent {
+        name,
+        payload,
+        args,
+    } = content;
     let is_private = true;
     let size = Size::default();
-    match RunPluginOrAlias::from_url(
-        &plugin_url,
-        configuration,
-        Some(plugin_aliases),
-        cwd.clone(),
-    ) {
+    match RunPluginOrAlias::from_url(plugin_url, configuration, Some(plugin_aliases), cwd.clone()) {
         Ok(run_plugin_or_alias) => {
             let initial_cwd = run_plugin_or_alias.get_initial_cwd();
-            let all_plugin_ids = wasm_bridge.get_or_load_plugins(
+            let all_plugin_ids = native_bridge.get_or_load_plugins(
                 run_plugin_or_alias,
                 size,
                 initial_cwd.or_else(|| cwd.clone()),
                 skip_cache,
-                should_float,
-                pane_id_to_replace.is_some(),
-                pane_title.clone(),
-                pane_id_to_replace.clone(),
+                crate::plugins::native_bridge::PluginPanePlacement {
+                    should_float,
+                    should_be_open_in_place: pane_id_to_replace.is_some(),
+                    pane_title: pane_title.clone(),
+                    pane_id_to_replace: *pane_id_to_replace,
+                    floating_pane_coordinates,
+                    should_focus: should_focus.unwrap_or(false),
+                },
                 cli_client_id,
-                floating_pane_coordinates,
-                should_focus.unwrap_or(false),
             );
             for (plugin_id, client_id) in all_plugin_ids {
                 pipe_messages.push((
                     Some(plugin_id),
-                    client_id,
+                    shared_pipe_client_context(&pipe_source, client_id, cli_client_id),
                     PipeMessage::new(pipe_source.clone(), name, payload, args, is_private),
                 ));
             }
@@ -1942,28 +1988,30 @@ fn pipe_to_specific_plugins(
 
 fn load_background_plugin(
     mut run_plugin_or_alias: RunPluginOrAlias,
-    wasm_bridge: &mut WasmBridge,
+    native_bridge: &mut NativeBridge,
     bus: &Bus<PluginInstruction>,
     plugin_aliases: &PluginAliases,
     client_id: ClientId,
 ) {
-    run_plugin_or_alias.populate_run_plugin_if_needed(&plugin_aliases);
+    run_plugin_or_alias.populate_run_plugin_if_needed(plugin_aliases);
     let cwd = run_plugin_or_alias.get_initial_cwd();
     let run_plugin = run_plugin_or_alias.get_run_plugin();
     let size = Size::default();
     let skip_cache = false;
     let is_background = true;
-    match wasm_bridge.load_plugin_with_kind(
+    match native_bridge.load_plugin_with_kind(
         &run_plugin,
-        None,
-        size,
-        cwd.clone(),
-        skip_cache,
+        crate::plugins::native_bridge::PluginLoadOptions {
+            tab_index: None,
+            size,
+            cwd: cwd.clone(),
+            skip_cache,
+        },
         Some(client_id),
         is_background,
     ) {
         Ok((plugin_id, client_id)) => {
-            wasm_bridge.remember_unresolved_alias(plugin_id, &run_plugin, &run_plugin_or_alias);
+            native_bridge.remember_unresolved_alias(plugin_id, &run_plugin, &run_plugin_or_alias);
             let should_float = None;
             let should_be_open_in_place = false;
             let pane_title = None;
@@ -2001,3 +2049,59 @@ mod plugin_tests;
 #[path = "./unit/shared_plugin_tests.rs"]
 #[cfg(test)]
 mod shared_plugin_tests;
+
+pub struct PluginStartup {
+    pub plugin_aliases: PluginAliases,
+    pub background_plugins: Vec<RunPluginOrAlias>,
+}
+
+pub struct PluginPipeTarget<'a> {
+    pub plugin_url: &'a str,
+    pub configuration: &'a Option<BTreeMap<String, String>>,
+    pub cwd: &'a Option<PathBuf>,
+    pub skip_cache: bool,
+    pub should_float: bool,
+    pub pane_id_to_replace: &'a Option<PaneId>,
+    pub pane_title: &'a Option<String>,
+    pub cli_client_id: Option<ClientId>,
+    pub floating_pane_coordinates: Option<FloatingPaneCoordinates>,
+    pub should_focus: Option<bool>,
+}
+
+pub struct PipeContent<'a> {
+    pub name: &'a str,
+    pub payload: &'a Option<String>,
+    pub args: &'a Option<BTreeMap<String, String>>,
+}
+
+#[cfg(test)]
+mod contextual_pipe_identity_tests {
+    use super::*;
+    #[test]
+    fn contextual_keybind_pipe_keeps_client_identity_without_changing_broadcasts() {
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, Some(2)),
+            Some(2)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, Some(1)),
+            Some(1)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, Some(2), Some(2)),
+            Some(2)
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Cli("test".into()), None, Some(2)),
+            None
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Plugin(42), None, Some(2)),
+            None
+        );
+        assert_eq!(
+            shared_pipe_client_context(&PipeSource::Keybind, None, None),
+            None
+        );
+    }
+}

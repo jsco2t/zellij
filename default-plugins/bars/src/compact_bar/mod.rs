@@ -5,6 +5,7 @@ mod line;
 mod tab;
 pub(crate) mod tooltip;
 
+use crate::bar_prefix::BarPrefix;
 use crate::session_indicator::SessionIndicator;
 use std::cmp::{max, min};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,8 +119,10 @@ fn compact_regions(
 
 #[derive(Default)]
 struct SlotConfig {
+    prefix: BarPrefix,
     config: BTreeMap<String, String>,
     is_tooltip: bool,
+    contextual_help: bool,
     toggle_tooltip_key: Option<String>,
     persist: bool,
     is_first_run: bool,
@@ -175,12 +178,61 @@ pub struct CompactBar {
     clients: BTreeMap<ClientId, ClientState>,
     slot_clients: BTreeMap<(SlotId, ClientId), SlotClientState>,
     tooltip_is_active: bool,
+    sidebar_clients: BTreeSet<ClientId>,
+    #[cfg(test)]
+    sidebar_tooltip_effects: std::cell::RefCell<Vec<(bool, SlotId)>>,
+    #[cfg(test)]
+    sidebar_tooltip_messages: std::cell::RefCell<Vec<MessageToPlugin>>,
     configured_toggle_keys: BTreeSet<(String, ClientId)>,
     runner: ActionRunner,
     session_indicator: SessionIndicator,
 }
 
 impl CompactBar {
+    pub fn set_sidebar_focused(
+        &mut self,
+        client: ClientId,
+        focused: bool,
+        keybinds: &mut KeybindStore,
+    ) {
+        let changed = if focused {
+            self.sidebar_clients.insert(client)
+        } else {
+            self.sidebar_clients.remove(&client)
+        };
+        if focused {
+            for slot in self.tooltip_slots_for_client(client) {
+                self.close_legacy_tooltip(slot);
+            }
+        } else if changed {
+            // Bindings normally live in State's central store. Restore uses the
+            // same temporary loan as ordinary mode updates so popup dimensions
+            // describe its actual actions instead of the empty mode fallback.
+            let lent = self.swap_keybinds(client, keybinds);
+            if let Some(state) = self.clients.get(&client) {
+                self.handle_main_mode_update(
+                    client,
+                    state.mode_info.mode,
+                    state.mode_info.base_mode.unwrap_or(InputMode::Normal),
+                );
+            }
+            if lent {
+                self.swap_keybinds(client, keybinds);
+            }
+        }
+    }
+    fn sidebar_suppresses_tooltips(&self, client: ClientId) -> bool {
+        self.sidebar_clients.contains(&client)
+    }
+
+    fn close_legacy_tooltip(&self, slot: SlotId) {
+        #[cfg(test)]
+        self.sidebar_tooltip_effects
+            .borrow_mut()
+            .push((false, slot));
+        #[cfg(not(test))]
+        let _ = close_slot(slot);
+    }
     pub fn has_slots(&self) -> bool {
         !self.slots.is_empty()
     }
@@ -225,8 +277,11 @@ impl CompactBar {
         self.slots.insert(
             slot.id,
             SlotConfig {
-                config,
+                prefix: BarPrefix::from_configuration(&config),
                 is_tooltip,
+                contextual_help: slot.kind == SlotKind::Pane
+                    && config.get("contextual_help").map(String::as_str) == Some("true"),
+                config,
                 toggle_tooltip_key,
                 persist: false,
                 is_first_run: is_tooltip,
@@ -246,6 +301,7 @@ impl CompactBar {
     }
 
     pub fn client_disconnected(&mut self, client_id: ClientId) {
+        self.sidebar_clients.remove(&client_id);
         self.clients.remove(&client_id);
         self.slot_clients.retain(|(_, c), _| *c != client_id);
         self.configured_toggle_keys.retain(|(_, c)| *c != client_id);
@@ -346,12 +402,27 @@ impl CompactBar {
         }
     }
 
+    pub fn set_contextual_help(&mut self, slot: SlotId, enabled: bool) {
+        if let Some(slot) = self.slots.get_mut(&slot) {
+            slot.contextual_help = enabled;
+        }
+    }
+
     pub fn ensure_toggle_keybinds(&mut self, client_id: Option<ClientId>) {
         let Some(client_id) = client_id else {
             return;
         };
+        let active_tab = self.active_tab_index_of(client_id);
+        if self.slots.iter().any(|(id, slot)| {
+            slot.contextual_help
+                && (active_tab.is_none()
+                    || !self.slot_tabs.contains_key(id)
+                    || self.slot_tabs.get(id).copied() == active_tab)
+        }) {
+            return;
+        }
         for slot in self.slots.values() {
-            if slot.is_tooltip {
+            if slot.is_tooltip || slot.contextual_help {
                 continue;
             }
             if let Some(toggle_key) = &slot.toggle_tooltip_key {
@@ -367,7 +438,7 @@ impl CompactBar {
     fn has_toggle_key(&self) -> bool {
         self.slots
             .values()
-            .any(|s| !s.is_tooltip && s.toggle_tooltip_key.is_some())
+            .any(|s| !s.is_tooltip && !s.contextual_help && s.toggle_tooltip_key.is_some())
     }
 
     fn main_slot_ids(&self) -> Vec<SlotId> {
@@ -583,6 +654,15 @@ impl CompactBar {
         new_mode: InputMode,
         base_mode: InputMode,
     ) {
+        if self.sidebar_suppresses_tooltips(client_id) {
+            return;
+        }
+        if self.slots.iter().any(|(id, slot)| {
+            slot.contextual_help
+                && self.slot_tabs.get(id).copied() == self.active_tab_index_of(client_id)
+        }) {
+            return;
+        }
         let compact_bar_is_hidden = self
             .clients
             .get(&client_id)
@@ -607,6 +687,10 @@ impl CompactBar {
         new_mode: InputMode,
         base_mode: InputMode,
     ) {
+        if self.sidebar_suppresses_tooltips(client_id) {
+            self.close_legacy_tooltip(slot_id);
+            return;
+        }
         let persist = self.slots.get(&slot_id).map(|s| s.persist).unwrap_or(false);
         if !persist && (new_mode == base_mode || is_restricted_mode(new_mode)) {
             let _ = close_slot(slot_id);
@@ -950,7 +1034,6 @@ impl CompactBar {
             if slot.is_first_run {
                 slot.persist = true;
             } else {
-                #[cfg(target_family = "wasm")]
                 let _ = close_slot(slot_id);
             }
         }
@@ -962,7 +1045,6 @@ impl CompactBar {
             .create_tooltip_message(slot_id, client_id, MSG_TOGGLE_PERSISTED_TOOLTIP, new_mode)
             .with_args(create_persist_args());
 
-        #[cfg(target_family = "wasm")]
         pipe_message_to_plugin(message);
     }
 
@@ -972,7 +1054,15 @@ impl CompactBar {
         client_id: ClientId,
         new_mode: InputMode,
     ) {
+        #[cfg(test)]
+        self.sidebar_tooltip_effects
+            .borrow_mut()
+            .push((true, slot_id));
         let message = self.create_tooltip_message(slot_id, client_id, MSG_LAUNCH_TOOLTIP, new_mode);
+        #[cfg(test)]
+        self.sidebar_tooltip_messages
+            .borrow_mut()
+            .push(message.clone());
         pipe_message_to_plugin(message);
     }
 
@@ -1042,7 +1132,7 @@ impl CompactBar {
     }
 
     fn detect_tooltip_presence(&self, pane_manifest: &PaneManifest) -> bool {
-        for (_tab_index, panes) in &pane_manifest.panes {
+        for panes in pane_manifest.panes.values() {
             for pane in panes {
                 if pane.is_plugin
                     && self
@@ -1067,6 +1157,16 @@ impl CompactBar {
         client_id: ClientId,
         keybinds: &mut KeybindStore,
     ) {
+        if self
+            .slots
+            .get(&slot_id)
+            .map(|s| s.is_tooltip)
+            .unwrap_or(false)
+            && self.sidebar_suppresses_tooltips(client_id)
+        {
+            self.close_legacy_tooltip(slot_id);
+            return;
+        }
         let lent = self.swap_keybinds(client_id, keybinds);
         self.render_client(rows, cols, slot_id, client_id);
         if lent {
@@ -1110,7 +1210,14 @@ impl CompactBar {
             }
 
             let compose = |hovered: Option<CompactRegion>| {
-                let tab_data = prepare_tab_data(client, hovered, cols);
+                let indicator = self.session_indicator.for_client(client.home.clone());
+                let attention_width = slot.prefix.attention_width(
+                    &indicator,
+                    client.mode_info.capabilities.arrow_fonts,
+                    cols,
+                );
+                let tab_data =
+                    prepare_tab_data(client, hovered, cols, slot.prefix, attention_width);
                 let rendered_tabs: Vec<String> =
                     tab_data.tabs.iter().map(|t| t.part.clone()).collect();
                 let active_tab_position = tab_data.active_tab_index;
@@ -1121,10 +1228,13 @@ impl CompactBar {
                     &client.mode_info,
                     tab_data,
                     cols,
-                    slot.toggle_tooltip_key.clone(),
-                    self.tooltip_is_active,
+                    crate::compact_bar::TooltipState {
+                        toggle_tooltip_key: slot.toggle_tooltip_key.clone(),
+                        tooltip_is_active: self.tooltip_is_active,
+                    },
                     hover,
-                    &self.session_indicator.for_client(client.home.clone()),
+                    &indicator,
+                    slot.prefix,
                 );
                 let (regions, segments) = compact_regions(
                     &tab_line_output.parts,
@@ -1211,9 +1321,13 @@ fn prepare_tab_data(
     client: &ClientState,
     hovered: Option<CompactRegion>,
     cols: usize,
+    prefix: BarPrefix,
+    attention_width: usize,
 ) -> TabRenderData {
-    let max_tab_width =
-        cols.saturating_sub(zellij_tile::graphemes::display_width(line::PREFIX_TEXT));
+    let max_tab_width = cols
+        .saturating_sub(prefix.minimum_width())
+        .saturating_sub(attention_width)
+        .max(1);
     let mut all_tabs = Vec::new();
     let mut active_tab_index = 0;
     let mut is_alternate_tab = false;
@@ -1236,12 +1350,14 @@ fn prepare_tab_data(
         let styled_tab = tab_style(
             tab_name,
             tab,
-            is_alternate_tab,
-            is_hovered,
-            is_dragged,
+            crate::tab_ribbon::TabAppearance {
+                is_alternate_tab,
+                is_hovered,
+                is_dragged,
+                dimmed,
+                max_width: max_tab_width,
+            },
             client.mode_info.capabilities,
-            dimmed,
-            max_tab_width,
         );
 
         is_alternate_tab = !is_alternate_tab;
@@ -1281,9 +1397,36 @@ fn bind_toggle_key_config(toggle_key: &str, client_id: ClientId) -> String {
     )
 }
 
+pub(crate) use line::TooltipState;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contextual_view_does_not_install_another_tabs_legacy_shortcut() {
+        let _host = crate::test_host::bind();
+        let mut bar = CompactBar::default();
+        for (id, enabled) in [(1, true), (2, false)] {
+            bar.slot_added(&Slot {
+                id,
+                kind: SlotKind::Pane,
+                configuration: BTreeMap::from([
+                    ("role".to_owned(), "compact-bar".to_owned()),
+                    ("tooltip".to_owned(), "Ctrl ]".to_owned()),
+                    ("contextual_help".to_owned(), enabled.to_string()),
+                ]),
+            });
+        }
+        bar.clients.entry(1).or_default().active_tab_idx = 1;
+        bar.slot_tabs.insert(1, 0);
+        bar.slot_tabs.insert(2, 1);
+        bar.ensure_toggle_keybinds(Some(1));
+        assert!(bar.configured_toggle_keys.is_empty());
+        bar.clients.get_mut(&1).unwrap().active_tab_idx = 2;
+        bar.ensure_toggle_keybinds(Some(1));
+        assert_eq!(bar.configured_toggle_keys.len(), 1);
+    }
 
     fn part(text: &str, tab_index: Option<usize>) -> LinePart {
         LinePart {
@@ -1321,7 +1464,7 @@ mod tests {
         bar.slots.insert(0, SlotConfig::default());
         bar.clients.insert(1, client);
         let line = vec![
-            part(" Zellij ", None),
+            part(" Brand! ", None),
             part(" PANE ", None),
             part("<1", Some(0)),
             part("T1", Some(1)),
@@ -1389,6 +1532,7 @@ mod tests {
 
     #[test]
     fn dragging_a_compact_tab_moves_it_once_per_layout() {
+        let _host = crate::test_host::bind();
         let mut bar = bar(client_with_tabs(&[10, 11, 12], 1, InputMode::Normal));
         assert!(bar.handle_mouse_event(0, 1, &Mouse::LeftClick(0, 16)));
         assert_eq!(bar.clients[&1].drag.as_ref().map(|d| d.tab_id), Some(11));
@@ -1409,6 +1553,7 @@ mod tests {
 
     #[test]
     fn a_resting_mouse_over_the_tooltip_keeps_its_hover_after_a_redraw() {
+        let _host = crate::test_host::bind();
         let mut bar = bar(client_with_tabs(&[10], 0, InputMode::Resize));
         bar.slots.insert(
             5,
@@ -1444,6 +1589,7 @@ mod tests {
 
     #[test]
     fn tooltip_clicks_and_hover_use_the_stored_tooltip_regions() {
+        let _host = crate::test_host::bind();
         let mut bar = bar(client_with_tabs(&[10], 0, InputMode::Resize));
         bar.slots.insert(
             5,
@@ -1502,17 +1648,20 @@ mod tests {
     }
 
     fn compose(client: &ClientState, cols: usize) -> (Vec<LinePart>, Vec<String>, usize) {
-        let tab_data = prepare_tab_data(client, None, cols);
+        let tab_data = prepare_tab_data(client, None, cols, BarPrefix::default(), 0);
         let rendered: Vec<String> = tab_data.tabs.iter().map(|t| t.part.clone()).collect();
         let active = tab_data.active_tab_index;
         let output = tab_line(
             &client.mode_info,
             tab_data,
             cols,
-            None,
-            false,
+            crate::compact_bar::TooltipState {
+                toggle_tooltip_key: None,
+                tooltip_is_active: false,
+            },
             CompactHover::default(),
             &SessionIndicator::default(),
+            BarPrefix::default(),
         );
         (output.parts, rendered, active)
     }
@@ -1526,7 +1675,7 @@ mod tests {
     fn a_compact_tab_named_with_clusters_has_its_rendered_width_as_its_length() {
         let name = format!("e\u{301}{}日本", FAMILY);
         let client = named_client(&[name.as_str()], 0, None);
-        let tab_data = prepare_tab_data(&client, None, 100);
+        let tab_data = prepare_tab_data(&client, None, 100, BarPrefix::default(), 0);
         let tab = &tab_data.tabs[0];
         assert_eq!(tab.len, rendered_width(std::slice::from_ref(tab)));
         assert!(strip_ansi(&tab.part).contains(&name));
@@ -1563,15 +1712,110 @@ mod tests {
         let joined: String = parts.iter().map(|part| strip_ansi(&part.part)).collect();
         assert!(joined.contains("+4"));
         let (regions, _) = compact_regions(&parts, &rendered, active, None, None);
-        assert!(regions.contains(&(16, 24, CompactRegion::Tab(0))));
-        assert!(regions.contains(&(24, 32, CompactRegion::Tab(1))));
+        assert!(regions.contains(&(17, 25, CompactRegion::Tab(0))));
+        assert!(regions.contains(&(25, 33, CompactRegion::Tab(1))));
         assert!(regions.contains(&(
-            32,
-            38,
+            33,
+            39,
             CompactRegion::Marker {
                 left: false,
                 position: 2
             }
         )));
+    }
+    #[test]
+    fn sidebar_focus_closes_legacy_tooltips_blocks_reopens_and_restores_content_help() {
+        let _host = crate::test_host::bind();
+        let mut bar = CompactBar::default();
+        bar.slot_added(&Slot {
+            id: 1,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([
+                ("role".into(), "compact-bar".into()),
+                ("tooltip".into(), "F1".into()),
+            ]),
+        });
+        bar.slot_added(&Slot {
+            id: 2,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([
+                ("role".into(), "compact-bar".into()),
+                ("is_tooltip".into(), "true".into()),
+            ]),
+        });
+        bar.slot_tabs.insert(1, 0);
+        bar.slot_tabs.insert(2, 0);
+        let client = bar.clients.entry(1).or_default();
+        client.active_tab_idx = 1;
+        client.mode_info.mode = InputMode::Pane;
+        client.mode_info.base_mode = Some(InputMode::Normal);
+        bar.set_sidebar_focused(1, true, &mut KeybindStore::default());
+        assert!(bar.sidebar_tooltip_effects.borrow().contains(&(false, 2)));
+        crate::output::take_captured();
+        bar.render(12, 60, 2, 1, &mut KeybindStore::default());
+        assert!(
+            crate::output::take_captured().is_empty(),
+            "closing tooltip must not paint over the focused sidebar"
+        );
+        bar.sidebar_tooltip_effects.borrow_mut().clear();
+        bar.handle_main_mode_update(1, InputMode::Pane, InputMode::Normal);
+        assert!(bar.sidebar_tooltip_effects.borrow().is_empty());
+        bar.slot_removed(2);
+        bar.set_sidebar_focused(1, false, &mut KeybindStore::default());
+        assert!(bar.sidebar_tooltip_effects.borrow().contains(&(true, 1)));
+    }
+    #[test]
+    fn sidebar_legacy_restore_uses_central_keybinds_for_real_popup_dimensions() {
+        let _host = crate::test_host::bind();
+        let mut bar = CompactBar::default();
+        bar.slot_added(&Slot {
+            id: 1,
+            kind: SlotKind::Pane,
+            configuration: BTreeMap::from([
+                ("role".into(), "compact-bar".into()),
+                ("tooltip".into(), "F1".into()),
+            ]),
+        });
+        bar.slot_tabs.insert(1, 0);
+        let client = bar.clients.entry(1).or_default();
+        client.active_tab_idx = 1;
+        client.mode_info.mode = InputMode::Pane;
+        client.mode_info.base_mode = Some(InputMode::Normal);
+        client.display_area_rows = 24;
+        client.display_area_cols = 120;
+        let bindings = vec![(
+            InputMode::Pane,
+            vec![(
+                KeyWithModifier::new(BareKey::Char('n')),
+                vec![actions::Action::NewPane {
+                    direction: None,
+                    pane_name: None,
+                    start_suppressed: false,
+                }],
+            )],
+        )];
+        let mut expected_mode = client.mode_info.clone();
+        expected_mode.keybinds = bindings.clone();
+        let (_, expected_cols) =
+            TooltipRenderer::new(&expected_mode).calculate_dimensions(InputMode::Pane);
+        let mut keys = KeybindStore::default();
+        keys.set(1, bindings);
+        bar.set_sidebar_focused(1, true, &mut keys);
+        bar.set_sidebar_focused(1, false, &mut keys);
+        let messages = bar.sidebar_tooltip_messages.borrow();
+        let actual = messages
+            .last()
+            .unwrap()
+            .floating_pane_coordinates
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            actual.width.as_ref().map(|width| width.to_fixed(120)),
+            Some(expected_cols + 4)
+        );
+        assert!(
+            bar.clients[&1].mode_info.keybinds.is_empty(),
+            "temporary binding loan must return to central store"
+        );
     }
 }

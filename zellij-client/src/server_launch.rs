@@ -96,7 +96,7 @@ pub fn spawn_server_with(launch: &ServerLaunch) -> io::Result<()> {
                     Some(c) => format!("{}: {}", msg, c),
                     None => msg.to_string(),
                 };
-                Err(io::Error::new(io::ErrorKind::Other, err_msg))
+                Err(io::Error::other(err_msg))
             }
         },
         LaunchStyle::Detached => {
@@ -160,8 +160,8 @@ mod tests {
 
     fn launch() -> ServerLaunch {
         ServerLaunch::new(
-            OsString::from("/usr/bin/zellij"),
-            Path::new("/run/zellij/sock/name"),
+            OsString::from("/usr/bin/tessera"),
+            Path::new("/run/tessera/sock/name"),
         )
     }
 
@@ -174,10 +174,10 @@ mod tests {
     #[test]
     fn a_plain_launch_is_exactly_the_attach_command_line() {
         let command = launch().command();
-        assert_eq!(command.get_program(), "/usr/bin/zellij");
+        assert_eq!(command.get_program(), "/usr/bin/tessera");
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
-            vec!["--server", "/run/zellij/sock/name"]
+            vec!["--server", "/run/tessera/sock/name"]
         );
         assert_eq!(command.get_envs().count(), 0);
         assert_eq!(command.get_current_dir(), None);
@@ -189,7 +189,7 @@ mod tests {
         launch.debug = true;
         assert_eq!(
             launch.command().get_args().collect::<Vec<_>>(),
-            vec!["--server", "/run/zellij/sock/name", "--debug"]
+            vec!["--server", "/run/tessera/sock/name", "--debug"]
         );
     }
 

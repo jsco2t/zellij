@@ -51,8 +51,8 @@ impl Rgba {
         if out <= 0.0 {
             return;
         }
-        for channel in 0..3 {
-            let top = color[channel] as f32;
+        for (channel, &top) in color.iter().enumerate() {
+            let top = top as f32;
             let under = self.pixels[at + channel] as f32;
             self.pixels[at + channel] =
                 ((top * alpha + under * below * (1.0 - alpha)) / out).round() as u8;
@@ -296,7 +296,7 @@ pub const SNI_SIZES: [u32; 5] = [16, 22, 24, 32, 48];
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 #[derive(Default)]
 pub struct IconCache {
-    entries: Vec<((u32, TrayLook, [u8; 3]), Rgba)>,
+    entries: Vec<IconEntry>,
 }
 
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
@@ -314,6 +314,8 @@ impl IconCache {
         image
     }
 }
+
+pub type IconEntry = ((u32, TrayLook, [u8; 3]), Rgba);
 
 #[cfg(test)]
 mod tests {

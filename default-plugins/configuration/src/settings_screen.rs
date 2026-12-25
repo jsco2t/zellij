@@ -717,10 +717,8 @@ impl SettingsScreen {
         }
         self.apply_attention_lock();
         if let Some(focused) = focused {
-            if self.focus == Focus::Content {
-                if !self.elements.focus(&focused) {
-                    self.elements.focus_first();
-                }
+            if self.focus == Focus::Content && !self.elements.focus(&focused) {
+                self.elements.focus_first();
             }
         } else if self.focus == Focus::Content {
             self.elements.focus_first();
@@ -1037,7 +1035,7 @@ impl SettingsScreen {
         needs_attention(key) && self.attention_is_off()
     }
     fn heading_is_locked(&self, heading: &str) -> bool {
-        self.attention_is_off()
+        (self.search_active || section(SettingKey::AttentionEnabled) != heading)
             && self.rows.iter().any(|row| match row {
                 Row::Setting(key) => {
                     needs_attention(*key)
@@ -1046,7 +1044,7 @@ impl SettingsScreen {
                 },
                 _ => false,
             })
-            && !(section(SettingKey::AttentionEnabled) == heading && !self.search_active)
+            && self.attention_is_off()
     }
     fn apply_attention_lock(&mut self) {
         let attention_is_off = self.attention_is_off();
@@ -1150,7 +1148,7 @@ impl SettingsScreen {
             ),
             ChoiceItem::labeled(CANCEL_CHOICE, "Cancel"),
         ])
-        .title(format!("{} changed outside Zellij", file));
+        .title(format!("{} changed outside Tessera", file));
         self.clear_all_hover();
         self.ask(request, DialogPurpose::ChangedOutside);
     }
@@ -1291,7 +1289,7 @@ impl SettingsScreen {
                     .iter()
                     .map(|key| describe(*key).name)
                     .collect();
-                format!("Saved. Restart Zellij to apply: {}", names.join(", "))
+                format!("Saved. Restart Tessera to apply: {}", names.join(", "))
             });
         }
         self.refresh();
@@ -1431,11 +1429,12 @@ impl SettingsScreen {
             return changed;
         }
         match hovered {
-            Some(key) if self.help.map(|help| help.key) != Some(key) => {
-                if self.hover_candidate.map(|(candidate, _)| candidate) != Some(key) {
-                    self.hover_candidate = Some((key, std::time::Instant::now()));
-                    set_timeout(HOVER_HELP_SECONDS);
-                }
+            Some(key)
+                if self.help.map(|help| help.key) != Some(key)
+                    && self.hover_candidate.map(|(candidate, _)| candidate) != Some(key) =>
+            {
+                self.hover_candidate = Some((key, std::time::Instant::now()));
+                set_timeout(HOVER_HELP_SECONDS);
             },
             Some(_) => {},
             None if !over_help => self.hover_candidate = None,
@@ -1921,10 +1920,8 @@ impl SettingsScreen {
             self.elements.focus_next();
             self.follow_focus = true;
         } else if is_plain_key(&key, BareKey::Up) {
-            if !self.elements.focus_prev() {
-                if self.search_active {
-                    self.set_focus(Focus::Search);
-                }
+            if !self.elements.focus_prev() && self.search_active {
+                self.set_focus(Focus::Search);
             }
             self.follow_focus = true;
         } else if is_plain_key(&key, BareKey::Left) || is_shift_tab(&key) {
@@ -2959,7 +2956,7 @@ impl SettingsScreen {
         let value_width = self.value_width();
         let widest_marker = self.widest_marker();
         let rows = std::mem::take(&mut self.rows);
-        for (row, start) in rows.iter().zip(starts.into_iter()) {
+        for (row, start) in rows.iter().zip(starts) {
             match row {
                 Row::Setting(key) => self.render_setting_row(
                     *key,
@@ -3097,7 +3094,7 @@ impl SettingsScreen {
             )
             .filter(|_| !locked)
             {
-                print!("{}", swatch);
+                zellij_tile::component_print!("{}", swatch);
             }
             COLOUR_SWATCH_WIDTH
         } else {
@@ -3193,7 +3190,7 @@ mod tests {
             screen.elements.focused_key(),
             Some(&SettingKey::AttentionEnabled)
         );
-        assert!(screen.heading_is_locked("Inside Zellij"));
+        assert!(screen.heading_is_locked("Inside Tessera"));
         assert!(!screen.heading_is_locked("Attention"));
         screen.open_at(Category::Notifications);
         assert!(is_disabled(&screen, SettingKey::AttentionTrayIcon));
@@ -3205,7 +3202,7 @@ mod tests {
         let mut screen = screen_with(&[(SettingKey::AttentionEnabled, "true")], &[]);
         screen.open_at(Category::Attention);
         assert!(!is_disabled(&screen, SettingKey::AttentionFrameMarkers));
-        assert!(!screen.heading_is_locked("Inside Zellij"));
+        assert!(!screen.heading_is_locked("Inside Tessera"));
     }
 
     const STYLE_FONTS: [SettingKey; 3] = [
@@ -3415,6 +3412,7 @@ mod tests {
 
     #[test]
     fn resting_the_pointer_on_a_setting_name_shows_its_help_until_it_moves_away() {
+        let _host = crate::test_host::bind();
         let mut screen = rendered_screen();
         let (key, line, column) = screen
             .row_offsets
@@ -3473,6 +3471,7 @@ mod tests {
 
     #[test]
     fn the_save_state_follows_saves_and_prompt_answers() {
+        let _host = crate::test_host::bind();
         let mut screen = SettingsScreen::default();
         assert_eq!(screen.save_state, SaveState::Idle);
         screen.save();

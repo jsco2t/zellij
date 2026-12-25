@@ -10,7 +10,6 @@ fn section_for(path: &[String]) -> Option<SettingSection> {
     match path.as_slice() {
         [] => Some(SettingSection::TopLevel),
         ["ui", "pane_frames"] => Some(SettingSection::PaneFrames),
-        ["web_client"] => Some(SettingSection::WebClient),
         ["terminal"] => Some(SettingSection::Terminal),
         ["terminal", "theme"] => Some(SettingSection::TerminalTheme),
         ["attention"] => Some(SettingSection::Attention),
@@ -402,11 +401,10 @@ mod tests {
 
     #[test]
     fn options_without_a_comment_get_the_comment_of_their_block() {
-        let parsed =
-            parse_help("// About the web client\nweb_client {\n    font \"monospace\"\n}\n");
+        let parsed = parse_help("// About the terminal\nterminal {\n    font \"monospace\"\n}\n");
         assert_eq!(
-            parsed.get(&SettingKey::WebClientFont).map(|s| s.as_str()),
-            Some("About the web client")
+            parsed.get(&SettingKey::TerminalFont).map(|s| s.as_str()),
+            Some("About the terminal")
         );
     }
 

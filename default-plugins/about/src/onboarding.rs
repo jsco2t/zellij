@@ -19,7 +19,7 @@ pub const DESKTOP_TIP_INDEX: usize = 12;
 pub const LAST_ONBOARDING_TIP_INDEX: usize = 16;
 pub const INTEGRATIONS_URL: &str = "https://zellij.dev/documentation/inbox-integrations.html";
 pub const HOME_MANAGER_NOTE: &str =
-    "If your config file comes from home-manager, set this through programs.zellij.settings.";
+    "For Home Manager, update the declarative source of this Tessera config.";
 
 #[derive(Debug, Clone, Default)]
 pub struct DesktopFacts {
@@ -114,11 +114,11 @@ impl Page {
             keys.push(key_line("<w>", "open this session in a window"));
         }
         if facts.launcher_installable {
-            keys.push(key_line("<i>", "add Zellij to your app menu"));
+            keys.push(key_line("<i>", "add Tessera to your app menu"));
         }
         keys.push(key_line(
             "<s>",
-            "Setup Zellij: tray icon, default terminal and more",
+            "Setup Tessera: tray icon, default terminal and more",
         ));
         let mut help = String::from("Help:");
         if !facts.in_desktop_terminal {
@@ -127,24 +127,24 @@ impl Page {
         if facts.launcher_installable {
             help.push_str(" <i> - Add to app menu,");
         }
-        help.push_str(" <s> - Setup Zellij, <ESC> - Go back");
+        help.push_str(" <s> - Setup Tessera, <ESC> - Go back");
         Page::new()
             .with_kind(PageKind::DesktopApp)
-            .with_title(Text::from("Zellij Can Now be Your Terminal").color_range(0, ..))
+            .with_title(Text::from("Tessera Can Now be Your Terminal").color_range(0, ..))
             .with_paragraph(vec![
-                line("Zellij can now also be your terminal, giving you a native multiplexer"),
-                line("experience inside a desktop application. Zellij can still run inside"),
+                line("Tessera can now also be your terminal, giving you a native multiplexer"),
+                line("experience inside a desktop application. Tessera can still run inside"),
                 line("another terminal, and sessions can be shared between the two and remotely."),
             ])
-            .with_paragraph(vec![line("Try it out:"), command_line("zellij terminal")])
+            .with_paragraph(vec![line("Try it out:"), command_line("tessera terminal")])
             .with_paragraph(vec![
                 line("Install it on your desktop and tray:"),
-                command_line("zellij setup --install-desktop-entry"),
+                command_line("tessera setup --install-desktop-entry"),
             ])
             .with_paragraph(keys)
             .with_paragraph(vec![settings_link_line(
                 "Configure it: ",
-                &[("Zellij terminal", "zellij_terminal")],
+                &[("Tessera terminal", "tessera_terminal")],
             )])
             .with_paragraph(vec![styled(Text::from(REMOTE_WARNING).color_range(1, ..))])
             .with_help(Box::new(
@@ -165,7 +165,9 @@ impl Page {
             .with_kind(PageKind::Inbox)
             .with_title(Text::from("Inbox").color_range(0, ..))
             .with_paragraph(vec![
-                line("Zellij now includes a built-in attention system managed inside a new Inbox."),
+                line(
+                    "Tessera now includes a built-in attention system managed inside a new Inbox.",
+                ),
                 line("Programs and shells can request your attention, and you can follow running"),
                 line("programs to find out when they are done or have errored."),
             ])
@@ -238,7 +240,9 @@ impl Page {
                 Text::from("Right-click Menu and Improved Mouse Control").color_range(0, ..),
             )
             .with_paragraph(vec![
-                line("Zellij now includes a configurable right-click menu, allowing quick actions"),
+                line(
+                    "Tessera now includes a configurable right-click menu, allowing quick actions",
+                ),
                 line(
                     "with a mouse click. The menu is contextual on terminal panes, tabs and stack",
                 ),
@@ -264,7 +268,9 @@ impl Page {
         Page::new()
             .with_title(Text::from("Settings Screen").color_range(0, ..))
             .with_paragraph(vec![
-                line("Zellij now includes a settings screen to change its behavior and appearance"),
+                line(
+                    "Tessera now includes a settings screen to change its behavior and appearance",
+                ),
                 line("in a straightforward way, without hunting through configuration files."),
                 line("Configuration files still work as before, with the settings screen acting"),
                 line("as their user interface."),
@@ -280,7 +286,7 @@ impl Page {
         let title = if only_missing {
             "Something is missing on this desktop"
         } else {
-            "Welcome to the Zellij terminal"
+            "Welcome to the Tessera terminal"
         };
         let mut lines = vec![];
         for text in window_welcome_points(only_missing) {
@@ -304,7 +310,7 @@ impl Page {
         let mut lines = vec![];
         for wrapped in wrap(
             &format!(
-                "Your Zellij launcher points to {}, which no longer exists. Point it at this copy ({})?",
+                "Your Tessera launcher points to {}, which no longer exists. Point it at this copy ({})?",
                 missing, current
             ),
             76,
@@ -313,7 +319,7 @@ impl Page {
         }
         Page::new()
             .main_screen()
-            .with_title(Text::from("Your Zellij launcher is broken").color_range(2, ..))
+            .with_title(Text::from("Your Tessera launcher is broken").color_range(2, ..))
             .with_paragraph(lines)
             .with_paragraph(vec![styled(
                 Text::from("<y> yes · <n> no · <v> never ask again")
@@ -350,12 +356,14 @@ impl Page {
             DESKTOP_TIP_INDEX,
             vec![
                 styled(
-                    Text::from("Zellij can run as its own app: zellij terminal")
-                        .color_substring(3, "zellij terminal"),
+                    Text::from("Tessera can run as its own app: tessera terminal")
+                        .color_substring(3, "tessera terminal"),
                 ),
                 line("It has a tray icon and desktop notifications, and closing a window keeps"),
                 line("its session running. Its launcher's right-click menu has Show Inbox and"),
-                line("Show Sessions, and Zellij can become your default terminal (Setup Zellij)."),
+                line(
+                    "Show Sessions, and Tessera can become your default terminal (Setup Tessera).",
+                ),
                 styled(Text::from(REMOTE_WARNING).dim_all()),
             ],
         )
@@ -371,7 +379,7 @@ impl Page {
                         "Press {} to open the inbox: everything that needs you, in every",
                         session_mode_keys(base_mode, "i")
                     ))
-                    .color_substring(3, &session_mode_keys(base_mode, "i")),
+                    .color_substring(3, session_mode_keys(base_mode, "i")),
                 ),
                 line("session. Preview a pane's output, reply to it, or go straight there."),
                 styled(
@@ -379,7 +387,7 @@ impl Page {
                         "{} jumps to the next item.",
                         session_mode_keys(base_mode, "n")
                     ))
-                    .color_substring(3, &session_mode_keys(base_mode, "n")),
+                    .color_substring(3, session_mode_keys(base_mode, "n")),
                 ),
             ],
         )
@@ -415,8 +423,8 @@ impl Page {
             DESKTOP_TIP_INDEX + 3,
             vec![
                 styled(
-                    Text::from("zellij run --notify -- cargo build")
-                        .color_substring(3, "zellij run --notify"),
+                    Text::from("tessera run --notify -- cargo build")
+                        .color_substring(3, "tessera run --notify"),
                 ),
                 line("runs a command in a new pane and tells you when it finishes, even when you"),
                 line("are looking at another tab or another session."),
@@ -457,7 +465,7 @@ impl Page {
 fn tip_page(index: usize, lines: Vec<ComponentLine>) -> Page {
     Page::new()
         .main_screen()
-        .with_title(Text::from(format!("Zellij Tip #{}", index + 1)).color_range(0, ..))
+        .with_title(Text::from(format!("Tessera Tip #{}", index + 1)).color_range(0, ..))
         .with_paragraph(lines)
         .with_help(Box::new(|_hovering_over_link, _menu_item_is_selected| {
             Text::from(

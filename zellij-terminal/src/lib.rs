@@ -6,7 +6,6 @@ mod emulation;
 mod input;
 mod launch;
 mod platform;
-#[cfg_attr(not(feature = "web_server_capability"), path = "remote_disabled.rs")]
 mod remote;
 mod render;
 mod session;

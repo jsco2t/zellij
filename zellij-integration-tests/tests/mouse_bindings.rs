@@ -251,7 +251,7 @@ fn double_clicking_empty_tab_bar_space_opens_a_new_tab() {
     let grid_snapshot = zellij.snapshot();
     let tab_bar = grid_snapshot.lines()[0].clone();
     assert!(
-        tab_bar.chars().nth(80).map_or(true, |c| c == ' '),
+        tab_bar.chars().nth(80).is_none_or(|c| c == ' '),
         "{}",
         tab_bar
     );

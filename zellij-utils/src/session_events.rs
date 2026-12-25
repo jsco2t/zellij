@@ -145,7 +145,6 @@ pub struct CliTabState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliClientState {
     pub client_id: ClientId,
-    pub is_web_client: bool,
     pub tab_id: Option<usize>,
     #[serde(with = "optional_pane_id_string")]
     pub pane_id: Option<PaneId>,
@@ -250,7 +249,6 @@ pub enum CliEvent {
     },
     ClientAttached {
         client_id: ClientId,
-        is_web_client: bool,
     },
     ClientDetached {
         client_id: ClientId,

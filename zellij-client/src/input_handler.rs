@@ -133,14 +133,16 @@ impl InputHandler {
     fn new(
         os_input: Box<dyn ClientOsApi>,
         command_is_executing: CommandIsExecuting,
-        config: Config,
-        options: Options,
+        settings: InputHandlerSettings,
         send_client_instructions: SenderWithContext<ClientInstruction>,
-        mode: InputMode, // TODO: we can probably get rid of this now that we're tracking it on the
-        // server instead
         receive_input_instructions: Receiver<(InputInstruction, ErrorContext)>,
         nested_reannounce: NestedReannounce,
     ) -> Self {
+        let InputHandlerSettings {
+            config,
+            options,
+            mode,
+        } = settings;
         InputHandler {
             mode,
             os_input,
@@ -520,7 +522,7 @@ impl InputHandler {
     }
 
     /// Routine to be called when the input handler exits (at the moment this is the
-    /// same as quitting Zellij).
+    /// same as quitting Tessera).
     fn exit(&mut self, reason: ExitReason) {
         self.send_client_instructions
             .send(ClientInstruction::Exit(reason))
@@ -532,23 +534,34 @@ impl InputHandler {
 /// its [`InputHandler::handle_input()`] loop.
 pub(crate) fn input_loop(
     os_input: Box<dyn ClientOsApi>,
-    config: Config,
-    options: Options,
+    settings: InputHandlerSettings,
     command_is_executing: CommandIsExecuting,
     send_client_instructions: SenderWithContext<ClientInstruction>,
-    default_mode: InputMode,
     receive_input_instructions: Receiver<(InputInstruction, ErrorContext)>,
     nested_reannounce: NestedReannounce,
 ) {
-    let _handler = InputHandler::new(
-        os_input,
-        command_is_executing,
+    let InputHandlerSettings {
         config,
         options,
+        mode: default_mode,
+    } = settings;
+    InputHandler::new(
+        os_input,
+        command_is_executing,
+        crate::input_handler::InputHandlerSettings {
+            config,
+            options,
+            mode: default_mode,
+        },
         send_client_instructions,
-        default_mode,
         receive_input_instructions,
         nested_reannounce,
     )
     .handle_input();
+}
+
+pub struct InputHandlerSettings {
+    pub config: Config,
+    pub options: Options,
+    pub mode: InputMode,
 }

@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use rand::prelude::{IndexedRandom, IteratorRandom};
 
 use zellij_tile::prelude::get_zellij_version;
@@ -34,7 +32,11 @@ pub fn get_random_tip_name() -> String {
 }
 
 pub fn get_cached_tip_name() -> String {
-    let mut local_cache = match LocalCache::new(PathBuf::from(DEFAULT_CACHE_FILE_PATH)) {
+    let mut local_cache = match LocalCache::new(
+        zellij_tile::native::paths()
+            .cache
+            .join(DEFAULT_CACHE_FILE_PATH),
+    ) {
         Err(_) => return String::from("quicknav"),
         Ok(cache) => cache,
     };
@@ -57,8 +59,8 @@ pub fn get_cached_tip_name() -> String {
 
     let usable_tips = local_cache
         .get_cached_data()
-        .iter()
-        .map(|(k, _)| k.to_string())
+        .keys()
+        .map(|k| k.to_string())
         .collect::<Vec<String>>();
 
     if usable_tips.is_empty() {
@@ -66,7 +68,7 @@ pub fn get_cached_tip_name() -> String {
         let diff = TIPS
             .keys()
             .cloned()
-            .filter(|k| !cached_set.contains(&k.to_string()))
+            .filter(|k| !cached_set.contains(*k))
             .collect::<Vec<&str>>();
 
         if !diff.is_empty() {

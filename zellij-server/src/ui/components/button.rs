@@ -10,7 +10,7 @@ pub fn button(
     style: &Style,
     coordinates: &Coordinates,
 ) -> Vec<u8> {
-    let label = decode_styled(fields.get(0));
+    let label = decode_styled(fields.first());
     let width = coordinates
         .width
         .unwrap_or_else(|| button_width(&label.text));

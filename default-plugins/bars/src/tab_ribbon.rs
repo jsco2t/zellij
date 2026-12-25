@@ -104,3 +104,12 @@ pub fn tab_ribbon(
     }
     (serialize_ribbon(&ribbon), tab_text_len)
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct TabAppearance {
+    pub is_alternate_tab: bool,
+    pub is_hovered: bool,
+    pub is_dragged: bool,
+    pub dimmed: bool,
+    pub max_width: usize,
+}

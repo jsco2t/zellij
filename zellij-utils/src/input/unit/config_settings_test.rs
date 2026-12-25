@@ -6,9 +6,8 @@ use super::super::options::{
 };
 use super::super::terminal::TerminalConfig;
 use super::super::theme::{FrameConfig, UiConfig};
-use super::super::web_client::{CursorInactiveStyle, CursorStyle, WebClientConfig};
 use crate::data::{
-    BorderStyleOverride, InputMode, LineStyle, SettingKey, SettingSection, ThemeHue, WebSharing,
+    BorderStyleOverride, InputMode, LineStyle, SettingKey, SettingSection, ThemeHue,
 };
 use kdl::KdlDocument;
 use std::collections::BTreeSet;
@@ -16,6 +15,7 @@ use std::path::PathBuf;
 
 fn every_option_set() -> Options {
     Options {
+        window_title_hostname: Some(true),
         simplified_ui: Some(true),
         theme: Some("dracula".to_owned()),
         theme_dark: Some("nord".to_owned()),
@@ -57,8 +57,6 @@ fn every_option_set() -> Options {
         grapheme_clusters: Some(false),
         mirror_resizes_source_pane: Some(false),
         live_view_release_key: Some("Ctrl Alt End".to_owned()),
-        web_server: Some(true),
-        web_sharing: Some(WebSharing::Disabled),
         stacked_resize: Some(false),
         stacked_pane_list: Some(false),
         stacked_pane_list_orientation: Some(
@@ -80,12 +78,6 @@ fn every_option_set() -> Options {
         osc133_command_selection: Some(false),
         word_separators: Some("[]".to_owned()),
         host_notification_protocol: Some(HostNotificationProtocol::Osc99),
-        web_server_ip: Some("127.0.0.2".parse().unwrap()),
-        web_server_port: Some(9000),
-        web_server_cert: Some(PathBuf::from("/tmp/cert.pem")),
-        web_server_key: Some(PathBuf::from("/tmp/key.pem")),
-        enforce_https_for_localhost: Some(true),
-        dangerously_allow_web_serving_without_a_certificate: Some(true),
         post_command_discovery_hook: Some("echo hook".to_owned()),
         client_async_worker_tasks: Some(8),
         nested_session_handling: Some(NestedSessionHandling::Never),
@@ -256,16 +248,6 @@ pub(crate) fn every_setting_set() -> Config {
                 floating_border_style: every_border_override_set(LineStyle::Double),
             },
         },
-        web_client: WebClientConfig {
-            font: "Fira Code".to_owned(),
-            theme: None,
-            cursor_blink: true,
-            cursor_inactive_style: Some(CursorInactiveStyle::NoStyle),
-            cursor_style: Some(CursorStyle::Underline),
-            mac_option_is_meta: false,
-            base_url: Some("/zellij".to_owned()),
-            font_size: Some(14),
-        },
         terminal: every_window_setting_set(),
         attention: crate::input::attention::AttentionConfig {
             frame_markers: Some(false),
@@ -317,7 +299,6 @@ fn kdl_names_in(config: &Config) -> BTreeSet<(SettingSection, String)> {
         "load_plugins",
         "ui",
         "env",
-        "web_client",
         "context_menu",
         "terminal",
         "attention",
@@ -327,16 +308,7 @@ fn kdl_names_in(config: &Config) -> BTreeSet<(SettingSection, String)> {
         let name = node.name().value();
         if !blocks.contains(&name) {
             names.insert((SettingSection::TopLevel, name.to_owned()));
-        } else if ![
-            "keybinds",
-            "mousebinds",
-            "ui",
-            "web_client",
-            "terminal",
-            "attention",
-        ]
-        .contains(&name)
-        {
+        } else if !["keybinds", "mousebinds", "ui", "terminal", "attention"].contains(&name) {
             names.insert((SettingSection::Blocks, name.to_owned()));
         }
     }
@@ -350,13 +322,6 @@ fn kdl_names_in(config: &Config) -> BTreeSet<(SettingSection, String)> {
         .unwrap();
     for node in pane_frames.nodes() {
         names.insert((SettingSection::PaneFrames, node.name().value().to_owned()));
-    }
-    let web_client = document
-        .get("web_client")
-        .and_then(|web_client| web_client.children())
-        .unwrap();
-    for node in web_client.nodes() {
-        names.insert((SettingSection::WebClient, node.name().value().to_owned()));
     }
     let attention = document
         .get("attention")
@@ -453,12 +418,10 @@ fn every_setting_is_found_in_a_file_that_sets_it() {
         SettingKey::all().into_iter().collect::<BTreeSet<_>>()
     );
     assert!(settings_set_in_file("").is_empty());
-    let partial = settings_set_in_file("mouse_mode false\nweb_client {\n font \"x\"\n}\n");
+    let partial = settings_set_in_file("mouse_mode false\n");
     assert_eq!(
         partial,
-        [SettingKey::MouseMode, SettingKey::WebClientFont]
-            .into_iter()
-            .collect::<BTreeSet<_>>()
+        [SettingKey::MouseMode].into_iter().collect::<BTreeSet<_>>()
     );
 }
 
@@ -513,16 +476,16 @@ fn unsetting_a_setting_restores_its_default() {
 }
 
 #[test]
-fn a_partial_ui_or_web_client_block_keeps_the_other_values() {
+fn a_partial_ui_block_keeps_the_other_values() {
     let base = every_setting_set();
     let changed = Config::from_kdl(
-        "ui {\n pane_frames {\n border_top \"single\"\n }\n}\nweb_client {\n font_size 20\n}\n",
+        "ui {\n pane_frames {\n border_top \"single\"\n }\n}\n",
         Some(base.clone()),
     )
     .unwrap();
     assert_eq!(
         differing_settings(&base, &changed),
-        vec![SettingKey::FrameBorderTop, SettingKey::WebClientFontSize]
+        vec![SettingKey::FrameBorderTop]
     );
 }
 
@@ -571,5 +534,36 @@ fn a_window_setting_applied_live_changes_only_that_setting() {
         let changed = Config::from_kdl(&key.kdl_snippet(value), Some(base.clone())).unwrap();
         assert_eq!(differing_settings(&base, &changed), vec![key]);
         assert_eq!(setting_value(&changed, key).as_deref(), Some(value));
+    }
+}
+
+#[test]
+fn settings_inventory_excludes_local_http_hosting_and_browser_presentation() {
+    let config = Config::default();
+    let keys: Vec<_> = setting_values(&config)
+        .into_keys()
+        .map(|key| key.id())
+        .collect();
+    for removed in [
+        "web_server",
+        "web_sharing",
+        "web_server_ip",
+        "web_server_port",
+        "web_server_cert",
+        "web_server_key",
+        "enforce_https_for_localhost",
+        "dangerously_allow_web_serving_without_a_certificate",
+        "web_client.font",
+        "web_client.font_size",
+        "web_client.cursor_style",
+        "web_client.cursor_inactive_style",
+        "web_client.cursor_blink",
+        "web_client.mac_option_is_meta",
+        "web_client.base_url",
+    ] {
+        assert!(
+            !keys.iter().any(|key| key == removed),
+            "removed hosting setting remains available: {removed}"
+        );
     }
 }

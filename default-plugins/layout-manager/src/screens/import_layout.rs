@@ -148,7 +148,7 @@ impl ImportLayoutScreen {
         save_layout(layout_name.to_owned(), layout_content.to_owned(), false)
             .map_err(|err| format!("Failed to save layout '{}': {}", layout_name, err))?;
 
-        eprintln!("Successfully imported layout: {}", layout_name);
+        zellij_tile::component_eprintln!("Successfully imported layout: {}", layout_name);
         Ok(())
     }
 
@@ -312,7 +312,7 @@ impl ImportLayoutScreen {
     fn render_parse_error(&self, error: &str, y: usize) {
         // Render error message using ANSI escape sequences
         for (i, line) in error.lines().enumerate() {
-            print!("\u{1b}[{};{}H{}", y + i + 1, 1, line);
+            zellij_tile::component_print!("\u{1b}[{};{}H{}", y + i + 1, 1, line);
         }
     }
 

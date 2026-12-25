@@ -1,9 +1,9 @@
 # Only in interactive shells with a terminal, not running a -c command.
 if [[ -z "$ZELLIJ" && $- == *i* && -z "$BASH_EXECUTION_STRING" && -t 0 ]]; then
     if [[ "$ZELLIJ_AUTO_ATTACH" == "true" ]]; then
-        zellij attach -c
+        tessera attach -c
     else
-        zellij
+        tessera
     fi
 
     if [[ "$ZELLIJ_AUTO_EXIT" == "true" ]]; then

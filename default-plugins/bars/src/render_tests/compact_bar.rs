@@ -15,6 +15,7 @@ const LOOKS: [(Theme, bool); 6] = [
 
 #[test]
 fn compact_bar_every_mode() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in [(Theme::Rgb, false), (Theme::EightBit, true)] {
         for mode in ALL_MODES {
@@ -35,6 +36,7 @@ fn compact_bar_every_mode() {
 
 #[test]
 fn compact_bar_tabs_in_every_state() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in LOOKS {
         for active in [0, 3] {
@@ -73,6 +75,7 @@ fn compact_bar_tabs_in_every_state() {
 
 #[test]
 fn compact_bar_width_sweep_with_many_tabs() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (active, simplified_ui, mode) in [
         (0, false, InputMode::Normal),
@@ -102,6 +105,7 @@ fn compact_bar_width_sweep_with_many_tabs() {
 
 #[test]
 fn compact_bar_sessions_and_nesting() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     let cases: Vec<(&str, Scene)> = vec![
         (
@@ -178,6 +182,7 @@ fn compact_bar_sessions_and_nesting() {
 
 #[test]
 fn compact_bar_clipboard_messages() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for theme in [Theme::Rgb, Theme::EightBit] {
         for event in [
@@ -215,6 +220,7 @@ fn tooltip_pane(id: u32, framed: bool) -> PaneManifest {
 
 #[test]
 fn compact_bar_tooltip_indicator_and_session_indicator() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in LOOKS {
         for dimmed in [false, true] {
@@ -272,6 +278,7 @@ fn compact_bar_tooltip_indicator_and_session_indicator() {
 
 #[test]
 fn compact_bar_hover_and_drag() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in LOOKS {
         for mode in [InputMode::Normal, InputMode::Pane] {
@@ -300,6 +307,7 @@ fn compact_bar_hover_and_drag() {
 
 #[test]
 fn compact_tooltip_in_each_mode() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in [
         (Theme::Rgb, false),
@@ -342,6 +350,7 @@ fn compact_tooltip_in_each_mode() {
 
 #[test]
 fn compact_tooltip_hover() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     let scene = Scene::default().with(|s| s.mode = InputMode::Resize);
     let mut bar = Bar::compact_tooltip(scene);

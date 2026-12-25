@@ -7,7 +7,7 @@ macro_rules! report {
 }
 
 pub fn emit(message: &str) {
-    eprintln!("zellij-terminal: {}", message);
+    eprintln!("tessera-terminal: {}", message);
     log::warn!("{}", message);
 }
 
@@ -28,7 +28,7 @@ pub fn log_crashes() {
 }
 
 pub fn crash_report(panic: &str, backtrace: &str) -> String {
-    format!("zellij-terminal crashed: {}\n{}", panic, backtrace)
+    format!("tessera-terminal crashed: {}\n{}", panic, backtrace)
 }
 
 pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn a_crash_report_names_the_crash_and_carries_the_backtrace() {
         let report = crash_report("index out of bounds", "0: frame one\n1: frame two");
-        assert!(report.starts_with("zellij-terminal crashed: index out of bounds"));
+        assert!(report.starts_with("tessera-terminal crashed: index out of bounds"));
         assert!(report.contains("1: frame two"));
     }
 

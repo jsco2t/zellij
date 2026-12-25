@@ -7,24 +7,23 @@
 //!
 //! There is an ongoing endeavor to improve the state of error handling in zellij. Currently, many
 //! functions rely on [`unwrap`]ing [`Result`]s rather than returning and hence propagating
-//! potential errors. If you're interested in helping to add error handling to zellij, don't
+//! potential errors. If you're interested in helping to add error handling to tessera, don't
 //! hesitate to get in touch with us. Additional information can be found in [the docs about error
 //! handling](https://github.com/zellij-org/zellij/tree/main/docs/ERROR_HANDLING.md).
 
 use anyhow::Context;
 use colored::*;
-#[allow(unused_imports)] // used in set_panic_handler; may appear unused under wasm target
+
 use log::error;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::fmt::{Display, Error, Formatter};
-use std::path::PathBuf;
 
 /// Re-exports of common error-handling code.
 pub mod prelude {
     pub use super::FatalError;
     pub use super::LoggableError;
-    #[cfg(not(target_family = "wasm"))]
+
     pub use super::ToAnyhow;
     pub use super::ZellijError;
     pub use anyhow::anyhow;
@@ -176,7 +175,7 @@ pub struct SwallowedError {
 }
 
 /// What diagnostics say of an error's details while they redact.
-pub const DETAILS_IN_LOG: &str = "details in Zellij's log (redact_diagnostics is on)";
+pub const DETAILS_IN_LOG: &str = "details in Tessera's log (redact_diagnostics is on)";
 
 /// An error's reason without its message, which carries the arguments it
 /// failed on: the I/O error kind and OS code when its chain has one.
@@ -272,7 +271,7 @@ impl<T> FatalError<T> for anyhow::Result<T> {
 /// Different types of calls that form an [`ErrorContext`] call stack.
 ///
 /// Complex variants store a variant of a related enum, whose variants can be built from
-/// the corresponding Zellij MSPC instruction enum variants ([`ScreenInstruction`],
+/// the corresponding Tessera MSPC instruction enum variants ([`ScreenInstruction`],
 /// [`PtyInstruction`], [`ClientInstruction`], etc).
 #[derive(Copy, Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub enum ContextType {
@@ -521,6 +520,7 @@ pub enum ScreenContext {
     ListClientsMetadata,
     ListPanes,
     ListTabs,
+    GetCurrentSessionInfo,
     GetCurrentTabInfo,
     Reconfigure,
     RerunCommandPane,
@@ -541,7 +541,6 @@ pub enum ScreenContext {
     PageScrollUpInPaneId,
     PageScrollDownInPaneId,
     TogglePaneIdFullscreen,
-    SetMobileRenderPreferences,
     TogglePaneEmbedOrEjectForPaneId,
     CloseTabWithIndex,
     BreakPanesToNewTab,
@@ -603,10 +602,12 @@ pub enum ScreenContext {
     UpdateContextMenuConfig,
     UpdateMousebinds,
     GetContextMenuItemActions,
+    ResolveContextualHelpBinding,
     ToggleGroupMarking,
-    SessionSharingStatusChange,
     SetMouseSelectionSupport,
     SetPaneCollapsed,
+    SetPaneWidth,
+    SidebarInput,
     InterceptKeyPresses,
     ClearKeyPressesIntercepts,
     ReplacePaneWithExistingPane,
@@ -657,7 +658,6 @@ pub enum ScreenContext {
     UpdateBackgroundPluginSubscriptions,
     ClearHintTextCache,
     BroadcastModeUpdate,
-    SetSoftKeyboard,
     FocusHostSession,
     FocusGuestSession,
     ToggleHostFullscreen,
@@ -765,8 +765,6 @@ pub enum PluginContext {
     RedactDiagnostics,
     FlushApiTrace,
     ChangePluginHostDir,
-    WebServerStarted,
-    FailedToStartWebServer,
     PaneRenderReport,
     UserInput,
     LayoutListUpdate,
@@ -857,12 +855,6 @@ pub enum ServerContext {
     SaveKeybindsAsPreset,
     WriteThemeFile,
     DeleteThemeFile,
-    StartWebServer,
-    ShareCurrentSession,
-    StopSharingCurrentSession,
-    WebServerStarted,
-    FailedToStartWebServer,
-    SendWebClientsForbidden,
     ClearMouseHelpText,
     ClearCommandOutputFlash,
     ForwardQueryToHost,
@@ -893,10 +885,8 @@ pub enum BackgroundJobContext {
     RunInBackground,
     WebRequest,
     ReportPluginList,
-    ListWebSessions,
     RenderToClients,
     HighlightPanesWithMessage,
-    QueryZellijWebServerStatus,
     ClearHelpText,
     RevealPopup,
     MirrorTick,
@@ -933,57 +923,6 @@ pub enum ZellijError {
     #[error("failed to start PTY")]
     FailedToStartPty,
 
-    #[error(
-        "This version of zellij was built to load the core plugins from
-the globally configured plugin directory. However, a plugin wasn't found:
-
-    Plugin name: '{plugin_path}'
-    Plugin directory: '{plugin_dir}'
-
-If you're a user:
-    Please report this error to the distributor of your current zellij version
-
-If you're a developer:
-    Either make sure to include the plugins with the application (See feature
-    'disable_automatic_asset_installation'), or make them available in the
-    plugin directory.
-
-Possible fix for your problem:
-    Place the builtin plugin '.wasm' files in the plugin directory shown above,
-    or in the 'plugins' folder of the system data directory. Both are visible in
-    the output of `zellij setup --check`. This build carries no bundled plugins,
-    so `zellij setup --dump-plugins` cannot provide them.
-"
-    )]
-    BuiltinPluginMissing {
-        plugin_path: PathBuf,
-        plugin_dir: PathBuf,
-        #[source]
-        source: anyhow::Error,
-    },
-
-    #[error(
-        "It seems you tried to load the following builtin plugin:
-
-    Plugin name: '{plugin_path}'
-
-This is not a builtin plugin known to this version of zellij. If you were using
-a custom layout, please refer to the layout documentation at:
-
-    https://zellij.dev/documentation/creating-a-layout.html#plugin
-
-If you think this is a bug and the plugin is indeed an internal plugin, please
-open an issue on GitHub:
-
-    https://github.com/zellij-org/zellij/issues
-"
-    )]
-    BuiltinPluginNonexistent {
-        plugin_path: PathBuf,
-        #[source]
-        source: anyhow::Error,
-    },
-
     // this is a temporary hack until we're able to merge custom errors from within the various
     // crates themselves without having to move their payload types here
     #[error("Cannot resize fixed panes")]
@@ -1005,11 +944,9 @@ open an issue on GitHub:
     RanOutOfRoomForSpans,
 }
 
-#[cfg(not(target_family = "wasm"))]
-pub use not_wasm::*;
+pub use native::*;
 
-#[cfg(not(target_family = "wasm"))]
-mod not_wasm {
+mod native {
     use super::*;
     use crate::channels::{SenderWithContext, ASYNCOPENCALLS, OPENCALLS};
     use miette::{Diagnostic, GraphicalReportHandler, GraphicalTheme, Report};
@@ -1048,11 +985,11 @@ mod not_wasm {
                 "If you are seeing this message, it means that something went wrong.
 
 -> To get additional information, check the log at: {}
--> To see a backtrace next time, reproduce the error with: RUST_BACKTRACE=1 zellij [...]
+-> To see a backtrace next time, reproduce the error with: RUST_BACKTRACE=1 tessera [...]
 -> To help us fix this, please open an issue: https://github.com/zellij-org/zellij/issues
 
 ",
-                crate::consts::ZELLIJ_TMP_LOG_FILE.display().to_string()
+                crate::consts::ZELLIJ_TMP_LOG_FILE.display()
             )
         }
     }
@@ -1062,6 +999,10 @@ mod not_wasm {
     where
         T: ErrorInstruction + Clone,
     {
+        if crate::components::panic_is_contained() {
+            log::error!("contained native component panic: {info}");
+            return;
+        }
         use std::{process, thread};
         let thread = thread::current();
         let thread = thread.name().unwrap_or("unnamed");
@@ -1098,7 +1039,7 @@ mod not_wasm {
 
         error!(
             "{}",
-            format!(
+            format_args!(
                 "Panic occurred:
              thread: {}
              location: {}
@@ -1107,14 +1048,14 @@ mod not_wasm {
             )
         );
 
-        if thread == "main" || sender.is_none() {
+        if let (false, Some(sender)) = (thread == "main", sender) {
+            let _ = sender.send(T::error(fmt_report(report)));
+        } else {
             // here we only show the first line because the backtrace is not readable otherwise
             // a better solution would be to escape raw mode before we do this, but it's not trivial
             // to get os_input here
             println!("\u{1b}[2J{}", fmt_report(report));
             process::exit(1);
-        } else {
-            let _ = sender.unwrap().send(T::error(fmt_report(report)));
         }
     }
 

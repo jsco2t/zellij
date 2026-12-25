@@ -1,5 +1,5 @@
-use super::WasmBridge;
-use crate::plugins::{plugin_tests::e2e_plugin_path, PluginInstruction};
+use super::NativeBridge;
+use crate::plugins::PluginInstruction;
 use crate::screen::ScreenInstruction;
 use crate::thread_bus::ThreadSenders;
 use std::time::{Duration, Instant};
@@ -10,7 +10,6 @@ use zellij_utils::input::layout::RunPlugin;
 use zellij_utils::pane_size::Size;
 
 #[test]
-#[ignore]
 fn cached_background_permission_results_reach_existing_instances_before_client_connects() {
     let (to_plugin, plugin_receiver) = channels::unbounded();
     let (to_screen, screen_receiver) = channels::unbounded();
@@ -21,38 +20,33 @@ fn cached_background_permission_results_reach_existing_instances_before_client_c
         ..Default::default()
     };
     let plugin_dir = tempdir().unwrap();
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    let mut bridge = WasmBridge::new(
+    let mut bridge = NativeBridge::new(
         senders,
-        wasmi::Engine::new(&config),
-        plugin_dir.path().to_path_buf(),
-        "/bin/sh".into(),
-        plugin_dir.path().to_path_buf(),
-        Default::default(),
-        None,
-        None,
-        vec![],
-        vec![],
-        Default::default(),
-        Default::default(),
+        crate::plugins::NativeBridgeSettings {
+            path_to_default_shell: "/bin/sh".into(),
+            zellij_cwd: plugin_dir.path().to_path_buf(),
+            session_env_vars: Default::default(),
+            default_shell: None,
+            layout_dir: None,
+            available_layouts: vec![],
+            available_layout_errors: vec![],
+            default_mode: Default::default(),
+            default_keybinds: Default::default(),
+        },
     );
-    let run = RunPlugin::from_url(&format!(
-        "file:{}",
-        e2e_plugin_path("fixture-plugin-for-tests").display()
-    ))
-    .unwrap();
+    let run = RunPlugin::from_url("zellij:fixture-plugin-for-tests").unwrap();
     let mut plugin_ids = vec![];
     let client_id = 1;
     for _ in 0..2 {
         let (plugin_id, loaded_client_id) = bridge
             .load_plugin_with_kind(
                 &Some(run.clone()),
-                None,
-                Size { rows: 5, cols: 80 },
-                None,
-                false,
+                crate::plugins::native_bridge::PluginLoadOptions {
+                    tab_index: None,
+                    size: Size { rows: 5, cols: 80 },
+                    cwd: None,
+                    skip_cache: false,
+                },
                 Some(client_id),
                 true,
             )
@@ -63,11 +57,10 @@ fn cached_background_permission_results_reach_existing_instances_before_client_c
     let mut pending_plugins = plugin_ids.clone();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !pending_plugins.is_empty() {
-        match plugin_receiver.recv_deadline(deadline).unwrap().0 {
-            PluginInstruction::ApplyCachedEvents { plugin_ids, .. } => {
-                pending_plugins.retain(|plugin_id| !plugin_ids.contains(plugin_id));
-            },
-            _ => {},
+        if let PluginInstruction::ApplyCachedEvents { plugin_ids, .. } =
+            plugin_receiver.recv_deadline(deadline).unwrap().0
+        {
+            pending_plugins.retain(|plugin_id| !plugin_ids.contains(plugin_id));
         }
     }
 

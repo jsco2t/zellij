@@ -77,12 +77,12 @@ fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<Painted<'a>> {
     if arrows.is_empty() && letters.is_empty() {
         vec![PaintStyle::new().bold().paint("UNBOUND")]
     } else if arrows.is_empty() || letters.is_empty() {
-        arrows.into_iter().chain(letters.into_iter()).collect()
+        arrows.into_iter().chain(letters).collect()
     } else {
         arrows
             .into_iter()
-            .chain(vec![PaintStyle::new().paint(" or ")].into_iter())
-            .chain(letters.into_iter())
+            .chain(vec![PaintStyle::new().paint(" or ")])
+            .chain(letters)
             .collect()
     }
 }

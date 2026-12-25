@@ -45,9 +45,11 @@ impl WindowClient {
             &Options::default(),
             size,
             BTreeMap::new(),
-            None,
-            None,
-            None,
+            zellij_client::SessionFocus {
+                tab_position_to_focus: None,
+                pane_id_to_focus: None,
+                switch_context: None,
+            },
         );
         sender
             .send_client_msg(handshake.message)

@@ -6,18 +6,18 @@ expression: "permission_prompt(60, 8, eight_bit_style())"
    │aaaaaa.bbbbbbbbb.aaaaaaaaaaaaaaaaaaa........................│
  1 │                                                            │
    │............................................................│
- 2 │1. Access Zellij state (Panes, Tabs and UI)                 │
-   │a..cccccccccccccccccccccccccccccccccccccccc.................│
- 3 │2. Change Zellij state (Panes, Tabs and UI) and run commands│
+ 2 │1. Access Tessera state (Panes, Tabs and UI)                │
+   │a..ccccccccccccccccccccccccccccccccccccccccc................│
+ 3 │2. Change Tessera state (Panes, Tabs and UI) and run command│
    │a..ccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
- 4 │3. Run commands                                             │
+ 4 │s                                                           │
+   │c...........................................................│
+ 5 │3. Run commands                                             │
    │a..cccccccccccc.............................................│
- 5 │                                                            │
+ 6 │                                                            │
    │............................................................│
- 6 │Allow? (y/n)                                                │
+ 7 │Allow? (y/n)                                                │
    │aaaaaa.ddddd................................................│
- 7 │                                                            │
-   │............................................................│
 
 a: fg=idx(231) bold
 b: fg=idx(81) bold

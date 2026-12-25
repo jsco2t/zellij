@@ -21,7 +21,7 @@ pub(crate) fn launch(opener: &str, uri: &str) -> Result<(), String> {
 
 fn reap(mut child: std::process::Child) {
     std::thread::Builder::new()
-        .name("zellij-terminal-open".to_owned())
+        .name("tessera-terminal-open".to_owned())
         .spawn(move || {
             let _ = child.wait();
         })

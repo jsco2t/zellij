@@ -37,13 +37,13 @@ pub const LIVE_VIEW_REFUSED_TEXT: &str = "Typing was refused: focus the inbox an
 pub const TYPE_KEY: &str = "<Alt ENTER>";
 pub const TYPE_INTO_IT_HINT: &str = "<Alt ENTER> type into it";
 pub const SESSION_COLUMN_MAX: usize = 12;
+#[cfg(test)]
 pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-pub const SPINNER_FRAME_MS: u64 = 100;
 pub const WATCHING_EMPHASIS: usize = 3;
 pub const SESSION_EMPHASIS: usize = 1;
 
 pub fn spinner_frame(now: u64) -> &'static str {
-    SPINNER_FRAMES[((now / SPINNER_FRAME_MS) % SPINNER_FRAMES.len() as u64) as usize]
+    session_manager::attention::frame(now, false)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -361,7 +361,6 @@ pub struct Inbox {
     pub group_by_session: bool,
     pub selection: Option<ItemKey>,
     pub clock_armed: bool,
-    pub spinner_armed: bool,
     pub card_targets: Vec<(usize, Range<usize>, CardTarget)>,
     pub browser_targets: Vec<(usize, Range<usize>, BrowserTarget)>,
     pub card_hovered: Option<CardTarget>,
@@ -1303,17 +1302,6 @@ impl Inbox {
         self.ordered()
             .iter()
             .any(|index| Section::of(&self.items()[*index]) == Section::Working)
-    }
-
-    pub fn arm_spinner(&mut self) {
-        if self.spinner_armed || !self.has_working_items() {
-            return;
-        }
-        crate::timers::start(
-            crate::timers::TimerOwner::Spinner,
-            SPINNER_FRAME_MS as f64 / 1000.0,
-        );
-        self.spinner_armed = true;
     }
 
     pub fn arm_clock(&mut self, now: u64) {
@@ -2431,8 +2419,7 @@ impl Inbox {
             .item_ranges
             .iter()
             .map(|r| r.start)
-            .filter(|start| *start <= scroll)
-            .last()
+            .rfind(|start| *start <= scroll)
         {
             if scroll > start && selected.end <= start + item_rows {
                 scroll = start;
@@ -3354,8 +3341,11 @@ mod tests {
 
     #[test]
     fn an_inbox_asked_for_before_the_items_arrive_selects_the_first_counted_item() {
-        let mut inbox = Inbox::default();
-        inbox.select_newest_on_arrival = true;
+        let mut inbox = Inbox {
+            select_newest_on_arrival: true,
+            ..Inbox::default()
+        };
+
         inbox.update_global(global(vec![
             item("docs", 3, AttentionStatus::Failed, 100),
             item("web", 2, AttentionStatus::Done, 300),
@@ -3650,9 +3640,12 @@ mod tests {
 
     #[test]
     fn an_explicitly_chosen_inbox_tab_stays_when_empty() {
-        let mut inbox = Inbox::default();
-        inbox.tab = BrowserTab::Inbox;
-        inbox.tab_chosen = true;
+        let mut inbox = Inbox {
+            tab: BrowserTab::Inbox,
+            tab_chosen: true,
+            ..Inbox::default()
+        };
+
         inbox.update_global(global(vec![]));
         assert_eq!(inbox.tab, BrowserTab::Inbox);
         assert!(inbox.ordered().is_empty());
@@ -3665,10 +3658,13 @@ mod tests {
 
     #[test]
     fn a_card_opened_on_an_empty_inbox_stays_on_the_sessions_until_something_counted_arrives() {
-        let mut inbox = Inbox::default();
-        inbox.tab = BrowserTab::Sessions;
-        inbox.tab_chosen = true;
-        inbox.select_newest_on_arrival = true;
+        let mut inbox = Inbox {
+            tab: BrowserTab::Sessions,
+            tab_chosen: true,
+            select_newest_on_arrival: true,
+            ..Inbox::default()
+        };
+
         inbox.update_global(global(vec![item("api", 1, AttentionStatus::Quiet, 1)]));
         assert_eq!(inbox.tab, BrowserTab::Sessions);
         assert!(inbox.select_newest_on_arrival);
@@ -3758,6 +3754,7 @@ mod tests {
 
     #[test]
     fn the_whole_live_view_can_be_clicked_and_its_rectangle_is_inside_the_drawn_border() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![item("api", 1, AttentionStatus::NeedsYou, 100)]));
         inbox.help_hints = browser_hints();
@@ -3799,6 +3796,7 @@ mod tests {
 
     #[test]
     fn the_list_takes_a_fifth_and_the_view_gets_the_rest_beside_a_separator() {
+        let _host = crate::test_host::bind();
         let layout = LiveLayout::compute(0, 1, 120, 29).unwrap();
         assert_eq!(layout.list_x, 2);
         assert_eq!(layout.list_width, 24);
@@ -3827,6 +3825,7 @@ mod tests {
 
     #[test]
     fn the_list_sits_a_line_below_the_tabs_with_a_line_between_sections() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 120, 29, false);
         assert_eq!(
@@ -3874,6 +3873,7 @@ mod tests {
 
     #[test]
     fn the_target_stays_while_typing_and_the_selection_moves_on_once_typing_ends() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         inbox.select_item(key("here", 2));
         render(&mut inbox, 88, 15, false);
@@ -3954,6 +3954,7 @@ mod tests {
 
     #[test]
     fn a_refused_capture_is_reported_without_retrying() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 88, 15, false);
         assert!(inbox.start_typing());
@@ -3968,6 +3969,7 @@ mod tests {
 
     #[test]
     fn z_flips_resizing_for_the_next_set_live_view() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 88, 15, false);
         assert_eq!(
@@ -4036,9 +4038,13 @@ mod tests {
 
     #[test]
     fn an_empty_inbox_asks_for_no_pane() {
-        let mut inbox = Inbox::default();
-        inbox.tab = BrowserTab::Inbox;
-        inbox.tab_chosen = true;
+        let _host = crate::test_host::bind();
+        let mut inbox = Inbox {
+            tab: BrowserTab::Inbox,
+            tab_chosen: true,
+            ..Inbox::default()
+        };
+
         inbox.update_global(global(vec![]));
         render(&mut inbox, 88, 15, false);
         let sent = inbox.live_view_sent.clone().unwrap();
@@ -4048,6 +4054,7 @@ mod tests {
 
     #[test]
     fn a_list_longer_than_the_room_scrolls_by_rows_and_counts_the_rest_as_more() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(
             (1..=12)
@@ -4407,6 +4414,7 @@ mod tests {
     #[test]
     fn the_view_title_shows_the_symbol_the_place_and_the_age_or_a_state_but_never_connecting_or_live(
     ) {
+        let _host = crate::test_host::bind();
         let now = now_ms();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![item(
@@ -4451,6 +4459,7 @@ mod tests {
 
     #[test]
     fn a_resize_change_made_elsewhere_is_adopted_but_the_plugins_own_change_is_kept() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 88, 15, false);
         let target = inbox.live_view_target();
@@ -4496,6 +4505,7 @@ mod tests {
 
     #[test]
     fn z_twice_before_any_reply_ends_with_resizing_on_and_a_later_action_is_still_adopted() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 88, 15, false);
         let target = inbox.live_view_target();
@@ -4581,6 +4591,7 @@ mod tests {
 
     #[test]
     fn a_done_item_seen_while_browsing_stays_dimmed_and_selected_until_the_inbox_closes() {
+        let _host = crate::test_host::bind();
         let mut inbox = browsed();
         assert_eq!(inbox.counted_count(), 3);
         inbox.update_global(with_sessions(
@@ -4604,7 +4615,7 @@ mod tests {
             level(&held_row, 4).len(),
             held_row.content().chars().count()
         );
-        assert!(level(&held_row, 4).len() > 0);
+        assert!(!level(&held_row, 4).is_empty());
         let docs_row = row_for(&mut inbox, "docs");
         assert!(level(&docs_row, 4).len() < docs_row.content().chars().count());
         render(&mut inbox, 88, 15, false);
@@ -4627,6 +4638,7 @@ mod tests {
 
     #[test]
     fn a_seen_item_that_comes_back_is_shown_as_the_server_has_it() {
+        let _host = crate::test_host::bind();
         let mut inbox = browsed();
         inbox.update_global(with_sessions(
             vec![item("api", 1, AttentionStatus::NeedsYou, 300)],
@@ -4643,6 +4655,7 @@ mod tests {
 
     #[test]
     fn dismissing_a_seen_item_removes_it_while_the_inbox_stays_open() {
+        let _host = crate::test_host::bind();
         let mut inbox = browsed();
         inbox.update_global(with_sessions(
             vec![
@@ -4665,6 +4678,7 @@ mod tests {
 
     #[test]
     fn a_seen_item_goes_once_its_pane_or_session_is_gone() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("here", 4, AttentionStatus::Done, 300),
@@ -4691,6 +4705,7 @@ mod tests {
 
     #[test]
     fn muting_unwatching_or_dismissing_everything_lets_listed_items_go() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("api", 1, AttentionStatus::NeedsYou, 300),
@@ -4723,6 +4738,7 @@ mod tests {
 
     #[test]
     fn only_an_item_shown_live_is_held_once_it_goes_away_whatever_its_status() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("api", 1, AttentionStatus::NeedsYou, 400),
@@ -4764,6 +4780,7 @@ mod tests {
 
     #[test]
     fn an_item_with_new_output_shown_live_stays_listed_until_the_inbox_closes() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("api", 1, AttentionStatus::NeedsYou, 300),
@@ -4786,6 +4803,7 @@ mod tests {
 
     #[test]
     fn the_newest_unread_item_is_picked_over_a_held_one() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("api", 1, AttentionStatus::NeedsYou, 300),
@@ -4803,6 +4821,7 @@ mod tests {
 
     #[test]
     fn a_pane_of_this_session_is_shown_without_resizing_until_z_allows_it() {
+        let _host = crate::test_host::bind();
         let sent = |inbox: &Inbox| inbox.live_view_sent.as_ref().and_then(|v| v.resize_allowed);
         let mut inbox = sample();
         inbox.current_session = Some("here".to_owned());
@@ -4824,6 +4843,7 @@ mod tests {
 
     #[test]
     fn the_sessions_tab_never_shows_or_types_into_the_inbox_selection() {
+        let _host = crate::test_host::bind();
         let mut inbox = sample();
         render(&mut inbox, 88, 15, false);
         assert!(inbox.live_view_target().is_some());
@@ -4835,6 +4855,7 @@ mod tests {
 
     #[test]
     fn a_seen_done_result_on_a_watched_pane_is_held_in_its_section() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             watched(item("zed", 5, AttentionStatus::Done, 300)),
@@ -4865,6 +4886,7 @@ mod tests {
 
     #[test]
     fn actions_on_a_held_item_use_the_servers_copy_and_the_row_follows_the_watch_state() {
+        let _host = crate::test_host::bind();
         let api = item("api", 1, AttentionStatus::NeedsYou, 300);
         let docs = item("docs", 3, AttentionStatus::Done, 100);
         let mut inbox = browsed();
@@ -4905,6 +4927,7 @@ mod tests {
 
     #[test]
     fn a_held_item_of_another_session_goes_when_its_session_ends_or_its_pane_is_reported_closed() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("web", 2, AttentionStatus::Done, 300),
@@ -4943,6 +4966,7 @@ mod tests {
 
     #[test]
     fn a_working_item_dismissed_with_c_is_held_again_once_it_is_done_and_seen() {
+        let _host = crate::test_host::bind();
         let api = item("api", 1, AttentionStatus::NeedsYou, 300);
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
@@ -4972,6 +4996,7 @@ mod tests {
 
     #[test]
     fn headings_and_the_quiet_line_count_only_what_the_server_still_lists() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
             item("web", 2, AttentionStatus::Done, 400),
@@ -5106,6 +5131,7 @@ mod tests {
 
     #[test]
     fn a_viewed_remembered_pane_goes_away_once_the_server_forgets_it() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![remembered_item(
             "api",
@@ -5136,6 +5162,7 @@ mod tests {
 
     #[test]
     fn the_list_grows_to_fit_long_titles_and_keeps_its_width_until_closed() {
+        let _host = crate::test_host::bind();
         let long = "a-very-long-pane-title-that-is-cut-off-1";
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![
@@ -5158,6 +5185,7 @@ mod tests {
 
     #[test]
     fn the_list_never_squeezes_the_live_view_below_its_minimum() {
+        let _host = crate::test_host::bind();
         let long = "x".repeat(80);
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![titled(
@@ -5174,6 +5202,7 @@ mod tests {
 
     #[test]
     fn w_widens_the_list_to_half_the_width_and_back() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![item("api", 1, AttentionStatus::NeedsYou, 100)]));
         render(&mut inbox, 120, 30, false);
@@ -5188,6 +5217,7 @@ mod tests {
 
     #[test]
     fn the_bottom_line_shows_the_full_title_of_a_cut_off_row() {
+        let _host = crate::test_host::bind();
         let long = "a-very-long-pane-title-that-is-cut-off-by-the-list";
         let mut inbox = Inbox::default();
         inbox.update_global(global(vec![titled(
@@ -5214,6 +5244,7 @@ mod tests {
 
     #[test]
     fn dismissing_a_remembered_agent_moves_the_selection_to_the_next_row() {
+        let _host = crate::test_host::bind();
         let mut inbox = Inbox::default();
         let mut agent = item("api", 1, AttentionStatus::NeedsYou, 100);
         agent.item.attention.remembered = Some(RememberedStatus {

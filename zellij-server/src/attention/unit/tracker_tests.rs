@@ -411,8 +411,11 @@ fn idle_rule_does_not_fire_with_program_status() {
 
 #[test]
 fn idle_rule_scope_watched_only() {
-    let mut config = AttentionConfig::default();
-    config.idle_rule = Some(IdleRuleScope::Watched);
+    let config = AttentionConfig {
+        idle_rule: Some(IdleRuleScope::Watched),
+        ..AttentionConfig::default()
+    };
+
     let mut tracker = AttentionTracker::new(config);
     hidden(&mut tracker, 1_000);
     tracker.set_pane_ignore_output(PANE, true, 9_000);

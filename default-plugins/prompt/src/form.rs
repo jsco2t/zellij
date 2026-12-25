@@ -171,7 +171,7 @@ impl FormScreen {
     }
     fn message_lines(&self, width: usize) -> Vec<Text> {
         match &self.spec.message {
-            Some(message) => Text::from(message.clone()).wrap(width.min(DIALOG_TEXT_WIDTH).max(1)),
+            Some(message) => Text::from(message.clone()).wrap(width.clamp(1, DIALOG_TEXT_WIDTH)),
             None => vec![],
         }
     }
@@ -446,10 +446,8 @@ impl FormScreen {
             return Step::Redraw;
         }
         let event = self.group.handle_key(key);
-        if !event.is_handled() {
-            if self.scroll.handle_key(key).is_handled() {
-                return Step::Redraw;
-            }
+        if !event.is_handled() && self.scroll.handle_key(key).is_handled() {
+            return Step::Redraw;
         }
         self.respond(event, false)
     }
@@ -545,8 +543,7 @@ impl FormScreen {
             }
             self.follow_focus = false;
         }
-        for index in 0..self.spec.fields.len() {
-            let start = starts[index];
+        for (index, &start) in starts.iter().enumerate().take(self.spec.fields.len()) {
             let block = self.block_height(index);
             if !self.scroll.is_row_range_visible(start, block) {
                 continue;

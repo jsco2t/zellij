@@ -1,3 +1,13 @@
+# Upstream Zellij governance record
+
+This document preserves the upstream governance text as historical context for
+Tessera's foundation. Its organization, roles, membership and contact details
+belong to upstream Zellij; they do not appoint these people to govern or support
+this fork. Tessera is maintained through [its own
+repository](https://github.com/jsco2t/zellij).
+
+---
+
 # Zellij Governance
 Zellij is an open source project that belongs to those who contribute to it.
 As such, we feel it's important to codify some rules that seem obvious and straightforward now, but might not be in the future.

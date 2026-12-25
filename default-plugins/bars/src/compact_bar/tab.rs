@@ -1,31 +1,13 @@
 use crate::compact_bar::{line::tab_separator, LinePart};
-use zellij_tile::graphemes;
 use zellij_tile::prelude::*;
 
 pub fn render_tab(
     text: String,
     tab: &TabInfo,
-    is_alternate_tab: bool,
-    is_hovered: bool,
-    is_dragged: bool,
-    separator: &str,
-    dimmed: bool,
-    max_width: usize,
+    look: crate::tab_ribbon::TabLook,
     marker: Option<crate::tab_marker::TabMarker>,
 ) -> LinePart {
-    let (part, len) = crate::tab_ribbon::tab_ribbon(
-        text,
-        tab,
-        crate::tab_ribbon::TabLook {
-            is_alternate_tab,
-            is_hovered,
-            is_dragged,
-            dimmed,
-            separator_width: graphemes::display_width(separator),
-            max_width,
-        },
-        marker,
-    );
+    let (part, len) = crate::tab_ribbon::tab_ribbon(text, tab, look, marker);
     LinePart {
         part,
         len,
@@ -36,13 +18,16 @@ pub fn render_tab(
 pub fn tab_style(
     mut tabname: String,
     tab: &TabInfo,
-    mut is_alternate_tab: bool,
-    is_hovered: bool,
-    is_dragged: bool,
+    appearance: crate::tab_ribbon::TabAppearance,
     capabilities: PluginCapabilities,
-    dimmed: bool,
-    max_width: usize,
 ) -> LinePart {
+    let crate::tab_ribbon::TabAppearance {
+        mut is_alternate_tab,
+        is_hovered,
+        is_dragged,
+        dimmed,
+        max_width,
+    } = appearance;
     let separator = tab_separator(capabilities);
 
     if tab.is_fullscreen_active {
@@ -58,12 +43,14 @@ pub fn tab_style(
     render_tab(
         tabname,
         tab,
-        is_alternate_tab,
-        is_hovered,
-        is_dragged,
-        separator,
-        dimmed,
-        max_width,
+        crate::tab_ribbon::TabLook {
+            is_alternate_tab,
+            is_hovered,
+            is_dragged,
+            separator_width: zellij_tile::graphemes::display_width(separator),
+            dimmed,
+            max_width,
+        },
         marker,
     )
 }

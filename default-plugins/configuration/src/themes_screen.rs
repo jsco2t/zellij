@@ -186,7 +186,7 @@ fn swatch(colour: &str, x: usize, y: usize) {
         Some(PaletteColor::EightBit(index)) => format!("\u{1b}[38;5;{}m", index),
         None => return,
     };
-    print!("\u{1b}[{};{}H\u{1b}[0m{}███\u{1b}[0m", y + 1, x + 1, escape);
+    zellij_tile::component_print!("\u{1b}[{};{}H\u{1b}[0m{}███\u{1b}[0m", y + 1, x + 1, escape);
 }
 
 struct ThemeMatch {
@@ -611,16 +611,13 @@ impl ThemesScreen {
         if !form.live {
             return;
         }
-        match self.edited_config_themes(form) {
-            Ok(themes) => {
-                self.effects
-                    .push(Effect::ReplaceBlocks(themes_kdl(&themes)));
-                if let Some(form) = self.colour_form.as_mut() {
-                    form.previewed = true;
-                    form.error = None;
-                }
-            },
-            Err(_) => {},
+        if let Ok(themes) = self.edited_config_themes(form) {
+            self.effects
+                .push(Effect::ReplaceBlocks(themes_kdl(&themes)));
+            if let Some(form) = self.colour_form.as_mut() {
+                form.previewed = true;
+                form.error = None;
+            }
         }
     }
     fn fix_contrast(&mut self, focused_only: bool) {
@@ -1382,7 +1379,17 @@ impl ThemesScreen {
                 cursor_shown && index == self.selected,
                 self.scroll.is_hovered(index),
             );
-            layout.print_styled(columns, marker, x, screen_y, row_width, look, styles);
+            layout.print_styled(
+                columns,
+                marker,
+                crate::page::RowBounds {
+                    x,
+                    y: screen_y,
+                    width: row_width,
+                },
+                look,
+                styles,
+            );
         }
     }
 }
@@ -1818,6 +1825,7 @@ mod tests {
 
     #[test]
     fn enter_on_a_built_in_theme_asks_to_make_a_copy() {
+        let _host = crate::test_host::bind();
         let mut screen = screen();
         screen.handle_key(&key(BareKey::Down));
         screen.handle_key(&key(BareKey::Enter));
@@ -1830,6 +1838,7 @@ mod tests {
 
     #[test]
     fn a_copy_with_a_taken_or_empty_name_asks_again() {
+        let _host = crate::test_host::bind();
         let mut screen = screen();
         screen.handle_key(&key(BareKey::Down));
         screen.handle_key(&key(BareKey::Enter));
@@ -1845,6 +1854,7 @@ mod tests {
 
     #[test]
     fn cancelling_the_copy_popup_does_nothing() {
+        let _host = crate::test_host::bind();
         let mut screen = screen();
         screen.handle_key(&key(BareKey::Down));
         screen.handle_key(&key(BareKey::Enter));
@@ -1959,6 +1969,7 @@ mod tests {
 
     #[test]
     fn deleting_a_theme_folder_theme_asks_first() {
+        let _host = crate::test_host::bind();
         let mut screen = screen_with_folder(vec![folder_theme("ocean", "/themes/ocean.kdl")]);
         screen.handle_key(&key(BareKey::Delete));
         let (request, name, deletes_file) = screen.pending_file_delete.clone().unwrap();

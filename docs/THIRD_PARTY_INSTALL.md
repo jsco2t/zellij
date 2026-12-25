@@ -1,68 +1,33 @@
-# Third Party Install
+# Installing and packaging Tessera
 
-* [Packages](#packages)
-    * [Arch Linux](#arch-linux)
-    * [MacOS](#macos)
-    * [Fedora Linux](#fedora-linux)
-    * [Void Linux](#void-linux)
-    * [Windows](#windows)
+Install this fork from its checkout:
 
-## Packages
-
- :warning: **These packages are not affiliated with the Zellij maintainers and are provided here for convenience.**
-
-[![Packaging status](https://repology.org/badge/vertical-allrepos/zellij.svg)](https://repology.org/project/zellij/versions)
-
-### Arch Linux
-You can install the `zellij` package from the [official extra repository](https://archlinux.org/packages/extra/x86_64/zellij/):
-
-```
-pacman -S zellij
+```sh
+cargo install --path . --locked
+tessera --version
 ```
 
-Or install from AUR repository with [AUR Helper](https://wiki.archlinux.org/title/AUR_helpers):
+The current repository is [jsco2t/zellij](https://github.com/jsco2t/zellij).
+The source package and executables use `tessera` and `tessera-terminal`.
+This rename does not register a Cargo package, Homebrew formula, Linux package,
+winget ID or other external distribution. Check the fork's release assets before
+choosing a prebuilt artifact; availability is a separate release action.
 
-```
-paru -S zellij-git
-```
+Existing packages called `zellij`, `zellij-git` or `Zellij.Zellij`, and the launch
+script at zellij.dev, distribute **upstream Zellij**. They do not install this
+Tessera fork. Do not substitute a guessed Tessera package name in an installation
+command. Read [migration](MIGRATION.md) before reusing an upstream configuration
+or replacing old launchers.
 
-### Fedora Linux
-You can install the `zellij` package from the [COPR](https://copr.fedorainfracloud.org/coprs/varlad/zellij/)
+## Local packaging
 
-```
-sudo dnf copr enable varlad/zellij 
-sudo dnf install zellij
-```
+The root Cargo manifest describes Debian installation paths for the Tessera
+binary and documentation. CI release tooling builds executable archives and
+desktop assets; platform installer metadata also uses Tessera. Packagers must
+confirm target dependencies, artifact contents and platform integration before
+publishing a package. Internal `zellij-*` crates keep their source names and
+require separate registry coordination if they are to be published.
 
-### MacOS
-You can install `zellij` with [Homebrew on MacOS](https://formulae.brew.sh/formula/zellij):
-
-```
-brew install zellij
-```
-
-Or install with [MacPorts](https://ports.macports.org/port/zellij/details/):
-
-```
-sudo port install zellij
-```
-
-### Void Linux
-
-```
-sudo xbps-install zellij
-```
-
-### Windows
-You can install the `Zellij.Zellij` package from the [winget community repository](https://github.com/microsoft/winget-pkgs/tree/master/manifests/z/Zellij/Zellij) with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
-
-```
-winget install --id Zellij.Zellij
-```
-
-It runs the same `.msi` installer as the one on the [release page](https://github.com/zellij-org/zellij/releases/latest).
-
-## Packaging the desktop app
-
-Packagers adding the launcher, icons and software-centre listing will find the
-details in [PACKAGING_DESKTOP.md](PACKAGING_DESKTOP.md).
+Desktop launcher, icon and software-centre installation details are in
+[PACKAGING_DESKTOP.md](PACKAGING_DESKTOP.md). Release preparation and the external
+steps still required are described in [RELEASE.md](RELEASE.md).

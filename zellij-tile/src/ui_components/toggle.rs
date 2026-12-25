@@ -94,7 +94,7 @@ impl Toggle {
         )
     }
     pub fn render(&mut self, x: usize, y: usize) {
-        print!("{}", self.serialize(x, y));
+        crate::component_print!("{}", self.serialize(x, y));
     }
 }
 

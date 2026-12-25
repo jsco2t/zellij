@@ -795,10 +795,7 @@ fn utf8_mouse_coordinates(column: usize, line: isize) -> Vec<u8> {
 /// Returns `(canonical_idx, group_len, text, boundaries)` where `group_len`
 /// is the total number of viewport rows in the group (1 + tail count).
 /// Returns `None` if `row_idx` is out of bounds.
-fn collect_and_build_logical_line(
-    viewport: &VecDeque<Row>,
-    row_idx: usize,
-) -> Option<(usize, usize, String, Vec<(usize, usize)>)> {
+fn collect_and_build_logical_line(viewport: &VecDeque<Row>, row_idx: usize) -> Option<LogicalLine> {
     if row_idx >= viewport.len() {
         return None;
     }
@@ -996,7 +993,7 @@ pub struct Grid {
     #[allow(dead_code)]
     terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
     pub(crate) output_buffer: OutputBuffer,
-    title_stack: Vec<String>,
+    title_stack: Vec<Option<String>>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     sixel_grid: SixelGrid,
     kitty_grid: KittyGrid,
@@ -1052,7 +1049,7 @@ pub struct Grid {
     /// Whitelisted host-terminal queries intercepted from the app running
     /// in this pane (CSI 14t / 16t pixel-dim queries, OSC 10;? / 11;? /
     /// 4;N;? color queries). Each entry is the raw byte sequence that
-    /// Zellij should forward to the host terminal; the host's reply is
+    /// Tessera should forward to the host terminal; the host's reply is
     /// later routed back to this pane's pty.
     pub pending_forwarded_queries: Vec<crate::host_query::HostQuery>,
     pub pending_nested_session_messages: Vec<NestedSessionMessage>,
@@ -1140,7 +1137,7 @@ fn osc_color_reply_body((r, g, b): (u8, u8, u8)) -> String {
 }
 
 fn decode_hex_ascii(hex: &[u8]) -> Option<String> {
-    if hex.is_empty() || hex.len() % 2 != 0 {
+    if hex.is_empty() || !hex.len().is_multiple_of(2) {
         return None;
     }
     let mut out = String::with_capacity(hex.len() / 2);
@@ -1226,31 +1223,21 @@ impl Click {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub enum MouseMode {
+    #[default]
     NoEncoding,
     Utf8,
     Sgr,
 }
 
-impl Default for MouseMode {
-    fn default() -> Self {
-        MouseMode::NoEncoding
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub enum MouseTracking {
+    #[default]
     Off,
     Normal,
     ButtonEventTracking,
     AnyEventTracking,
-}
-
-impl Default for MouseTracking {
-    fn default() -> Self {
-        MouseTracking::Off
-    }
 }
 
 impl Debug for Grid {
@@ -1371,19 +1358,28 @@ impl Grid {
     pub fn new(
         rows: usize,
         columns: usize,
-        terminal_emulator_colors: Rc<RefCell<Palette>>,
-        terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
-        link_handler: Rc<RefCell<LinkHandler>>,
-        character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
-        sixel_image_store: Rc<RefCell<SixelImageStore>>,
-        kitty_image_store: Rc<RefCell<KittyImageStore>>,
-        style: Style, // TODO: consolidate this with terminal_emulator_colors
-        debug: bool,
-        arrow_fonts: bool,
-        styled_underlines: bool,
-        osc8_hyperlinks: bool,
-        explicitly_disable_kitty_keyboard_protocol: bool,
+        resources: GridResources,
+        appearance: GridAppearance,
+        protocols: GridProtocols,
     ) -> Self {
+        let GridResources {
+            terminal_emulator_colors,
+            terminal_emulator_color_codes,
+            link_handler,
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store,
+        } = resources;
+        let GridAppearance {
+            style,
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        } = appearance;
+        let GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        } = protocols;
         let sixel_grid = SixelGrid::new(character_cell_size.clone(), sixel_image_store);
         let kitty_grid = KittyGrid::new(character_cell_size.clone(), kitty_image_store);
         // make sure this is initialized as it is used internally
@@ -1699,17 +1695,16 @@ impl Grid {
     }
     fn kitty_canonical_line_starts(&self) -> Vec<usize> {
         let mut starts = Vec::new();
-        let mut wrapped_row = 0usize;
-        for row in self
+        for (wrapped_row, row) in self
             .lines_above
             .iter()
             .chain(self.viewport.iter())
             .chain(self.lines_below.iter())
+            .enumerate()
         {
             if row.is_canonical {
                 starts.push(wrapped_row);
             }
-            wrapped_row += 1;
         }
         starts
     }
@@ -2190,7 +2185,7 @@ impl Grid {
             .iter()
             .map(|r| {
                 let excess_width = r.excess_width();
-                let mut line: Vec<TerminalCharacter> = r.columns.iter().cloned().collect();
+                let mut line: Vec<TerminalCharacter> = r.columns.to_vec();
                 // pad line
                 line.resize(
                     self.width.saturating_sub(excess_width),
@@ -2354,14 +2349,7 @@ impl Grid {
         content_x: usize,
         content_y: usize,
         style: &Style,
-    ) -> Result<
-        Option<(
-            Vec<CharacterChunk>,
-            Option<String>,
-            Vec<SixelImageChunk>,
-            Vec<KittyImageChunk>,
-        )>,
-    > {
+    ) -> Result<Option<crate::output::PaneRender>> {
         if self.lock_renders {
             if !self.render_lock_outlived_its_cap() {
                 return Ok(None);
@@ -2482,12 +2470,12 @@ impl Grid {
                 }
             }
         }
-        return Ok(Some((
+        Ok(Some((
             character_chunks,
             Some(raw_vte_output),
             sixel_image_chunks,
             kitty_image_chunks,
-        )));
+        )))
     }
     /// Returns the cursor position and whether it is visible.
     /// The position is returned unconditionally (as long as the cursor is within
@@ -2966,7 +2954,7 @@ impl Grid {
                     let mut blank = EMPTY_TERMINAL_CHARACTER;
                     blank.styles = moved.styles.clone();
                     row.columns
-                        .splice(index..=index, std::iter::repeat(blank).take(old_width));
+                        .splice(index..=index, std::iter::repeat_n(blank, old_width));
                     row.mark_widths_changed();
                     wrapped_cell = Some(moved);
                 }
@@ -3142,11 +3130,7 @@ impl Grid {
             self.cursor.y = std::cmp::max(self.cursor.y.saturating_sub(count), scroll_region_top);
             return;
         }
-        self.cursor.y = if self.cursor.y < count {
-            0
-        } else {
-            self.cursor.y - count
-        };
+        self.cursor.y = self.cursor.y.saturating_sub(count);
     }
     pub fn move_cursor_up_with_scrolling(&mut self, count: usize) {
         let (scroll_region_top, scroll_region_bottom) = self.scroll_region;
@@ -3363,10 +3347,7 @@ impl Grid {
         highlights: Vec<RegexHighlight>,
         style: &Style,
     ) {
-        let slot = self
-            .plugin_highlights
-            .entry(plugin_id)
-            .or_insert_with(Vec::new);
+        let slot = self.plugin_highlights.entry(plugin_id).or_default();
         for h in highlights {
             let (fg, bg) = resolve_highlight_colors(&h.style, style);
             if let Ok(regex) = regex::Regex::new(&h.pattern) {
@@ -3433,18 +3414,12 @@ impl Grid {
         position: &Position,
     ) -> Option<(u32, String, String, BTreeMap<String, String>)> {
         let click_row = position.line.0 as usize;
-        let click_col = position.column.0 as usize;
+        let click_col = position.column.0;
 
         let (_canonical, _group_len, logical_text, boundaries) =
             collect_and_build_logical_line(&self.viewport, click_row)?;
 
-        let mut best: Option<(
-            HighlightLayer,
-            u32,
-            String,
-            String,
-            BTreeMap<String, String>,
-        )> = None;
+        let mut best: Option<HighlightMatch> = None;
         for (plugin_id, pattern_map) in &self.plugin_highlights {
             for (pattern, compiled) in pattern_map {
                 for mat in highlight_matches(&compiled.regex, &logical_text) {
@@ -3532,7 +3507,7 @@ impl Grid {
             return;
         }
         let hover_row = hover_pos.line.0 as usize;
-        let hover_col = hover_pos.column.0 as usize;
+        let hover_col = hover_pos.column.0;
         let (_canonical, _group_len, logical_text, boundaries) =
             match collect_and_build_logical_line(&self.viewport, hover_row) {
                 Some(v) => v,
@@ -3540,7 +3515,7 @@ impl Grid {
             };
         let mut best_layer: Option<HighlightLayer> = None;
         let mut best_tooltip: Option<String> = None;
-        for (_plugin_id, pattern_map) in &self.plugin_highlights {
+        for pattern_map in self.plugin_highlights.values() {
             for (_pattern, compiled) in pattern_map {
                 if !compiled.on_hover || compiled.tooltip_text.is_none() {
                     continue;
@@ -3596,7 +3571,7 @@ impl Grid {
                     let group_end_row = ridx + group_len - 1;
                     if hover_row >= ridx && hover_row <= group_end_row {
                         let hover_col = hover_pos.column.0;
-                        for (_plugin_id, pattern_map) in &self.plugin_highlights {
+                        for pattern_map in self.plugin_highlights.values() {
                             for (_pattern, compiled) in pattern_map {
                                 if !compiled.on_hover || !compiled.has_visual_effect() {
                                     continue;
@@ -3630,7 +3605,7 @@ impl Grid {
 
             // Non-hover highlights are pushed after hover so that hover
             // takes precedence for overlapping regions.
-            for (_plugin_id, pattern_map) in &self.plugin_highlights {
+            for pattern_map in self.plugin_highlights.values() {
                 for (_pattern, compiled) in pattern_map {
                     if compiled.on_hover || !compiled.has_visual_effect() {
                         continue;
@@ -3670,7 +3645,7 @@ impl Grid {
         self.click.record_click(*start);
 
         if self.click.is_double_click() {
-            let Some((start_position, end_position)) = self.word_around_position(&start) else {
+            let Some((start_position, end_position)) = self.word_around_position(start) else {
                 // no-op
                 return;
             };
@@ -3707,7 +3682,7 @@ impl Grid {
         let old_selection = self.selection;
         if &old_selection.end != to {
             if self.click.is_double_click() {
-                let Some((word_start_position, word_end_position)) = self.word_around_position(&to)
+                let Some((word_start_position, word_end_position)) = self.word_around_position(to)
                 else {
                     // no-op
                     return;
@@ -3718,7 +3693,7 @@ impl Grid {
                 self.update_selected_lines(&old_selection, &current_selection);
                 self.mark_for_rerender();
             } else if self.click.is_triple_click() {
-                let Some(last_index_in_line) = self.last_index_in_line(&to) else {
+                let Some(last_index_in_line) = self.last_index_in_line(to) else {
                     return;
                 };
                 self.selection
@@ -3794,7 +3769,7 @@ impl Grid {
 
             // get the row from lines_above, viewport, or lines below depending on index
             let expanded_row;
-            let row = if l < 0 && self.lines_above.len() >= l.abs() as usize {
+            let row = if l < 0 && self.lines_above.len() >= l.unsigned_abs() {
                 let offset_from_end = l.abs();
                 expanded_row = self.lines_above[self
                     .lines_above
@@ -3999,8 +3974,8 @@ impl Grid {
         }
         let first_line = -(self.lines_above.len() as isize);
         let last_line = (self.viewport.len() + self.lines_below.len()) as isize - 1;
-        let clicked_line = position.line.0 as isize;
-        let clicked_column = position.column.0 as usize;
+        let clicked_line = position.line.0;
+        let clicked_column = position.column.0;
         let marker_position = |line: isize, column: usize| {
             Position::new(line as i32, column.min(u16::MAX as usize) as u16)
         };
@@ -4367,16 +4342,14 @@ impl Grid {
         self.title = if title.is_empty() { None } else { Some(title) };
     }
     fn push_current_title_to_stack(&mut self) {
-        if self.title_stack.len() > MAX_TITLE_STACK_SIZE {
+        if self.title_stack.len() >= MAX_TITLE_STACK_SIZE {
             self.title_stack.remove(0);
         }
-        if let Some(title) = &self.title {
-            self.title_stack.push(title.clone());
-        }
+        self.title_stack.push(self.title.clone());
     }
     fn pop_title_from_stack(&mut self) {
         if let Some(popped_title) = self.title_stack.pop() {
-            self.title = Some(popped_title);
+            self.title = popped_title;
         }
     }
     fn transfer_rows_to_lines_above(&mut self, count: usize) {
@@ -4558,10 +4531,7 @@ impl Grid {
                 } else {
                     self.kitty_grid.resolve_display_target(&command)
                 };
-                let (pane_image_id, internal) = match resolved {
-                    Ok(resolved) => resolved,
-                    Err(e) => return Err(e),
-                };
+                let (pane_image_id, internal) = resolved?;
                 let cursor_px = self.current_cursor_pixel_coordinates();
                 let cell = { *self.character_cell_size.borrow() };
                 let (cursor_px, cell) = match (cursor_px, cell) {
@@ -5104,7 +5074,7 @@ impl Grid {
             .is_some_and(|deadline| std::time::Instant::now() >= deadline)
     }
     pub fn update_theme(&mut self, theme: Styling) {
-        self.style.colors = theme.clone();
+        self.style.colors = theme;
     }
     pub fn set_grapheme_mode_by_default(&mut self, grapheme_mode_by_default: bool) {
         self.grapheme_mode_by_default = grapheme_mode_by_default;
@@ -5488,7 +5458,7 @@ impl Handler for Grid {
                 // tab
                 self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
             },
-            10 | 11 | 12 => {
+            10..=12 => {
                 // 0a, newline
                 // 0b, vertical tabulation
                 // 0c, form feed
@@ -5518,7 +5488,7 @@ impl Handler for Grid {
             sequence.intermediates(),
             sequence.final_char(),
         );
-        if c == 'q' && intermediates.get(0) == Some(&b'+') {
+        if c == 'q' && intermediates.first() == Some(&b'+') {
             self.xtgettcap_bytes = Some(vec![]);
         } else if c == 'q' && intermediates.is_empty() {
             // we only process sixel images if we know the pixel size of each character cell,
@@ -5537,7 +5507,7 @@ impl Handler for Grid {
                 );
             }
         } else if c == 'z' && self.ui_components_enabled {
-            // UI-component (Zellij internal)
+            // UI-component (Tessera internal)
             self.ui_component_bytes = Some(vec![]);
         } else if c == 'n'
             && intermediates.is_empty()
@@ -5576,7 +5546,7 @@ impl Handler for Grid {
             self.create_sixel_image();
         } else if let Some(mut ui_component_bytes) = self.ui_component_bytes.take() {
             let component_bytes = ui_component_bytes.drain(..);
-            let style = self.style.clone();
+            let style = self.style;
             let arrow_fonts = self.arrow_fonts;
             UiComponentParser::new(self, style, arrow_fonts)
                 .parse(component_bytes.collect())
@@ -5670,7 +5640,7 @@ impl Handler for Grid {
             // Set color index.
             b"4" => {
                 for chunk in params[1..].chunks(2) {
-                    let index = chunk.get(0).and_then(|index| parse_number(index));
+                    let index = chunk.first().and_then(|index| parse_number(index));
                     let color = chunk.get(1).and_then(|color| xparse_color(color));
                     if let (Some(i), Some(c)) = (index, color) {
                         if self.changed_colors.is_none() {
@@ -5678,11 +5648,11 @@ impl Handler for Grid {
                         }
                         self.changed_colors.as_mut().unwrap()[i as usize] = Some(c);
                         return;
-                    } else if chunk.get(1).as_ref().and_then(|c| c.get(0)) == Some(&b'?') {
+                    } else if chunk.get(1).as_ref().and_then(|c| c.first()) == Some(&b'?') {
                         if let Some(index) = index {
                             // Forward palette-register queries to the
                             // host — apps want the actual host palette,
-                            // not Zellij's cached copy. (Zellij's cache
+                            // not Tessera's cached copy. (Tessera's cache
                             // still auto-refreshes via double-dispatch
                             // when the host's reply comes back.)
                             self.pending_forwarded_queries.push(
@@ -5720,12 +5690,12 @@ impl Handler for Grid {
                             if param == b"?" {
                                 // If this pane has a local override for
                                 // the channel being queried (set via
-                                // `zellij action set-pane-color` or via
+                                // `tessera action set-pane-color` or via
                                 // a prior OSC 10;<rgb> / 11;<rgb> from
                                 // inside the pane), answer with that
                                 // override directly instead of
                                 // forwarding to the host. Apps inside
-                                // the pane must see the colors Zellij
+                                // the pane must see the colors Tessera
                                 // is actually rendering for them, not
                                 // the host terminal's background.
                                 let local_override = match dynamic_code {
@@ -5744,7 +5714,7 @@ impl Handler for Grid {
                                 } else {
                                     // No local override — forward to
                                     // the host so the app observes the
-                                    // terminal's actual color. Zellij's
+                                    // terminal's actual color. Tessera's
                                     // cached copy is refreshed via the
                                     // double-dispatch on the reply.
                                     let term =
@@ -5825,7 +5795,7 @@ impl Handler for Grid {
                     return;
                 }
 
-                let clipboard = *params[1].get(0).unwrap_or(&b'c');
+                let clipboard = *params[1].first().unwrap_or(&b'c');
                 match params[2] {
                     b"?" => {
                         self.pending_forwarded_queries.push(
@@ -5858,8 +5828,8 @@ impl Handler for Grid {
                 // Reset color indexes given as parameters.
                 for param in &params[1..] {
                     if let Some(index) = parse_number(param) {
-                        if self.changed_colors.is_some() {
-                            self.changed_colors.as_mut().unwrap()[index as usize] = None
+                        if let Some(changed_colors) = &mut self.changed_colors {
+                            changed_colors[index as usize] = None
                         }
                     }
                 }
@@ -5979,7 +5949,7 @@ impl Handler for Grid {
                     .iter()
                     .flat_map(|x| str::from_utf8(x))
                     .collect();
-                if parts.first().map(|s| *s) == Some("notify") {
+                if parts.first().copied() == Some("notify") {
                     let title = parts.get(1).map(|s| s.to_string()).unwrap_or_default();
                     let body = parts
                         .get(2..)
@@ -6082,17 +6052,17 @@ impl Handler for Grid {
         } else if c == 'A' {
             // move cursor up until edge of screen
             let move_up_count = next_param_or(1);
-            self.move_cursor_up(move_up_count as usize);
+            self.move_cursor_up(move_up_count);
         } else if c == 'B' || c == 'e' {
             // move cursor down until edge of screen
             let move_down_count = next_param_or(1);
             let pad_character = EMPTY_TERMINAL_CHARACTER;
-            self.move_cursor_down_until_edge_of_screen(move_down_count as usize, pad_character);
+            self.move_cursor_down_until_edge_of_screen(move_down_count, pad_character);
         } else if c == 'D' {
             let move_back_count = next_param_or(1);
             self.move_cursor_back(move_back_count);
         } else if c == 'l' {
-            let first_intermediate_is_questionmark = match intermediates.get(0) {
+            let first_intermediate_is_questionmark = match intermediates.first() {
                 Some(b'?') => true,
                 None => false,
                 _ => false,
@@ -6199,7 +6169,7 @@ impl Handler for Grid {
                 }
             }
         } else if c == 'h' {
-            let first_intermediate_is_questionmark = match intermediates.get(0) {
+            let first_intermediate_is_questionmark = match intermediates.first() {
                 Some(b'?') => true,
                 None => false,
                 _ => false,
@@ -6222,8 +6192,7 @@ impl Handler for Grid {
                         },
                         1049 => {
                             // enter alternate buffer
-                            let current_lines_above =
-                                std::mem::replace(&mut self.lines_above, VecDeque::new());
+                            let current_lines_above = std::mem::take(&mut self.lines_above);
                             let current_viewport = std::mem::replace(
                                 &mut self.viewport,
                                 VecDeque::from(vec![Row::new().canonical()]),
@@ -6318,7 +6287,7 @@ impl Handler for Grid {
                 }
             }
         } else if c == 'p' {
-            let first_intermediate_is_questionmark = match intermediates.get(0) {
+            let first_intermediate_is_questionmark = match intermediates.first() {
                 Some(b'?') => true,
                 None => false,
                 _ => false,
@@ -6353,7 +6322,7 @@ impl Handler for Grid {
             // DECSTBM. With intermediates this is something else, e.g. XTRESTORE (CSI ? Pm r)
             // or DECCARA (CSI ... $ r), which we don't support and fall through to the end.
             if params.value_count() > 1 {
-                let top = (next_param_or(1) as usize).saturating_sub(1);
+                let top = next_param_or(1).saturating_sub(1);
                 let bottom = params_iter
                     .next()
                     .map(|param| param[0] as usize)
@@ -6414,9 +6383,9 @@ impl Handler for Grid {
              * [4T = Scroll down 4, bring previous lines back into view
              */
             let line_count = next_param_or(1);
-            self.rotate_scroll_region_up(line_count as usize);
+            self.rotate_scroll_region_up(line_count);
         } else if c == 'S' {
-            let first_intermediate_is_questionmark = match intermediates.get(0) {
+            let first_intermediate_is_questionmark = match intermediates.first() {
                 Some(b'?') => true,
                 None => false,
                 _ => false,
@@ -6468,26 +6437,22 @@ impl Handler for Grid {
         } else if c == 's' && intermediates.is_empty() {
             // SCOSC. XTSAVE (CSI ? Pm s) must not touch the saved cursor.
             self.save_cursor_position();
-        } else if c == 'u' && intermediates == &[b'>'] {
-            // Zellij only supports the first "progressive enhancement" layer of the kitty keyboard
+        } else if c == 'u' && intermediates == [b'>'] {
+            // Tessera only supports the first "progressive enhancement" layer of the kitty keyboard
             // protocol
             // 0 disables, everything else enables.
             let count = next_param_or(0);
             if !self.explicitly_disable_kitty_keyboard_protocol {
-                if count > 0 {
-                    self.supports_kitty_keyboard_protocol = true;
-                } else {
-                    self.supports_kitty_keyboard_protocol = false;
-                }
+                self.supports_kitty_keyboard_protocol = count > 0;
             }
-        } else if c == 'u' && intermediates == &[b'<'] {
-            // Zellij only supports the first "progressive enhancement" layer of the kitty keyboard
+        } else if c == 'u' && intermediates == [b'<'] {
+            // Tessera only supports the first "progressive enhancement" layer of the kitty keyboard
             // protocol
             if !self.explicitly_disable_kitty_keyboard_protocol {
                 self.supports_kitty_keyboard_protocol = false;
             }
-        } else if c == 'u' && intermediates == &[b'?'] {
-            // Zellij only supports the first "progressive enhancement" layer of the kitty keyboard
+        } else if c == 'u' && intermediates == [b'?'] {
+            // Tessera only supports the first "progressive enhancement" layer of the kitty keyboard
             // protocol
             let reply = if self.supports_kitty_keyboard_protocol {
                 "\u{1b}[?1u"
@@ -6495,16 +6460,12 @@ impl Handler for Grid {
                 "\u{1b}[?0u"
             };
             self.pending_messages_to_pty.push(reply.as_bytes().to_vec());
-        } else if c == 'u' && intermediates == &[b'='] {
+        } else if c == 'u' && intermediates == [b'='] {
             // kitty keyboard protocol without the stack, just setting.
             // 0 disables, everything else enables.
             let count = next_param_or(0);
             if !self.explicitly_disable_kitty_keyboard_protocol {
-                if count > 0 {
-                    self.supports_kitty_keyboard_protocol = true;
-                } else {
-                    self.supports_kitty_keyboard_protocol = false;
-                }
+                self.supports_kitty_keyboard_protocol = count > 0;
             }
         } else if c == 'u' {
             self.restore_cursor_position();
@@ -6537,7 +6498,7 @@ impl Handler for Grid {
                 self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
             }
         } else if c == 'q' {
-            let first_intermediate_is_space = matches!(intermediates.get(0), Some(b' '));
+            let first_intermediate_is_space = matches!(intermediates.first(), Some(b' '));
             if first_intermediate_is_space {
                 // DECSCUSR (CSI Ps SP q) -- Set Cursor Style.
                 let cursor_style_id = next_param_or(0);
@@ -6554,9 +6515,9 @@ impl Handler for Grid {
                 if let Some(cursor_shape) = shape {
                     self.cursor.change_shape(cursor_shape);
                 }
-            } else if matches!(intermediates.get(0), Some(b'>')) {
+            } else if matches!(intermediates.first(), Some(b'>')) {
                 let version = version_number(VERSION);
-                let xtversion = format!("\u{1b}P>|Zellij({})\u{1b}\\", version);
+                let xtversion = format!("\u{1b}P>|Tessera({})\u{1b}\\", version);
                 self.pending_messages_to_pty
                     .push(xtversion.as_bytes().to_vec());
             }
@@ -6567,7 +6528,7 @@ impl Handler for Grid {
         } else if c == 'c' {
             // identify terminal
             // https://vt100.net/docs/vt510-rm/DA1.html
-            match intermediates.get(0) {
+            match intermediates.first() {
                 None | Some(0) => {
                     // primary device attributes - VT220 with OSC 52 clipboard, advertising
                     // sixel (attribute 4) only if the attached terminal supports it
@@ -6590,14 +6551,14 @@ impl Handler for Grid {
         } else if c == 'n' {
             // DSR - device status report
             // https://vt100.net/docs/vt510-rm/DSR.html
-            let first_intermediate_is_questionmark = match intermediates.get(0) {
+            let first_intermediate_is_questionmark = match intermediates.first() {
                 Some(b'?') => true,
                 None => false,
                 _ => false,
             };
             if first_intermediate_is_questionmark {
                 // CSI ? 996 n — query host terminal color-palette mode
-                // (Contour spec; see contour-terminal.org). Zellij
+                // (Contour spec; see contour-terminal.org). Tessera
                 // short-circuits this query: we know the host's mode
                 // from our own startup `\e[?996n` plus unsolicited DSR
                 // 997 updates while `\e[?2031h` is enabled, so the
@@ -6656,10 +6617,10 @@ impl Handler for Grid {
                 _ => {},
             }
         } else if c == 't' {
-            match next_param_or(1) as usize {
+            match next_param_or(1) {
                 14 => {
                     // Forward to host: apps asking for text-area pixels
-                    // want the real window size, not Zellij's synthesised
+                    // want the real window size, not Tessera's synthesised
                     // (cell_size * grid_size) value. The host's reply will
                     // be written back to this pane by the forwarding
                     // infrastructure on Screen.
@@ -6694,7 +6655,7 @@ impl Handler for Grid {
 
     fn esc_dispatch(&mut self, sequence: &Sequence) {
         let (intermediates, byte) = (sequence.intermediates(), sequence.final_byte());
-        match (byte, intermediates.get(0)) {
+        match (byte, intermediates.first()) {
             (b'A', charset_index_symbol) => {
                 let charset_index: CharsetIndex = match charset_index_symbol {
                     Some(b'(') => CharsetIndex::G0,
@@ -6861,18 +6822,27 @@ fn decode_width(width: Option<NonZeroU32>) -> Option<usize> {
 }
 
 #[derive(Clone, Default)]
-struct Osc133Markers(Option<Box<Vec<Osc133Marker>>>);
+struct Osc133Markers(Option<Box<Osc133MarkerBuffer>>);
+
+// Markers are sparse: keep the Vec header off-row to preserve Row's 48-byte budget.
+#[derive(Clone, Default)]
+struct Osc133MarkerBuffer {
+    entries: Vec<Osc133Marker>,
+}
 
 impl Osc133Markers {
     fn as_slice(&self) -> &[Osc133Marker] {
-        self.0.as_deref().map(Vec::as_slice).unwrap_or(&[])
+        self.0
+            .as_deref()
+            .map(|buffer| buffer.entries.as_slice())
+            .unwrap_or(&[])
     }
     fn iter(&self) -> std::slice::Iter<'_, Osc133Marker> {
         self.as_slice().iter()
     }
     fn iter_mut(&mut self) -> std::slice::IterMut<'_, Osc133Marker> {
         match self.0.as_deref_mut() {
-            Some(markers) => markers.iter_mut(),
+            Some(markers) => markers.entries.iter_mut(),
             None => [].iter_mut(),
         }
     }
@@ -6880,19 +6850,19 @@ impl Osc133Markers {
         self.as_slice().is_empty()
     }
     fn release_if_empty(&mut self) {
-        if self.0.as_ref().map(|markers| markers.is_empty()) == Some(true) {
+        if self.0.as_ref().map(|markers| markers.entries.is_empty()) == Some(true) {
             self.0 = None;
         }
     }
     fn retain(&mut self, f: impl FnMut(&Osc133Marker) -> bool) {
         if let Some(markers) = self.0.as_mut() {
-            markers.retain(f);
+            markers.entries.retain(f);
         }
         self.release_if_empty();
     }
     fn retain_mut(&mut self, f: impl FnMut(&mut Osc133Marker) -> bool) {
         if let Some(markers) = self.0.as_mut() {
-            markers.retain_mut(f);
+            markers.entries.retain_mut(f);
         }
         self.release_if_empty();
     }
@@ -6900,7 +6870,10 @@ impl Osc133Markers {
         self.0 = None;
     }
     fn push(&mut self, marker: Osc133Marker) {
-        self.0.get_or_insert_with(Default::default).push(marker);
+        self.0
+            .get_or_insert_with(Default::default)
+            .entries
+            .push(marker);
     }
     fn extend(&mut self, markers: impl IntoIterator<Item = Osc133Marker>) {
         for marker in markers {
@@ -6909,11 +6882,14 @@ impl Osc133Markers {
     }
     fn sort_by_key(&mut self, f: impl FnMut(&Osc133Marker) -> usize) {
         if let Some(markers) = self.0.as_mut() {
-            markers.sort_by_key(f);
+            markers.entries.sort_by_key(f);
         }
     }
     fn take_all(&mut self) -> Vec<Osc133Marker> {
-        self.0.take().map(|markers| *markers).unwrap_or_default()
+        self.0
+            .take()
+            .map(|markers| markers.entries)
+            .unwrap_or_default()
     }
 }
 
@@ -6940,6 +6916,12 @@ impl Debug for Row {
             write!(f, "{:?}", EMPTY_TERMINAL_CHARACTER)?;
         }
         Ok(())
+    }
+}
+
+impl Default for Row {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -7058,7 +7040,7 @@ impl Row {
         let cached_width = decode_width(self.width);
         self.columns.reserve_exact(restored);
         self.columns
-            .extend(std::iter::repeat(EMPTY_TERMINAL_CHARACTER).take(restored));
+            .extend(std::iter::repeat_n(EMPTY_TERMINAL_CHARACTER, restored));
         self.trailing_blanks = 0;
         self.width = cached_width.and_then(|width| encode_width(width + restored));
     }
@@ -7369,7 +7351,7 @@ impl Row {
                     .update(|styles| styles.background = Some(bg_color));
             }
             self.columns
-                .extend(std::iter::repeat(gap_fill).take(from - retained_width));
+                .extend(std::iter::repeat_n(gap_fill, from - retained_width));
         }
         let replacement_length = to.saturating_sub(self.width());
         let mut replace_with = vec![terminal_character; replacement_length];
@@ -7624,7 +7606,7 @@ impl Row {
                     None
                 }
             })
-            .unwrap_or_else(|| self.columns.len())
+            .unwrap_or(self.columns.len())
     }
 }
 
@@ -7688,5 +7670,112 @@ mod osc7_parser_tests {
     fn osc7_parser_rejects_non_utf8_input() {
         let raw = &[0xFFu8, 0xFE, 0xFD];
         assert_eq!(parse_osc7_path(raw), None);
+    }
+}
+
+#[derive(Clone)]
+pub struct GridResources {
+    pub terminal_emulator_colors: Rc<RefCell<Palette>>,
+    pub terminal_emulator_color_codes: Rc<RefCell<HashMap<usize, String>>>,
+    pub link_handler: Rc<RefCell<LinkHandler>>,
+    pub character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
+    pub sixel_image_store: Rc<RefCell<SixelImageStore>>,
+    pub kitty_image_store: Rc<RefCell<KittyImageStore>>,
+}
+
+#[derive(Clone)]
+pub struct GridAppearance {
+    pub style: Style,
+    pub debug: bool,
+    pub arrow_fonts: bool,
+    pub styled_underlines: bool,
+}
+
+#[derive(Clone)]
+pub struct GridProtocols {
+    pub osc8_hyperlinks: bool,
+    pub explicitly_disable_kitty_keyboard_protocol: bool,
+}
+
+pub type LogicalLine = (usize, usize, String, Vec<(usize, usize)>);
+
+pub type HighlightMatch = (
+    HighlightLayer,
+    u32,
+    String,
+    String,
+    BTreeMap<String, String>,
+);
+
+#[cfg(test)]
+mod marker_storage_contract {
+    use super::*;
+
+    #[test]
+    fn marker_storage_is_compact_and_lazy() {
+        assert_eq!(
+            std::mem::size_of::<Osc133Markers>(),
+            std::mem::size_of::<usize>()
+        );
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<Row>(), 48);
+        let mut markers = Osc133Markers::default();
+        assert!(markers.0.is_none());
+        assert!(markers.is_empty());
+        markers.extend([]);
+        assert!(markers.0.is_none());
+        markers.retain(|_| false);
+        markers.retain_mut(|_| false);
+        assert!(markers.0.is_none());
+    }
+
+    #[test]
+    fn marker_storage_preserves_order_clone_and_release() {
+        let first = Osc133Marker {
+            column: 8,
+            kind: Osc133MarkerKind::Prompt,
+        };
+        let second = Osc133Marker {
+            column: 2,
+            kind: Osc133MarkerKind::Output,
+        };
+        let mut markers = Osc133Markers::default();
+        markers.push(first);
+        markers.extend([second]);
+        assert_eq!(
+            markers.iter().copied().collect::<Vec<_>>(),
+            vec![first, second]
+        );
+        markers.sort_by_key(|m| m.column);
+        assert_eq!(markers.as_slice(), &[second, first]);
+        let mut copy = markers.clone();
+        for marker in copy.iter_mut() {
+            marker.column += 1;
+        }
+        assert_eq!(markers.as_slice(), &[second, first]);
+        assert_eq!(copy.as_slice()[0].column, 3);
+        copy.retain_mut(|m| {
+            m.column += 1;
+            m.kind == Osc133MarkerKind::Prompt
+        });
+        assert_eq!(
+            copy.as_slice(),
+            &[Osc133Marker {
+                column: 10,
+                ..first
+            }]
+        );
+        copy.retain(|_| false);
+        assert!(copy.0.is_none());
+        copy.push(first);
+        copy.retain_mut(|_| false);
+        assert!(copy.0.is_none());
+        assert_eq!(markers.take_all(), vec![second, first]);
+        assert!(markers.0.is_none());
+        assert!(markers.take_all().is_empty());
+        markers.push(first);
+        markers.clear();
+        assert!(markers.0.is_none());
+        assert!(markers.is_empty());
     }
 }

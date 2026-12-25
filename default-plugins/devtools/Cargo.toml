@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "devtools"
 version = "0.1.0"
 edition.workspace = true
@@ -6,3 +8,6 @@ license.workspace = true
 
 [dependencies]
 zellij-tile = { path = "../../zellij-tile" }
+
+[lib]
+path = "src/main.rs"

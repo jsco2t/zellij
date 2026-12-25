@@ -99,67 +99,6 @@ impl PixelDimensions {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct MobileSizePayload {
-    pub cols: usize,
-    pub rows: usize,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct MobileActivePanePayload {
-    pub pane_id: u32,
-    pub is_plugin: bool,
-    pub tab_position: usize,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct MobileTabPayload {
-    pub position: usize,
-    pub name: String,
-    pub active: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct MobilePanePayload {
-    pub tab_position: usize,
-    pub pane_id: u32,
-    pub is_plugin: bool,
-    pub title: String,
-    pub is_floating: bool,
-    pub last_activity_secs_ago: u64,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct MobileSessionPayload {
-    pub name: String,
-    pub web_clients_allowed: bool,
-    pub tab_count: usize,
-    pub pane_count: usize,
-    pub connected_clients: usize,
-    pub creation_secs_ago: u64,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-pub struct MobileRenderPrefsPayload {
-    pub single_pane: bool,
-    pub fit: bool,
-    pub active_pane_is_fullscreen: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-pub struct MobileStatePayload {
-    pub session_name: String,
-    pub now_secs: u64,
-    pub is_welcome_screen: bool,
-    pub desktop_client_connected: bool,
-    pub desktop_size: Option<MobileSizePayload>,
-    pub active_pane: Option<MobileActivePanePayload>,
-    pub tabs: Vec<MobileTabPayload>,
-    pub panes: Vec<MobilePanePayload>,
-    pub sessions: Vec<MobileSessionPayload>,
-    pub render_prefs: MobileRenderPrefsPayload,
-}
-
 // Types of messages sent from the client to the server
 #[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -184,17 +123,14 @@ pub enum ClientToServerMsg {
     },
     FirstClientConnected {
         cli_assets: CliAssets,
-        is_web_client: bool,
     },
     AttachClient {
         cli_assets: CliAssets,
         tab_position_to_focus: Option<usize>,
         pane_to_focus: Option<PaneReference>,
-        is_web_client: bool,
     },
     AttachWatcherClient {
         terminal_size: Size,
-        is_web_client: bool,
     },
     Action {
         action: Action,
@@ -225,9 +161,6 @@ pub enum ClientToServerMsg {
     HostTerminalThemeChanged {
         mode: HostTerminalThemeMode,
     },
-    SoftKeyboardVisibilityChanged {
-        visible: bool,
-    },
     NestedSessionFrameFromHost {
         payload_bytes: Vec<u8>,
     },
@@ -241,7 +174,6 @@ pub enum ClientToServerMsg {
     SixelSupport {
         supported: bool,
     },
-    RequestSessionList,
     RequestSessionPreview {
         tab_index: Option<u32>,
         pane_id: Option<(u32, bool)>,
@@ -250,16 +182,9 @@ pub enum ClientToServerMsg {
     RequestSessionAttention {
         include_command_text: bool,
     },
-    SetWebSharing {
-        share: bool,
-    },
     PeerAttentionChanged {
         session_name: String,
         attention: Option<crate::attention::SessionAttention>,
-    },
-    SetMobileRenderPreferences {
-        single_pane: bool,
-        fit: bool,
     },
     HostTerminalFocusChanged {
         focused: bool,
@@ -321,9 +246,6 @@ pub enum ServerToClientMsg {
         output: String,
     },
     QueryTerminalSize,
-    SetSoftKeyboard {
-        on: bool,
-    },
     PasteFromClipboard {
         pane_id: Option<PaneId>,
     },
@@ -354,9 +276,6 @@ pub enum ServerToClientMsg {
     EmitNestedSessionFrame {
         payload_bytes: Vec<u8>,
     },
-    MobileState {
-        payload: MobileStatePayload,
-    },
     HostProgramStatus {
         status: Option<crate::attention::HostProgramStatus>,
     },
@@ -381,7 +300,6 @@ pub enum ExitReason {
     ForceDetached,
     CannotAttach,
     Disconnect,
-    WebClientsForbidden,
     KickedByHost,
     CustomExitStatus(i32),
     Error(String),
@@ -390,7 +308,7 @@ pub enum ExitReason {
 impl Display for ExitReason {
     fn fmt(&self, f: &mut Formatter) -> Result<(), Error> {
         match self {
-            Self::Normal => write!(f, "Bye from Zellij!"),
+            Self::Normal => write!(f, "Bye from Tessera!"),
             Self::NormalDetached => write!(f, "Session detached"),
             Self::ForceDetached => write!(
                 f,
@@ -400,21 +318,17 @@ impl Display for ExitReason {
                 f,
                 "Session attached to another client. Use --force flag to force connect."
             ),
-            Self::WebClientsForbidden => write!(
-                f,
-                "Web clients are not allowed in this session - cannot attach"
-            ),
             Self::Disconnect => {
                 let session_tip = match crate::envs::get_session_name() {
-                    Ok(name) => format!("`zellij attach {}`", name),
-                    Err(_) => "see `zellij ls` and `zellij attach`".to_string(),
+                    Ok(name) => format!("`tessera attach {}`", name),
+                    Err(_) => "see `tessera ls` and `tessera attach`".to_string(),
                 };
                 write!(
                     f,
                     "
-Your zellij client lost connection to the zellij server.
+Your tessera client lost connection to the tessera server.
 
-As a safety measure, you have been disconnected from the current zellij session.
+As a safety measure, you have been disconnected from the current tessera session.
 However, the session should still exist and none of your data should be lost.
 
 This usually means that your terminal didn't process server messages quick

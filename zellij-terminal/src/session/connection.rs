@@ -399,9 +399,11 @@ pub fn test_attach_at(
         &Options::default(),
         geometry.size(),
         crate::session::spawn::advertised_host_terminal_env(),
-        None,
-        None,
-        None,
+        zellij_client::SessionFocus {
+            tab_position_to_focus: None,
+            pane_id_to_focus: None,
+            switch_context: None,
+        },
     )
     .message;
     open_at(
@@ -440,9 +442,11 @@ mod tests {
             &Options::default(),
             geometry.size(),
             crate::session::spawn::advertised_host_terminal_env(),
-            None,
-            None,
-            None,
+            zellij_client::SessionFocus {
+                tab_position_to_focus: None,
+                pane_id_to_focus: None,
+                switch_context: None,
+            },
         )
         .message
     }
@@ -592,12 +596,10 @@ mod tests {
                 cli_assets,
                 tab_position_to_focus,
                 pane_to_focus,
-                is_web_client,
             } => {
                 assert_eq!(cli_assets.terminal_window_size, geometry.size());
                 assert_eq!(*tab_position_to_focus, None);
                 assert_eq!(*pane_to_focus, None);
-                assert!(!is_web_client);
             },
             other => panic!("expected an attach message, got {:?}", other),
         }
@@ -688,13 +690,9 @@ mod tests {
 
         let received = server.finish();
         match &received[0] {
-            ClientToServerMsg::FirstClientConnected {
-                cli_assets,
-                is_web_client,
-            } => {
+            ClientToServerMsg::FirstClientConnected { cli_assets } => {
                 assert_eq!(cli_assets.cwd, Some(PathBuf::from("/tmp/project")));
                 assert_eq!(cli_assets.terminal_window_size, geometry.size());
-                assert!(!is_web_client);
             },
             other => panic!("expected a session creation message, got {:?}", other),
         }
@@ -811,7 +809,6 @@ mod tests {
             vec![
                 ClientToServerMsg::AttachWatcherClient {
                     terminal_size: test_geometry().size(),
-                    is_web_client: false,
                 },
                 ClientToServerMsg::StructuredRenderSupport {
                     supported: true,

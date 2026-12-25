@@ -1,4 +1,4 @@
-//! Output of `zellij action dump-diagnostics`: a text summary, or the whole
+//! Output of `tessera action dump-diagnostics`: a text summary, or the whole
 //! report as JSON.
 //!
 //! The text is the compact output, for people and for agents. Tables split
@@ -38,7 +38,7 @@ pub(crate) fn as_json(report: &DiagnosticsReport) -> Vec<String> {
 
 /// One block per section, in report order.
 pub(crate) fn as_text(report: &DiagnosticsReport) -> Vec<String> {
-    let mut lines = vec![format!("Zellij {VERSION} diagnostics")];
+    let mut lines = vec![format!("Tessera {VERSION} diagnostics")];
     lines.push(if report.redacted {
         REDACTED_NOTE.to_string()
     } else {
@@ -143,10 +143,6 @@ fn memory(report: &DiagnosticsReport, lines: &mut Vec<String>) {
             format!("{} (estimate)", bytes(memory.scrollback_bytes_estimate)),
         ],
         vec![
-            "plugins".to_string(),
-            bytes(memory.plugin_linear_memory_bytes),
-        ],
-        vec![
             "grapheme clusters".to_string(),
             format!(
                 "{} of {}, {} entries",
@@ -187,12 +183,6 @@ fn plugins(report: &DiagnosticsReport, lines: &mut Vec<String>) {
                 plugin.location.clone(),
                 instances,
                 plugin.workers.to_string(),
-                bytes(plugin.linear_memory_bytes),
-                format!(
-                    "{} of {}",
-                    bytes(plugin.largest_linear_memory_bytes),
-                    bytes(plugin.linear_memory_limit_bytes)
-                ),
                 plugin
                     .executor_thread
                     .map(|thread| format!("#{thread}"))
@@ -202,15 +192,7 @@ fn plugins(report: &DiagnosticsReport, lines: &mut Vec<String>) {
         .collect();
     table(
         lines,
-        &[
-            "ID",
-            "LOCATION",
-            "INSTANCES",
-            "WORKERS",
-            "MEMORY",
-            "LARGEST",
-            "THREAD",
-        ],
+        &["ID", "LOCATION", "INSTANCES", "WORKERS", "THREAD"],
         rows,
     );
     if report.plugin_executor_threads.is_empty() {
@@ -408,7 +390,6 @@ fn kind_name(kind: ClientKind) -> String {
     match kind {
         ClientKind::Terminal => "terminal".to_string(),
         ClientKind::DesktopWindow => "desktop window".to_string(),
-        ClientKind::WebBrowser => "web browser".to_string(),
         ClientKind::Watcher => "watcher".to_string(),
         ClientKind::Cli => "cli".to_string(),
         ClientKind::Unknown(number) => format!("kind {number}"),
@@ -480,16 +461,14 @@ mod tests {
             ],
             memory: Some(MemoryDiagnostics {
                 process_rss_bytes: Some(212 * 1024 * 1024),
-                plugin_linear_memory_bytes: 9 * 1024 * 1024,
+
                 ..Default::default()
             }),
             plugins: vec![PluginDiagnostics {
                 plugin_id: 5,
                 location: "zellij:tab-bar".to_string(),
                 instances: 2,
-                linear_memory_bytes: 3 * 1024 * 1024,
-                largest_linear_memory_bytes: 1536 * 1024,
-                linear_memory_limit_bytes: 16 * 1024 * 1024,
+
                 executor_thread: Some(0),
                 ..Default::default()
             }],
@@ -541,7 +520,10 @@ mod tests {
         assert!(text.contains("10000 / 10000"), "{text}");
         assert!(text.contains("alternate screen"), "{text}");
         assert!(text.contains("process            212.0 MiB"), "{text}");
-        assert!(text.contains("1.5 MiB of 16.0 MiB"), "{text}");
+        assert!(
+            text.contains("zellij:tab-bar  2          0        #0"),
+            "{text}"
+        );
         assert!(text.contains("screen_bounded  50       50"), "{text}");
         assert!(text.contains("watching client 1"), "{text}");
         assert!(
@@ -563,7 +545,7 @@ mod tests {
     #[test]
     fn tables_split_on_runs_of_spaces() {
         let mut report = sample();
-        report.plugins[0].location = "file:/my  plugins/tab\tbar.wasm".to_string();
+        report.plugins[0].location = "file:/my  plugins/tab\tbar.component".to_string();
         let text = as_text(&report).join("\n");
         let split = |line: &str| -> Vec<String> {
             line.trim()
@@ -592,7 +574,10 @@ mod tests {
         }
         // Panes, Plugins, Queues, Clients and one plugin's errors.
         assert_eq!(tables, 5, "{text}");
-        assert!(text.contains("file:/my plugins/tab bar.wasm"), "{text}");
+        assert!(
+            text.contains("file:/my plugins/tab bar.component"),
+            "{text}"
+        );
         assert!(text.contains("plugin_5    0    -"), "{text}");
     }
 
@@ -622,7 +607,7 @@ mod tests {
     #[test]
     fn plugin_text_can_t_reach_the_terminal() {
         let mut report = sample();
-        report.plugin_errors[0].location = "file:/p\u{1b}]0;owned\u{7}.wasm".to_string();
+        report.plugin_errors[0].location = "file:/p\u{1b}]0;owned\u{7}.component".to_string();
         report.plugin_errors[0].records[0].message = "boom\u{1b}[2J".to_string();
         report.plugins[0].location = "zellij:\u{1b}[31mred".to_string();
         let text = as_text(&report).join("\n");

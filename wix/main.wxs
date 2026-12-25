@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Zellij MSI installer (WiX v6).
+  Tessera MSI installer (WiX v6).
 
   Custom UI built from individual WixToolset.UI.wixext stock dialogs plus a
-  custom welcome/EULA dialog (ZellijWelcomeDlg).  We do NOT use the stock
+  custom welcome/EULA dialog (TesseraWelcomeDlg).  We do NOT use the stock
   WixUI_Advanced dialog set because:
     - It does not support dual-scope packages (wixtoolset/issues#7137)
     - Its AdvancedWelcomeEulaDlg cannot be overridden (not declared virtual)
@@ -19,9 +19,9 @@
     The stock WixUI_Advanced folder CAs are broken for this scenario.
 
   Dialog flow:
-    New install:  ZellijWelcomeDlg → [Advanced] → InstallScopeDlg
+    New install:  TesseraWelcomeDlg → [Advanced] → InstallScopeDlg
                   → InstallDirDlg → VerifyReadyDlg
-    Quick install: ZellijWelcomeDlg → [Install] (per-user, no UAC)
+    Quick install: TesseraWelcomeDlg → [Install] (per-user, no UAC)
     Maintenance:   MaintenanceWelcomeDlg → MaintenanceTypeDlg → VerifyReadyDlg
 
   Start menu shortcut:
@@ -30,20 +30,20 @@
     can leave it out with REMOVE=StartMenuShortcut.
 
   Build:
-    wix build wix\main.wxs wix\Zellij.wxl -d Version=X.Y.Z -arch x64
-      -ext WixToolset.UI.wixext -o target\wix\zellij-x86_64-pc-windows-msvc.msi
+    wix build wix\main.wxs wix\Tessera.wxl -d Version=X.Y.Z -arch x64
+      -ext WixToolset.UI.wixext -o target\wix\tessera-x86_64-pc-windows-msvc.msi
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
-  <Package Name="Zellij"
-           Manufacturer="Zellij Contributors"
+  <Package Name="Tessera"
+           Manufacturer="Tessera Contributors"
            Version="$(var.Version)"
-           UpgradeCode="BEE7A897-6DE0-4243-9977-5924C8CDB391"
+           UpgradeCode="E26CE643-2945-55C5-9324-B1444AAB95CF"
            Scope="perUserOrMachine"
            InstallerVersion="500">
 
     <!-- Properties used by stock InstallScopeDlg and InstallDirDlg -->
-    <Property Id="ApplicationFolderName" Value="Zellij" />
+    <Property Id="ApplicationFolderName" Value="Tessera" />
     <Property Id="WixAppFolder" Value="WixPerUserFolder" />
     <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
 
@@ -51,18 +51,18 @@
     <Property Id="STARTMENUSHORTCUT" Value="1" />
 
     <!-- Icon shown in Add/Remove Programs -->
-    <Icon Id="ZellijIcon" SourceFile="assets\logo128.ico" />
-    <Property Id="ARPPRODUCTICON" Value="ZellijIcon" />
+    <Icon Id="TesseraIcon" SourceFile="assets\logo128.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TesseraIcon" />
 
     <!-- Auto-remove previous versions -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Zellij is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Tessera is already installed." />
 
     <!-- Embed the .cab inside the MSI -->
     <MediaTemplate EmbedCab="yes" />
 
     <!-- ===== Directory tree ===== -->
     <StandardDirectory Id="ProgramFilesFolder">
-      <Directory Id="APPLICATIONFOLDER" Name="Zellij" />
+      <Directory Id="APPLICATIONFOLDER" Name="Tessera" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
 
@@ -73,10 +73,10 @@
          APPLICATIONFOLDER to explicit paths based on MSIINSTALLPERUSER. -->
     <CustomAction Id="SetFolderPerUser"
                   Property="APPLICATIONFOLDER"
-                  Value="[LocalAppDataFolder]Zellij" />
+                  Value="[LocalAppDataFolder]Tessera" />
     <CustomAction Id="SetFolderPerMachine"
                   Property="APPLICATIONFOLDER"
-                  Value="[ProgramFilesFolder]Zellij" />
+                  Value="[ProgramFilesFolder]Tessera" />
 
     <!-- Schedule in both UI and Execute sequences so the correct path is set
          even after UAC elevation re-launches the server process. -->
@@ -102,18 +102,18 @@
 
     <Component Id="binary"
                Directory="APPLICATIONFOLDER"
-               Guid="BC9D18AE-17CA-4790-ADB0-C64530DEDE57">
-      <File Id="zellij_exe"
-            Source="target\release\zellij.exe"
+               Guid="59830B5C-6460-554E-A0B6-96BDC273773F">
+      <File Id="tessera_exe"
+            Source="target\release\tessera.exe"
             KeyPath="yes" />
     </Component>
 
-    <!-- zellij-terminal.exe opens the window without a console; it starts zellij.exe next to it -->
+    <!-- tessera-terminal.exe opens the window without a console; it starts tessera.exe next to it -->
     <Component Id="launcher"
                Directory="APPLICATIONFOLDER"
-               Guid="CE50A9CD-B208-4B0A-BFAD-9DC12A0399B5">
-      <File Id="zellij_terminal_exe"
-            Source="target\release\zellij-terminal.exe"
+               Guid="E20C270C-92ED-5F8D-BE9B-93B3221B5BA6">
+      <File Id="tessera_terminal_exe"
+            Source="target\release\tessera-terminal.exe"
             KeyPath="yes" />
     </Component>
 
@@ -125,15 +125,15 @@
          dual-scope packages, and splitting per scope trips ICE38/43/57 instead. -->
     <Component Id="start_menu_shortcut"
                Directory="ProgramMenuFolder"
-               Guid="54AA6BBE-9679-480D-949E-90C6310465A4">
-      <Shortcut Id="zellij_start_menu_shortcut"
-                Name="Zellij"
+               Guid="5E080DC2-8B83-5F12-A59A-581509E4A325">
+      <Shortcut Id="tessera_start_menu_shortcut"
+                Name="Tessera"
                 Description="Manage Your Terminal Applications"
-                Target="[APPLICATIONFOLDER]zellij-terminal.exe">
-        <ShortcutProperty Key="System.AppUserModel.ID" Value="zellij.terminal" />
+                Target="[APPLICATIONFOLDER]tessera-terminal.exe">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="tessera.terminal" />
       </Shortcut>
       <RegistryValue Root="HKMU"
-                     Key="Software\Zellij"
+                     Key="Software\Tessera"
                      Name="StartMenuShortcut"
                      Type="integer"
                      Value="1"
@@ -141,43 +141,43 @@
     </Component>
 
     <!-- The window registers its toast identity at run time, per user
-         (HKCU\Software\Classes\AppUserModelId\zellij.terminal). Remove it on uninstall for the
+         (HKCU\Software\Classes\AppUserModelId\tessera.terminal). Remove it on uninstall for the
          user who uninstalls. The key path is a per-user marker, as per-user data needs. -->
     <Component Id="toast_identity_cleanup"
                Directory="APPLICATIONFOLDER"
-               Guid="1AD461F8-55DD-4A4A-A3E0-8C9D43064871">
+               Guid="CF8738D6-5B49-5E59-9F4B-03BC4AE02F9D">
       <RegistryValue Root="HKCU"
-                     Key="Software\Zellij"
+                     Key="Software\Tessera"
                      Name="ToastIdentityCleanup"
                      Type="integer"
                      Value="1"
                      KeyPath="yes" />
       <RemoveRegistryKey Root="HKCU"
-                         Key="Software\Classes\AppUserModelId\zellij.terminal"
+                         Key="Software\Classes\AppUserModelId\tessera.terminal"
                          Action="removeOnUninstall" />
     </Component>
 
     <Component Id="explorer_item"
                Directory="APPLICATIONFOLDER"
-               Guid="8D533AC5-90C5-4E43-B25D-8A1C424C16F8">
-      <RegistryKey Root="HKMU" Key="Software\Classes\Directory\shell\Zellij">
-        <RegistryValue Type="string" Value="Open Zellij here" />
-        <RegistryValue Name="Icon" Type="string" Value="[APPLICATIONFOLDER]zellij-terminal.exe" />
+               Guid="10B3BCF9-3096-501F-A228-27FA89B5F90E">
+      <RegistryKey Root="HKMU" Key="Software\Classes\Directory\shell\Tessera">
+        <RegistryValue Type="string" Value="Open Tessera here" />
+        <RegistryValue Name="Icon" Type="string" Value="[APPLICATIONFOLDER]tessera-terminal.exe" />
         <RegistryKey Key="command">
           <RegistryValue Type="string"
-                         Value="&quot;[APPLICATIONFOLDER]zellij-terminal.exe&quot; --working-directory &quot;%V&quot;" />
+                         Value="&quot;[APPLICATIONFOLDER]tessera-terminal.exe&quot; --working-directory &quot;%V&quot;" />
         </RegistryKey>
       </RegistryKey>
-      <RegistryKey Root="HKMU" Key="Software\Classes\Directory\Background\shell\Zellij">
-        <RegistryValue Type="string" Value="Open Zellij here" />
-        <RegistryValue Name="Icon" Type="string" Value="[APPLICATIONFOLDER]zellij-terminal.exe" />
+      <RegistryKey Root="HKMU" Key="Software\Classes\Directory\Background\shell\Tessera">
+        <RegistryValue Type="string" Value="Open Tessera here" />
+        <RegistryValue Name="Icon" Type="string" Value="[APPLICATIONFOLDER]tessera-terminal.exe" />
         <RegistryKey Key="command">
           <RegistryValue Type="string"
-                         Value="&quot;[APPLICATIONFOLDER]zellij-terminal.exe&quot; --working-directory &quot;%V&quot;" />
+                         Value="&quot;[APPLICATIONFOLDER]tessera-terminal.exe&quot; --working-directory &quot;%V&quot;" />
         </RegistryKey>
       </RegistryKey>
       <RegistryValue Root="HKMU"
-                     Key="Software\Zellij"
+                     Key="Software\Tessera"
                      Name="ExplorerItem"
                      Type="integer"
                      Value="1"
@@ -186,10 +186,10 @@
 
     <Component Id="path_machine"
                Directory="APPLICATIONFOLDER"
-               Guid="85C2CC85-8379-4C27-8337-A90EAD9AC265"
+               Guid="90EDC724-0F0D-5FE0-8D3C-6F59799A0E09"
                Condition="ALLUSERS = 1">
       <RegistryValue Root="HKLM"
-                     Key="Software\Zellij"
+                     Key="Software\Tessera"
                      Name="InstallPath"
                      Type="string"
                      Value="[APPLICATIONFOLDER]"
@@ -205,10 +205,10 @@
 
     <Component Id="path_user"
                Directory="APPLICATIONFOLDER"
-               Guid="EED3D01E-8FBC-4F3D-A3E5-DF55939970CD"
+               Guid="BB995CA3-0781-543C-A43C-0E722987B0E1"
                Condition="ALLUSERS &lt;&gt; 1">
       <RegistryValue Root="HKCU"
-                     Key="Software\Zellij"
+                     Key="Software\Tessera"
                      Name="InstallPath"
                      Type="string"
                      Value="[APPLICATIONFOLDER]"
@@ -223,7 +223,7 @@
     </Component>
 
     <!-- ===== Feature ===== -->
-    <Feature Id="MainFeature" Title="Zellij" Level="1">
+    <Feature Id="MainFeature" Title="Tessera" Level="1">
       <ComponentRef Id="binary" />
       <ComponentRef Id="launcher" />
       <ComponentRef Id="toast_identity_cleanup" />
@@ -235,7 +235,7 @@
       <ComponentRef Id="start_menu_shortcut" />
     </Feature>
 
-    <Feature Id="ExplorerItem" Title="Open Zellij here in Explorer" Level="1">
+    <Feature Id="ExplorerItem" Title="Open Tessera here in Explorer" Level="1">
       <ComponentRef Id="explorer_item" />
     </Feature>
 
@@ -243,7 +243,7 @@
          We define our own UI element instead of using <ui:WixUI Id="WixUI_Advanced" />
          because WiX v6 does not allow overriding extension dialogs (they are not
          declared virtual).  We reference individual stock dialogs from
-         WixToolset.UI.wixext and provide our own ZellijWelcomeDlg and navigation. -->
+         WixToolset.UI.wixext and provide our own TesseraWelcomeDlg and navigation. -->
     <UI>
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
@@ -271,13 +271,13 @@
       <DialogRef Id="WaitForCostingDlg" />
 
       <!-- ==========================================
-           ZellijWelcomeDlg — custom welcome + EULA dialog.
+           TesseraWelcomeDlg — custom welcome + EULA dialog.
            Based on the stock AdvancedWelcomeEulaDlg from WixToolset.UI.wixext
            (src/ext/UI/wixlib/AdvancedWelcomeEulaDlg.wxs) with Print button removed.
            Localization strings (!(loc.XXX)) come from the extension's WXL files;
-           overrides are in wix/Zellij.wxl.
+           overrides are in wix/Tessera.wxl.
            ========================================== -->
-      <Dialog Id="ZellijWelcomeDlg" Width="370" Height="270"
+      <Dialog Id="TesseraWelcomeDlg" Width="370" Height="270"
               Title="!(loc.AdvancedWelcomeEulaDlg_Title)">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44"
                  TabSkip="no" Text="!(loc.AdvancedWelcomeEulaDlgBannerBitmap)" />
@@ -298,7 +298,7 @@
                  Text="!(loc.WelcomeEulaDlgLicenseAcceptedCheckBox)" />
         <Control Id="StartMenuShortcutCheckBox" Type="CheckBox" X="20" Y="180" Width="226" Height="18"
                  CheckBoxValue="1" Property="STARTMENUSHORTCUT"
-                 Text="!(loc.ZellijStartMenuShortcutCheckBox)" />
+                 Text="!(loc.TesseraStartMenuShortcutCheckBox)" />
         <Control Id="LicenseText" Type="ScrollableText" X="20" Y="55" Width="330" Height="103"
                  Sunken="yes" TabSkip="no">
           <Text SourceFile="!(wix.WixUILicenseRtf)" />
@@ -360,15 +360,15 @@
            Scope dialog sets ALLUSERS, MSIINSTALLPERUSER, and fires our
            folder CAs so InstallDirDlg shows the correct default path.
            ========================================== -->
-      <Publish Dialog="ZellijWelcomeDlg" Control="Advanced"
+      <Publish Dialog="TesseraWelcomeDlg" Control="Advanced"
                Event="AddLocal" Value="StartMenuShortcut" Condition="STARTMENUSHORTCUT" />
-      <Publish Dialog="ZellijWelcomeDlg" Control="Advanced"
+      <Publish Dialog="TesseraWelcomeDlg" Control="Advanced"
                Event="Remove" Value="StartMenuShortcut" Condition="NOT STARTMENUSHORTCUT" />
-      <Publish Dialog="ZellijWelcomeDlg" Control="Advanced"
+      <Publish Dialog="TesseraWelcomeDlg" Control="Advanced"
                Event="NewDialog" Value="InstallScopeDlg" />
 
       <Publish Dialog="InstallScopeDlg" Control="Back"
-               Event="NewDialog" Value="ZellijWelcomeDlg" />
+               Event="NewDialog" Value="TesseraWelcomeDlg" />
       <Publish Dialog="InstallScopeDlg" Control="Next"
                Property="WixAppFolder" Value="WixPerUserFolder" Order="1"
                Condition="NOT Privileged" />
@@ -432,7 +432,7 @@
 
     <!-- Show our welcome dialog for new installs -->
     <InstallUISequence>
-      <Show Dialog="ZellijWelcomeDlg" Before="ProgressDlg"
+      <Show Dialog="TesseraWelcomeDlg" Before="ProgressDlg"
             Condition="NOT Installed" />
     </InstallUISequence>
 

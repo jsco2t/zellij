@@ -253,7 +253,7 @@ mod tests {
             ClickTarget::Empty
         );
         assert_eq!(
-            classify_click(Some((None, "Zellij")), false),
+            classify_click(Some((None, "Tessera")), false),
             ClickTarget::Other
         );
         assert_eq!(
@@ -272,7 +272,7 @@ mod tests {
         );
         let label = crate::painting::PaintStyle::new()
             .bold()
-            .paint(" Zellij ")
+            .paint(" Tessera ")
             .to_string();
         assert_eq!(
             classify_click(Some((None, &label)), false),

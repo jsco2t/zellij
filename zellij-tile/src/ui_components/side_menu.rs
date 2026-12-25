@@ -160,7 +160,7 @@ impl SideMenu {
         )
     }
     pub fn render(&mut self, x: usize, y: usize, width: usize, height: usize) {
-        print!("{}", self.serialize(x, y, width, height));
+        crate::component_print!("{}", self.serialize(x, y, width, height));
     }
     fn indicator_at(&self, line: isize, column: usize) -> Option<bool> {
         let area = self.area?;

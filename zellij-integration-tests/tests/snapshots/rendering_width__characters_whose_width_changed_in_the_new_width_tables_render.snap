@@ -1,9 +1,8 @@
 ---
 source: zellij-integration-tests/tests/rendering_width.rs
-assertion_line: 160
 expression: rendered
 ---
- Zellij (test)  Tab #1  + 
+ Tessera (test)  Tab #1  + 
 $ |☰☷|⚊⚏|䷀䷿|㇤㇯|
 |ｶﾞ|ﾊﾟ|­|ㅤ|〮|៘|ឤ|
 FIXTURE-END█

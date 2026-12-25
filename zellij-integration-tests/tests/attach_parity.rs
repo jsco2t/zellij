@@ -141,7 +141,7 @@ fn an_unknown_name_is_refused_on_stderr_and_created_only_when_asked() {
 #[test]
 fn no_name_at_all_takes_the_only_live_session_and_refuses_when_there_is_none() {
     let failure = resolved(named(None)).expect_err("no session to attach to");
-    assert_eq!(failure.message, "No active zellij sessions found.");
+    assert_eq!(failure.message, "No active tessera sessions found.");
     assert_eq!(failure.stream, Stream::Err);
 
     let mut zellij = start_named_session();

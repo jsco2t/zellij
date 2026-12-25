@@ -128,7 +128,7 @@ fn separate_command_arguments(command: &mut PathBuf, args: &mut Vec<String>) {
             let _ = current_part.pop();
             current_part.push(' ');
         } else {
-            let current_part = std::mem::replace(&mut current_part, String::new());
+            let current_part = std::mem::take(&mut current_part);
             parts.push(current_part);
         }
     }
@@ -262,14 +262,14 @@ impl ClientBuffer {
         self.queued.load(Ordering::Acquire)
     }
 
-    fn try_send(&self, msg: ServerToClientMsg) -> Result<(), TrySendError<ServerToClientMsg>> {
+    fn try_send(&self, msg: ServerToClientMsg) -> Result<(), Box<TrySendError<ServerToClientMsg>>> {
         if self.queued.fetch_add(1, Ordering::AcqRel) >= self.limit {
             self.queued.fetch_sub(1, Ordering::AcqRel);
-            return Err(TrySendError::Full(msg));
+            return Err(Box::new(TrySendError::Full(msg)));
         }
         self.sender.send(msg).map_err(|err| {
             self.queued.fetch_sub(1, Ordering::AcqRel);
-            TrySendError::Disconnected(err.0)
+            Box::new(TrySendError::Disconnected(err.0))
         })
     }
 }
@@ -297,7 +297,7 @@ impl ClientSender {
         // doesn't cause noticeable increase in RAM usage, but there's no reason beyond that. If in
         // the future this is found to fill up too quickly again, it may be worthwhile to increase
         // the size even further (or better yet, implement a redraw-on-backpressure mechanism).
-        // We, the zellij maintainers, have decided against an unbounded
+        // We, the tessera maintainers, have decided against an unbounded
         // queue for the time being because we want to prevent e.g. the whole session being killed
         // (by OOM-killers or some other mechanism) just because a single client doesn't respond.
         let (client_buffer_sender, client_buffer_receiver) = client_buffer(CLIENT_BUFFER_LIMIT);
@@ -328,14 +328,13 @@ impl ClientSender {
 
         self.client_buffer_sender
             .try_send(msg)
-            .or_else(|err| {
-                if let TrySendError::Full(_) = err {
+            .inspect_err(|err| {
+                if let TrySendError::Full(_) = err.as_ref() {
                     log::warn!(
                         "client {} is processing server messages too slow",
                         self.client_id
                     );
                 }
-                Err(err)
             })
             .with_context(err_context)
     }
@@ -345,7 +344,7 @@ impl ClientSender {
 pub struct ServerOsInputOutput {
     pty_backend: PtyBackendImpl,
     client_senders: Arc<Mutex<HashMap<ClientId, ClientSender>>>,
-    cached_resizes: Arc<Mutex<Option<BTreeMap<u32, (u16, u16, Option<u16>, Option<u16>)>>>>,
+    cached_resizes: Arc<Mutex<Option<ResizeBatch>>>,
 }
 
 /// A null `AsyncReader` for held panes (produces EOF immediately).
@@ -366,7 +365,7 @@ impl AsyncReader for NullAsyncReader {
 }
 
 /// The `ServerOsApi` trait represents an abstract interface to the features of an operating system that
-/// Zellij server requires.
+/// Tessera server requires.
 pub trait ServerOsApi: Send + Sync {
     fn set_terminal_size_using_terminal_id(
         &self,
@@ -778,8 +777,8 @@ impl ServerOsApi for ServerOsInputOutput {
                     *terminal_id,
                     *cols,
                     *rows,
-                    width_in_pixels.clone(),
-                    height_in_pixels.clone(),
+                    *width_in_pixels,
+                    *height_in_pixels,
                 );
             }
         }
@@ -886,3 +885,5 @@ fn run_command_hook(
 #[cfg(test)]
 #[path = "./unit/os_input_output_tests.rs"]
 mod os_input_output_tests;
+
+pub type ResizeBatch = BTreeMap<u32, (u16, u16, Option<u16>, Option<u16>)>;

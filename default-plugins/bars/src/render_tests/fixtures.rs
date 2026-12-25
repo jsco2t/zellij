@@ -23,7 +23,7 @@ fn default_config() -> &'static Config {
 }
 
 fn sorted(mut keybinds: KeybindsVec) -> KeybindsVec {
-    keybinds.sort_by(|(a, _), (b, _)| a.cmp(b));
+    keybinds.sort_by_key(|(a, _)| *a);
     for (_, keys) in keybinds.iter_mut() {
         keys.sort_by(|(a, _), (b, _)| a.cmp(b));
     }

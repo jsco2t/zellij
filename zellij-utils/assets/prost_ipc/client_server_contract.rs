@@ -228,7 +228,7 @@ pub mod action {
         #[prost(message, tag = "41")]
         UndoRenamePane(super::UndoRenamePaneAction),
         #[prost(message, tag = "42")]
-        NewTab(super::NewTabAction),
+        NewTab(::prost::alloc::boxed::Box<super::NewTabAction>),
         #[prost(message, tag = "43")]
         NoOp(super::NoOpAction),
         #[prost(message, tag = "44")]
@@ -2057,10 +2057,6 @@ pub struct Options {
     pub disable_session_metadata: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "27")]
     pub support_kitty_keyboard_protocol: ::core::option::Option<bool>,
-    #[prost(bool, optional, tag = "28")]
-    pub web_server: ::core::option::Option<bool>,
-    #[prost(enumeration = "WebSharing", optional, tag = "29")]
-    pub web_sharing: ::core::option::Option<i32>,
     #[prost(bool, optional, tag = "30")]
     pub stacked_resize: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "31")]
@@ -2069,16 +2065,6 @@ pub struct Options {
     pub show_release_notes: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "33")]
     pub advanced_mouse_actions: ::core::option::Option<bool>,
-    #[prost(string, optional, tag = "34")]
-    pub web_server_ip: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint32, optional, tag = "35")]
-    pub web_server_port: ::core::option::Option<u32>,
-    #[prost(string, optional, tag = "36")]
-    pub web_server_cert: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "37")]
-    pub web_server_key: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, optional, tag = "38")]
-    pub enforce_https_for_localhost: ::core::option::Option<bool>,
     #[prost(string, optional, tag = "39")]
     pub post_command_discovery_hook: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag = "40")]
@@ -2133,8 +2119,6 @@ pub struct Options {
     pub keybinds_unlock: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag = "75")]
     pub context_menu_enabled: ::core::option::Option<bool>,
-    #[prost(bool, optional, tag = "76")]
-    pub dangerously_allow_web_serving_without_a_certificate: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "78")]
     pub session_indicator: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "79")]
@@ -2159,6 +2143,8 @@ pub struct Options {
     pub show_setup_screen: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "90")]
     pub redact_diagnostics: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "91")]
+    pub window_title_hostname: ::core::option::Option<bool>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3093,7 +3079,6 @@ pub enum ExitReason {
     ForceDetached = 3,
     CannotAttach = 4,
     Disconnect = 5,
-    WebClientsForbidden = 6,
     Error = 7,
     CustomExitStatus = 8,
     KickedByHost = 9,
@@ -3111,7 +3096,6 @@ impl ExitReason {
             Self::ForceDetached => "EXIT_REASON_FORCE_DETACHED",
             Self::CannotAttach => "EXIT_REASON_CANNOT_ATTACH",
             Self::Disconnect => "EXIT_REASON_DISCONNECT",
-            Self::WebClientsForbidden => "EXIT_REASON_WEB_CLIENTS_FORBIDDEN",
             Self::Error => "EXIT_REASON_ERROR",
             Self::CustomExitStatus => "EXIT_REASON_CUSTOM_EXIT_STATUS",
             Self::KickedByHost => "EXIT_REASON_KICKED_BY_HOST",
@@ -3126,7 +3110,6 @@ impl ExitReason {
             "EXIT_REASON_FORCE_DETACHED" => Some(Self::ForceDetached),
             "EXIT_REASON_CANNOT_ATTACH" => Some(Self::CannotAttach),
             "EXIT_REASON_DISCONNECT" => Some(Self::Disconnect),
-            "EXIT_REASON_WEB_CLIENTS_FORBIDDEN" => Some(Self::WebClientsForbidden),
             "EXIT_REASON_ERROR" => Some(Self::Error),
             "EXIT_REASON_CUSTOM_EXIT_STATUS" => Some(Self::CustomExitStatus),
             "EXIT_REASON_KICKED_BY_HOST" => Some(Self::KickedByHost),
@@ -3416,38 +3399,6 @@ impl StackDirection {
             "STACK_DIRECTION_UNSPECIFIED" => Some(Self::Unspecified),
             "STACK_DIRECTION_HORIZONTAL" => Some(Self::Horizontal),
             "STACK_DIRECTION_VERTICAL" => Some(Self::Vertical),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum WebSharing {
-    Unspecified = 0,
-    On = 1,
-    Off = 2,
-    Disabled = 3,
-}
-impl WebSharing {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "WEB_SHARING_UNSPECIFIED",
-            Self::On => "WEB_SHARING_ON",
-            Self::Off => "WEB_SHARING_OFF",
-            Self::Disabled => "WEB_SHARING_DISABLED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "WEB_SHARING_UNSPECIFIED" => Some(Self::Unspecified),
-            "WEB_SHARING_ON" => Some(Self::On),
-            "WEB_SHARING_OFF" => Some(Self::Off),
-            "WEB_SHARING_DISABLED" => Some(Self::Disabled),
             _ => None,
         }
     }
@@ -3785,7 +3736,7 @@ pub mod app_control_request {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Request {
         #[prost(message, tag = "1")]
-        OpenWindow(super::AppOpenWindowRequest),
+        OpenWindow(::prost::alloc::boxed::Box<super::AppOpenWindowRequest>),
         #[prost(message, tag = "2")]
         ToggleTrayIcon(super::AppToggleTrayIconRequest),
         #[prost(message, tag = "3")]
@@ -3988,7 +3939,7 @@ impl AppStartupMode {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientToServerMsg {
-    #[prost(oneof = "client_to_server_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
+    #[prost(oneof = "client_to_server_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38")]
     pub message: ::core::option::Option<client_to_server_msg::Message>,
 }
 /// Nested message and enum types in `ClientToServerMsg`.
@@ -4031,18 +3982,12 @@ pub mod client_to_server_msg {
         ForwardedReplyFromHost(super::ForwardedReplyFromHostMsg),
         #[prost(message, tag = "20")]
         HostTerminalThemeChanged(super::HostTerminalThemeChangedMsg),
-        #[prost(message, tag = "21")]
-        SoftKeyboardVisibilityChanged(super::SoftKeyboardVisibilityChangedMsg),
         #[prost(message, tag = "22")]
         NestedSessionFrameFromHost(super::NestedSessionFrameFromHostMsg),
         #[prost(message, tag = "23")]
         KittyGraphicsSupport(super::KittyGraphicsSupportMsg),
         #[prost(message, tag = "24")]
         SixelSupport(super::SixelSupportMsg),
-        #[prost(message, tag = "25")]
-        RequestSessionList(super::RequestSessionListMsg),
-        #[prost(message, tag = "26")]
-        SetMobileRenderPreferences(super::SetMobileRenderPreferencesMsg),
         #[prost(message, tag = "27")]
         HostTerminalFocusChanged(super::HostTerminalFocusChangedMsg),
         #[prost(message, tag = "28")]
@@ -4067,8 +4012,6 @@ pub mod client_to_server_msg {
         ClipboardPasteSupport(super::ClipboardPasteSupportMsg),
         #[prost(message, tag = "38")]
         SubscribeToEvents(super::SubscribeToEventsMsg),
-        #[prost(message, tag = "39")]
-        SetWebSharing(super::SetWebSharingMsg),
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4105,8 +4048,6 @@ pub struct TerminalResizeMsg {
 pub struct FirstClientConnectedMsg {
     #[prost(message, optional, tag = "1")]
     pub cli_assets: ::core::option::Option<CliAssets>,
-    #[prost(bool, tag = "2")]
-    pub is_web_client: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AttachClientMsg {
@@ -4116,15 +4057,11 @@ pub struct AttachClientMsg {
     pub tab_position_to_focus: ::core::option::Option<u32>,
     #[prost(message, optional, tag = "3")]
     pub pane_to_focus: ::core::option::Option<PaneReference>,
-    #[prost(bool, tag = "4")]
-    pub is_web_client: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AttachWatcherClientMsg {
     #[prost(message, optional, tag = "1")]
     pub terminal_size: ::core::option::Option<Size>,
-    #[prost(bool, tag = "2")]
-    pub is_web_client: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionMsg {
@@ -4196,11 +4133,6 @@ pub struct HostTerminalThemeChangedMsg {
     pub mode: i32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SoftKeyboardVisibilityChangedMsg {
-    #[prost(bool, tag = "1")]
-    pub visible: bool,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HostTerminalFocusChangedMsg {
     #[prost(bool, tag = "1")]
     pub focused: bool,
@@ -4243,28 +4175,12 @@ pub struct RequestSessionAttentionMsg {
     #[prost(bool, tag = "1")]
     pub include_command_text: bool,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetWebSharingMsg {
-    #[prost(bool, tag = "1")]
-    pub share: bool,
-}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PeerAttentionChangedMsg {
     #[prost(string, tag = "1")]
     pub session_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub attention: ::core::option::Option<SessionAttention>,
-}
-/// Empty message
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RequestSessionListMsg {
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetMobileRenderPreferencesMsg {
-    #[prost(bool, tag = "1")]
-    pub single_pane: bool,
-    #[prost(bool, tag = "2")]
-    pub fit: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StructuredRenderSupportMsg {
@@ -4489,7 +4405,7 @@ impl MirrorCloseReason {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerToClientMsg {
-    #[prost(oneof = "server_to_client_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
+    #[prost(oneof = "server_to_client_msg::Message", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
     pub message: ::core::option::Option<server_to_client_msg::Message>,
 }
 /// Nested message and enum types in `ServerToClientMsg`.
@@ -4526,12 +4442,8 @@ pub mod server_to_client_msg {
         SubscribedPaneClosed(super::SubscribedPaneClosedMsg),
         #[prost(message, tag = "16")]
         ForwardQueryToHost(super::ForwardQueryToHostMsg),
-        #[prost(message, tag = "17")]
-        SetSoftKeyboard(super::SetSoftKeyboardMsg),
         #[prost(message, tag = "18")]
         EmitNestedSessionFrame(super::EmitNestedSessionFrameMsg),
-        #[prost(message, tag = "19")]
-        MobileState(super::MobileStateMsg),
         #[prost(message, tag = "20")]
         RenderFrame(super::RenderFrameMsg),
         #[prost(message, tag = "21")]
@@ -4692,102 +4604,10 @@ pub struct PasteFromClipboardMsg {
     #[prost(message, optional, tag = "1")]
     pub pane_id: ::core::option::Option<PaneId>,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetSoftKeyboardMsg {
-    #[prost(bool, tag = "1")]
-    pub on: bool,
-}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EmitNestedSessionFrameMsg {
     #[prost(bytes = "vec", tag = "1")]
     pub payload_bytes: ::prost::alloc::vec::Vec<u8>,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobileSizeMsg {
-    #[prost(uint32, tag = "1")]
-    pub cols: u32,
-    #[prost(uint32, tag = "2")]
-    pub rows: u32,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobileActivePaneMsg {
-    #[prost(uint32, tag = "1")]
-    pub pane_id: u32,
-    #[prost(bool, tag = "2")]
-    pub is_plugin: bool,
-    #[prost(uint32, tag = "3")]
-    pub tab_position: u32,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobileTabMsg {
-    #[prost(uint32, tag = "1")]
-    pub position: u32,
-    #[prost(string, tag = "2")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(bool, tag = "3")]
-    pub active: bool,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobilePaneMsg {
-    #[prost(uint32, tag = "1")]
-    pub tab_position: u32,
-    #[prost(uint32, tag = "2")]
-    pub pane_id: u32,
-    #[prost(bool, tag = "3")]
-    pub is_plugin: bool,
-    #[prost(string, tag = "4")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(bool, tag = "5")]
-    pub is_floating: bool,
-    #[prost(uint64, tag = "6")]
-    pub last_activity_secs_ago: u64,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobileSessionMsg {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(bool, tag = "2")]
-    pub web_clients_allowed: bool,
-    #[prost(uint32, tag = "3")]
-    pub tab_count: u32,
-    #[prost(uint32, tag = "4")]
-    pub pane_count: u32,
-    #[prost(uint32, tag = "5")]
-    pub connected_clients: u32,
-    #[prost(uint64, tag = "6")]
-    pub creation_secs_ago: u64,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MobileRenderPrefsMsg {
-    #[prost(bool, tag = "1")]
-    pub single_pane: bool,
-    #[prost(bool, tag = "2")]
-    pub fit: bool,
-    #[prost(bool, tag = "3")]
-    pub active_pane_is_fullscreen: bool,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct MobileStateMsg {
-    #[prost(string, tag = "1")]
-    pub session_name: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub now_secs: u64,
-    #[prost(bool, tag = "3")]
-    pub is_welcome_screen: bool,
-    #[prost(bool, tag = "4")]
-    pub desktop_client_connected: bool,
-    #[prost(message, optional, tag = "5")]
-    pub desktop_size: ::core::option::Option<MobileSizeMsg>,
-    #[prost(message, optional, tag = "6")]
-    pub active_pane: ::core::option::Option<MobileActivePaneMsg>,
-    #[prost(message, repeated, tag = "7")]
-    pub tabs: ::prost::alloc::vec::Vec<MobileTabMsg>,
-    #[prost(message, repeated, tag = "8")]
-    pub panes: ::prost::alloc::vec::Vec<MobilePaneMsg>,
-    #[prost(message, repeated, tag = "9")]
-    pub sessions: ::prost::alloc::vec::Vec<MobileSessionMsg>,
-    #[prost(message, optional, tag = "10")]
-    pub render_prefs: ::core::option::Option<MobileRenderPrefsMsg>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ServerPaneMirrorMsg {

@@ -68,7 +68,7 @@ mouse_mode false // I like it off
 
 plugins {
     // a plugin I wrote
-    my-plugin location=\"file:/tmp/plugin.wasm\"
+    my-plugin location=\"zellij:custom-component\"
 }
 
 /* block comment */
@@ -128,7 +128,7 @@ fn a_value_reset_to_the_default_is_removed_only_when_the_file_sets_it() {
 
 plugins {
     // a plugin I wrote
-    my-plugin location=\"file:/tmp/plugin.wasm\"
+    my-plugin location=\"zellij:custom-component\"
 }
 
 /* block comment */
@@ -192,22 +192,6 @@ fn a_ui_block_without_pane_frames_gets_one() {
         text,
         "ui {\n    pane_frames {\n        border_style \"heavy\"\n    }\n}\n"
     );
-}
-
-#[test]
-fn web_client_settings_go_inside_web_client() {
-    let file = "web_client {\n    font \"monospace\"\n}\n";
-    let text = saved_text_after(file, |saved| {
-        reconfigure(saved, "web_client { font_size 14; font \"Fira Code\"; }")
-    });
-    assert_eq!(
-        text,
-        "web_client {\n    font \"Fira Code\"\n    font_size 14\n}\n"
-    );
-    let text = saved_text_after("", |saved| {
-        reconfigure(saved, "web_client { cursor_blink true; }")
-    });
-    assert_eq!(text, "web_client {\n    cursor_blink true\n}\n");
 }
 
 #[test]
@@ -548,19 +532,19 @@ fn a_plugin_alias_is_added_changed_and_removed_keeping_comments() {
     assert_eq!(
         added,
         COMMENTED_FILE.replace(
-            "    my-plugin location=\"file:/tmp/plugin.wasm\"\n",
-            "    my-plugin location=\"file:/tmp/plugin.wasm\"\n    other location=\"zellij:strider\"\n"
+            "    my-plugin location=\"zellij:custom-component\"\n",
+            "    my-plugin location=\"zellij:custom-component\"\n    other location=\"zellij:strider\"\n"
         )
     );
     let changed = saved_text_after(COMMENTED_FILE, |saved| {
         reconfigure(
             saved,
-            "plugins { my-plugin location=\"file:/tmp/other.wasm\"; }",
+            "plugins { my-plugin location=\"zellij:other-component\"; }",
         )
     });
     assert_eq!(
         changed,
-        COMMENTED_FILE.replace("/tmp/plugin.wasm", "/tmp/other.wasm")
+        COMMENTED_FILE.replace("custom-component", "other-component")
     );
     let removed = saved_text_after(COMMENTED_FILE, |saved| {
         let mut runtime = saved.clone();
@@ -827,7 +811,7 @@ const THEME_FILE: &str = "themes {\n    // my theme\n    mine {\n        text_un
 fn a_theme_colour_is_changed_in_place() {
     let text = saved_text_after(THEME_FILE, |saved| {
         let mut runtime = saved.clone();
-        let mut theme = runtime.themes.get_theme("mine").unwrap().clone();
+        let mut theme = *runtime.themes.get_theme("mine").unwrap();
         theme.palette.text_unselected.base = crate::data::PaletteColor::Rgb((9, 8, 7));
         runtime.themes.insert("mine".to_owned(), theme);
         runtime
@@ -842,7 +826,7 @@ fn a_theme_colour_is_changed_in_place() {
 fn a_new_theme_is_added_and_a_deleted_one_removed() {
     let added = saved_text_after(THEME_FILE, |saved| {
         let mut runtime = saved.clone();
-        let theme = runtime.themes.get_theme("mine").unwrap().clone();
+        let theme = *runtime.themes.get_theme("mine").unwrap();
         runtime.themes.insert("copy".to_owned(), theme);
         runtime
     });
@@ -1081,7 +1065,7 @@ fn a_shorter_window_key_list_drops_the_extra_keys() {
 
 const ALIAS_FILE: &str = "plugins {
     // status bar hints
-    zjhints location=\"file:~/.local/share/zellij/plugins/zjhints.wasm\" {
+    zjhints location=\"zellij:zjhints\" {
         // Hard cap on the width of the hint line, in columns
         max_length 0 // 0 = unlimited
 
@@ -1245,8 +1229,8 @@ fn an_alias_without_children_gets_a_block_for_its_first_option_and_keeps_it_when
     assert_eq!(
         added,
         COMMENTED_FILE.replace(
-            "    my-plugin location=\"file:/tmp/plugin.wasm\"\n",
-            "    my-plugin location=\"file:/tmp/plugin.wasm\" {\n        a \"1\"\n    }\n"
+            "    my-plugin location=\"zellij:custom-component\"\n",
+            "    my-plugin location=\"zellij:custom-component\" {\n        a \"1\"\n    }\n"
         )
     );
     let file = "plugins {\n    my-plugin location=\"zellij:strider\" {\n        // nothing yet\n        a \"1\"\n    }\n}\n";

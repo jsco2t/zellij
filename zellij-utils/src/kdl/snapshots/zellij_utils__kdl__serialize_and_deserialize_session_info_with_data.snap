@@ -91,8 +91,6 @@ panes {
     }
 }
 connected_clients 2
-web_clients_allowed true
-web_client_count 2
 available_layouts {
     layout1 source="file"
     layout2 source="built-in"
@@ -103,4 +101,3 @@ tab_history {
 pane_history {
 }
 creation_time 300
-

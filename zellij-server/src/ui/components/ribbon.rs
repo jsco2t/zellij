@@ -38,7 +38,7 @@ pub fn ribbon(
         );
         let mut stringified = component_coordinates
             .map(|c| c.to_string())
-            .unwrap_or_else(|| String::new());
+            .unwrap_or_default();
         stringified.push_str(&format!(
             "{}{}{}{} {} {}{}{}",
             RESET_STYLES,
@@ -104,7 +104,7 @@ pub fn ribbon(
     );
     let mut stringified = component_coordinates
         .map(|c| c.to_string())
-        .unwrap_or_else(|| String::new());
+        .unwrap_or_default();
     stringified.push_str(&format!(
         "{}{}{}{}{}{}{}{}{}{}",
         RESET_STYLES,

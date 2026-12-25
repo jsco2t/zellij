@@ -1,4 +1,4 @@
-//! Zellij logging utility functions.
+//! Tessera logging utility functions.
 
 use std::{
     fs,
@@ -23,9 +23,9 @@ use crate::shared::set_permissions;
 const LOG_MAX_BYTES: u64 = 1024 * 1024 * 16; // 16 MiB per log
 
 pub fn configure_logger() {
-    atomic_create_dir(&*ZELLIJ_TMP_DIR).unwrap();
-    atomic_create_dir(&*ZELLIJ_TMP_LOG_DIR).unwrap();
-    atomic_create_file(&*ZELLIJ_TMP_LOG_FILE).unwrap();
+    atomic_create_dir(&ZELLIJ_TMP_DIR).unwrap();
+    atomic_create_dir(&ZELLIJ_TMP_LOG_DIR).unwrap();
+    atomic_create_file(&ZELLIJ_TMP_LOG_FILE).unwrap();
 
     let trigger = SizeTrigger::new(LOG_MAX_BYTES);
     let roller = FixedWindowRoller::builder()
@@ -42,36 +42,18 @@ pub fn configure_logger() {
     // module is padded to exactly 25 bytes and thread is padded to be between 10 and 15 bytes.
     let file_pattern = "{highlight({level:<6})} |{module:<25.25}| {date(%Y-%m-%d %H:%M:%S.%3f)} [{thread:<10.15}] {file}:{line}: {message} {n}";
 
-    // default zellij appender, should be used across most of the codebase.
+    // default tessera appender, should be used across most of the codebase.
     let log_file = RollingFileAppender::builder()
         .encoder(Box::new(PatternEncoder::new(file_pattern)))
-        .build(
-            &*ZELLIJ_TMP_LOG_FILE,
-            Box::new(CompoundPolicy::new(
-                Box::new(trigger),
-                Box::new(roller.clone()),
-            )),
-        )
-        .unwrap();
-
-    // plugin appender. To be used in logging_pipe to forward stderr output from plugins. We do some formatting
-    // in logging_pipe to print plugin name as 'module' and plugin_id instead of thread.
-    let log_plugin = RollingFileAppender::builder()
-        .encoder(Box::new(PatternEncoder::new(
-            "{highlight({level:<6})} {message} {n}",
-        )))
         .build(
             &*ZELLIJ_TMP_LOG_FILE,
             Box::new(CompoundPolicy::new(Box::new(trigger), Box::new(roller))),
         )
         .unwrap();
 
-    // Set the default logging level to "info" and log it to zellij.log file
-    // Decrease verbosity for `wasmtime_wasi` module because it has a lot of useless info logs
-    // For `zellij_server::logging_pipe`, we use custom format as we use logging macros to forward stderr output from plugins
+    // Set the default logging level to info and write to the application log.
     let config = Config::builder()
         .appender(Appender::builder().build("logFile", Box::new(log_file)))
-        .appender(Appender::builder().build("logPlugin", Box::new(log_plugin)))
         // reduce the verbosity of isahc, otherwise it logs on every failed web request
         .logger(
             Logger::builder()
@@ -79,17 +61,6 @@ pub fn configure_logger() {
                 .build("isahc", LevelFilter::Error),
         )
         .logger(Logger::builder().build("notify", LevelFilter::Error))
-        .logger(
-            Logger::builder()
-                .appender("logPlugin")
-                .build("wasmtime_wasi", LevelFilter::Warn),
-        )
-        .logger(
-            Logger::builder()
-                .appender("logPlugin")
-                .additive(false)
-                .build("zellij_server::logging_pipe", LevelFilter::Trace),
-        )
         .build(Root::builder().appender("logFile").build(LevelFilter::Info))
         .unwrap();
 

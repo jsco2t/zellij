@@ -1,116 +1,136 @@
 <h1 align="center">
-  <br>
-  <img src="https://raw.githubusercontent.com/zellij-org/zellij/main/assets/logo.png" alt="logo" width="200">
-  <br>
-  Zellij
-  <br>
-  <br>
+  <img src="assets/logo.svg" alt="Tessera mosaic panes" width="160">
+  <br>Tessera
 </h1>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/zellij-org/zellij/main/assets/demo.gif" alt="demo">
-</p>
-<h4 align="center">
-  [<a href="https://zellij.dev/documentation/installation">Installation</a>]
-  [<a href="https://zellij.dev/screencasts/">Screencasts & Tutorials</a>]
-  [<a href="https://zellij.dev/documentation/configuration">Configuration</a>]
-  [<a href="https://zellij.dev/documentation/layouts">Layouts</a>]
-  [<a href="https://zellij.dev/documentation/faq">FAQ</a>]
-</h4>
-<p align="center">
-  <a href="https://discord.gg/CrUAFH3"><img alt="Discord Chat" src="https://img.shields.io/discord/771367133715628073?color=5865F2&label=discord&style=flat-square"></a>
-  <a href="https://matrix.to/#/#zellij_general:matrix.org"><img alt="Matrix Chat" src="https://img.shields.io/matrix/zellij_general:matrix.org?color=1d7e64&label=matrix%20chat&style=flat-square&logo=matrix"></a>
-  <a href="https://zellij.dev/documentation/"><img alt="Zellij documentation" src="https://img.shields.io/badge/zellij-documentation-fc0060?style=flat-square"></a>
-</p>
+**Tessera is a fork of [Zellij](https://github.com/zellij-org/zellij), built on the excellent work of the Zellij authors and contributors. We gratefully acknowledge their foundational work.**
 
-<br>
-<p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/bc5daac4-140a-4b83-8729-71c944ee1100"><img src="https://github.com/user-attachments/assets/55156624-a71a-46b5-939e-f562e3b2dd7f" alt="Sponsored by"></picture>
-  &nbsp;&nbsp;
-  <a href="https://www.gresearch.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/d609936a-abf8-4406-8cfc-889f76a09d74"><img src="https://github.com/user-attachments/assets/742ae902-fe9d-41c6-baf2-4bc143061da3" alt="G-Research logo"></picture></a>
-  &nbsp;&nbsp;
-  <a href="https://www.codo.tech/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/7887429c-f299-4a1f-9b61-2ea5e8cd512f"><img height="30" src="https://github.com/user-attachments/assets/d92b43d1-e009-4c73-a238-e96ffee3a9e0" alt="codo.tech logo"></picture></a>
-</p>
-<p align="center">
-  <a href="https://serpapi.com/?utm_source=zellij"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/sponsors/serpapi-logo-white.svg"><img height="30" src="assets/sponsors/serpapi-logo.svg" alt="SerpApi logo"></picture></a>
-  <br>
-  <sub><a href="https://serpapi.com/?utm_source=zellij">SerpApi</a> is the world's leading provider of search data, pioneering APIs that turn search engine results into structured, developer-ready information.</sub>
-</p>
+Tessera is a terminal workspace with tiled, floating and stacked panes, persistent
+sessions, a session sidebar, and an optional desktop terminal. It carries this
+fork's changes forward under a distinct identity. The executable is `tessera`;
+`tessera terminal` opens the desktop terminal, and `tessera-terminal` is its launcher.
 
-# What is this?
+[Install](#installation) · [Migration from Zellij](docs/MIGRATION.md) ·
+[Contributing](CONTRIBUTING.md) · [Licensing](LICENSING.md)
 
-[Zellij](#origin-of-the-name) is a workspace aimed at developers, ops-oriented people and anyone who loves the terminal. Similar programs are sometimes called "Terminal Multiplexers".
+## Origin of the name
 
-Zellij is designed around the philosophy that one must not sacrifice simplicity for power, taking pride in its great experience out of the box as well as the advanced features it places at its users' fingertips.
+A [tessera](https://en.wikipedia.org/wiki/Tessera) is an individual mosaic tile;
+the plural is *tesserae*. Terminal panes are individual pieces composing a complete
+workspace. The name keeps the mosaic theme of
+[Zellij's name](https://github.com/zellij-org/zellij#origin-of-the-name), which
+refers to geometric mosaic tilework, while giving this fork its own identity.
 
-Zellij is geared toward beginner and power users alike - allowing deep customizability, personal automation through [layouts](https://zellij.dev/documentation/layouts.html), true multiplayer collaboration, unique UX features such as floating and stacked panes, and a [plugin system](https://zellij.dev/documentation/plugins.html) allowing one to create plugins in any language that compiles to WebAssembly.
+## Installation
 
-Zellij includes a built-in [web-client](https://zellij.dev/tutorials/web-client/), making a terminal optional.
+Build and install from this checkout with the Rust toolchain specified in
+`rust-toolchain.toml`:
 
-You can get started by [installing](https://zellij.dev/documentation/installation.html) Zellij and checking out the [Screencasts & Tutorials](https://zellij.dev/screencasts/).
-
-For more details about our future plans, read about upcoming features in our [roadmap](#roadmap).
-
-## How do I install it?
-
-The easiest way to install Zellij is through a [package for your OS](./docs/THIRD_PARTY_INSTALL.md).
-
-If one is not available for your OS, you could download a prebuilt binary from the [latest release](https://github.com/zellij-org/zellij/releases/latest) and place it in your `$PATH`. If you'd like, we could [automatically choose one for you](#try-zellij-without-installing).
-
-You can also install (compile) with `cargo`:
-
-```
-cargo install --locked zellij
+```sh
+cargo install --path . --locked
 ```
 
-#### Try Zellij without installing
+Or clone the current fork repository first:
 
-bash/zsh:
-```bash
-bash <(curl -L https://zellij.dev/launch)
-```
-fish/xonsh:
-```bash
-bash -c 'bash <(curl -L https://zellij.dev/launch)'
+```sh
+git clone https://github.com/jsco2t/zellij.git tessera
+cd tessera
+cargo install --path . --locked
 ```
 
-#### Installing from `main`
-Installing Zellij from the `main` branch is not recommended. This branch represents pre-release code, is constantly being worked on and may contain broken or unusable features. In addition, using it may corrupt the cache for future versions, forcing users to clear it before they can use the officially released version.
+The repository URL still contains `zellij`. Repository renaming, registry names
+and operating-system package registrations are separate maintainer actions;
+this documentation does not assume a published Tessera package or release.
+Upstream Zellij packages and the upstream download/launch script install Zellij.
+See [installation and packaging](docs/THIRD_PARTY_INSTALL.md) for details.
 
-That being said - no-one will stop you from using it (and bug reports involving new features are greatly appreciated), but please consider using the latest release instead as detailed at the top of this section.
+## Start a workspace
 
-## How do I start a development environment?
+```sh
+tessera
+tessera --session work
+tessera attach work
+tessera --new-session-with-layout sidebar
+tessera terminal
+```
 
-* Clone the project
-* In the project folder, for debug builds run: `cargo xtask run`
-* To run all tests: `cargo xtask test`
+Use the on-screen keybinding help to create panes, navigate, and detach. Detaching
+keeps the session running; `tessera attach work` reconnects to the named session.
+The [sidebar](docs/sidebar.md), [contextual help](docs/contextual-keybinding-help.md),
+[window titles](docs/window-title.md), and [bar customization](CUSTOMIZATIONS.md)
+documents describe changes in this fork.
 
-For more build commands, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Configuration and compatibility
 
-## Configuration
-For configuring Zellij, please see the [Configuration Documentation](https://zellij.dev/documentation/configuration.html).
+Start with `tessera setup --check` to see the actual configuration and cache
+locations. On Linux, the usual configuration file is
+`~/.config/tessera/config.kdl`. To generate a fresh configuration:
 
-## About issues in this repository
-Issues in this repository, whether open or closed, do not necessarily indicate a problem or a bug in the software. They only indicate that the reporter wanted to communicate their experiences or thoughts to the maintainers. The Zellij maintainers do their best to go over and reply to all issue reports, but unfortunately cannot promise these will always be dealt with or even read. Your understanding is appreciated.
+```sh
+mkdir -p ~/.config/tessera
+tessera setup --dump-config > ~/.config/tessera/config.kdl
+```
 
-## Roadmap
-Presented here is the project roadmap, divided into three main sections.
+Review an existing configuration before replacing it. Existing users should read
+the [migration guide](docs/MIGRATION.md): default state paths are separate, live
+Zellij sessions are not transferred, and inherited legacy environment overrides
+need attention. The `ZELLIJ*` environment variables, `zellij:` builtin URLs and
+some Rust API names remain intentional compatibility interfaces.
 
-These are issues that are either being actively worked on or are planned for the near future.
+Tessera's bundled UI components are statically linked Rust components. This fork
+does not load standalone WebAssembly plugins. Layout syntax and aliases for
+bundled components remain compatible; upstream plugin documentation may describe
+features unavailable here.
 
-***If you'll click on the image, you'll be led to an SVG version of it on the website where you can directly click on every issue***
+Generate shell completions and startup integration from the installed executable:
 
-[![roadmap](https://github.com/user-attachments/assets/bb55d213-4a68-4c84-ae72-7db5c9bf94fb)](https://zellij.dev/roadmap)
+```sh
+tessera setup --generate-completion bash
+tessera setup --generate-auto-start bash
+tessera setup --generate-man-pages /tmp/tessera-man
+```
 
-## Origin of the Name
-[From Wikipedia, the free encyclopedia](https://en.wikipedia.org/wiki/Zellij)
+Replace `bash` with your supported shell; see `tessera setup --help`.
 
-Zellij (Arabic: الزليج, romanized: zillīj; also spelled zillij or zellige) is a style of mosaic tilework made from individually hand-chiseled tile pieces. The pieces were typically of different colours and fitted together to form various patterns on the basis of tessellations, most notably elaborate Islamic geometric motifs such as radiating star patterns composed of various polygons. This form of Islamic art is one of the main characteristics of architecture in the western Islamic world. It is found in the architecture of Morocco, the architecture of Algeria, early Islamic sites in Tunisia, and in the historic monuments of al-Andalus (in the Iberian Peninsula).
+## Development
+
+From a source checkout, GNU Make provides grouped build and test commands:
+
+```sh
+make help
+make build
+make test
+make lint
+```
+
+The existing Cargo and xtask commands remain available:
+
+```sh
+cargo xtask run
+cargo xtask test
+cargo fmt --all -- --check
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#make-target-families) for Make target families,
+arguments, prerequisites and native component development, and
+[docs/RELEASE.md](docs/RELEASE.md) for release preparation.
+
+## Relationship to upstream
+
+The [upstream Zellij project](https://github.com/zellij-org/zellij) created the
+foundation on which Tessera is built. Its [documentation](https://zellij.dev/documentation/)
+and [tutorials](https://zellij.dev/screencasts/) are useful background for shared
+concepts. They describe upstream Zellij and may differ from this fork.
+
+Report Tessera issues to [this fork's repository](https://github.com/jsco2t/zellij/issues).
+Upstream maintainers, community channels and sponsors do not imply support for or
+endorsement of Tessera. [GOVERNANCE.md](GOVERNANCE.md) preserves the upstream
+governance record as historical context. [CHANGELOG.md](CHANGELOG.md) retains
+historical release names and links.
 
 ## License
 
-MIT
-
-## Sponsored by
-<a href="https://terminaltrove.com/"><img src="https://avatars.githubusercontent.com/u/121595180?s=200&v=4" width="80px"></a>
-<a href="https://github.com/redcathode"><img src="https://avatars.githubusercontent.com/u/75963592?s=200&v=4" width="80px"></a>
+Tessera retains the upstream MIT license, including
+`Copyright (c) 2020 Zellij contributors`. See [LICENSE.md](LICENSE.md) for the
+unaltered upstream grant and disclaimer, [LICENSING.md](LICENSING.md) for provenance,
+and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for third-party notices.

@@ -25,11 +25,11 @@ pub fn compact_layout_full(help: &ModeInfo) -> LinePart {
 
     let mut bits = vec![
         PaintStyle::new().paint(" Tip: "),
-        PaintStyle::new().paint("UI taking up too much space? Start Zellij with "),
+        PaintStyle::new().paint("UI taking up too much space? Start Tessera with "),
         PaintStyle::new()
             .fg(green_color)
             .bold()
-            .paint("zellij -l compact"),
+            .paint("tessera -l compact"),
         PaintStyle::new().paint(" or remove pane frames with "),
     ];
     bits.extend(add_keybinds(help));
@@ -41,11 +41,11 @@ pub fn compact_layout_medium(help: &ModeInfo) -> LinePart {
 
     let mut bits = vec![
         PaintStyle::new().paint(" Tip: "),
-        PaintStyle::new().paint("To save screen space, start Zellij with "),
+        PaintStyle::new().paint("To save screen space, start Tessera with "),
         PaintStyle::new()
             .fg(green_color)
             .bold()
-            .paint("zellij -l compact"),
+            .paint("tessera -l compact"),
         PaintStyle::new().paint(" or remove frames with "),
     ];
     bits.extend(add_keybinds(help));
@@ -60,7 +60,7 @@ pub fn compact_layout_short(help: &ModeInfo) -> LinePart {
         PaintStyle::new()
             .fg(green_color)
             .bold()
-            .paint("zellij -l compact"),
+            .paint("tessera -l compact"),
         PaintStyle::new().paint(" or remove frames with "),
     ];
     bits.extend(add_keybinds(help));

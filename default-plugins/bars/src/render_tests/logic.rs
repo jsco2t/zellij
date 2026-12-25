@@ -45,6 +45,7 @@ fn layout_scenes() -> Vec<(&'static str, Scene)> {
 
 #[test]
 fn tab_bar_click_targets_and_regions() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (title, scene) in layout_scenes() {
         for cols in [120, 60] {
@@ -71,6 +72,7 @@ fn tab_bar_click_targets_and_regions() {
 
 #[test]
 fn compact_bar_click_targets_and_regions() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (title, scene) in layout_scenes() {
         for cols in [120, 60] {
@@ -96,6 +98,7 @@ fn compact_bar_click_targets_and_regions() {
 
 #[test]
 fn status_bar_click_regions() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (preset, mode) in [
         (Preset::Default, InputMode::Normal),
@@ -124,6 +127,7 @@ fn status_bar_click_regions() {
 
 #[test]
 fn compact_tooltip_click_regions() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for mode in [InputMode::Resize, InputMode::Pane] {
         let mut bar = Bar::compact_tooltip(Scene::default().with(|s| s.mode = mode));
@@ -146,6 +150,7 @@ const PRIMARY_SELECTION_HINT: &str = "Text copied to system clipboard";
 
 #[test]
 fn copying_to_the_primary_selection_names_it_on_each_platform() {
+    let _host = crate::test_host::bind();
     let bars = [
         Bar::status_bar(Scene::default()),
         Bar::classic_status_bar(Scene::default()),

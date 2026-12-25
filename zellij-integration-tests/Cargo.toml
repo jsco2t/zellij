@@ -1,6 +1,6 @@
 [package]
 name = "zellij-integration-tests"
-description = "In-process whole-app integration test harness for Zellij"
+description = "In-process whole-app integration test harness for Tessera"
 publish = false
 license.workspace = true
 repository.workspace = true
@@ -9,8 +9,9 @@ version.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-zellij-client = { path = "../zellij-client", version = "0.47.0" }
-zellij-server = { path = "../zellij-server", version = "0.47.0" }
+fixture-plugin-for-tests = { path = "../default-plugins/fixture-plugin-for-tests" }
+zellij-client = { path = "../zellij-client", version = "0.1.0" }
+zellij-server = { path = "../zellij-server", version = "0.1.0" }
 zellij-utils = { workspace = true }
 anyhow = { workspace = true }
 base64 = { version = "0.22", default-features = false, features = ["std"] }
@@ -24,15 +25,14 @@ regex = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+axum = { version = "0.8.4", features = ["ws"] }
 flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
 isahc = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.28"
-zellij-client = { path = "../zellij-client", version = "0.47.0", features = ["web_server_capability"] }
-zellij-server = { path = "../zellij-server", version = "0.47.0", features = ["web_server_capability"] }
-zellij-terminal = { path = "../zellij-terminal", version = "0.47.0", features = ["test-support"] }
+zellij-terminal = { path = "../zellij-terminal", version = "0.1.0", features = ["test-support"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Acts as an XDND drag source in the desktop app tests; already in the tree through winit.

@@ -46,13 +46,12 @@ pub fn for_each_peer<T: Send>(
     let workers = PEER_WORKERS.min(queue.lock().map(|q| q.len()).unwrap_or(1));
     thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| loop {
-                let Some(peer) = queue.lock().ok().and_then(|mut q| q.next()) else {
-                    break;
-                };
-                let answer = work(&peer);
-                if let Ok(mut answers) = answers.lock() {
-                    answers.push((peer, answer));
+            scope.spawn(|| {
+                while let Some(peer) = queue.lock().ok().and_then(|mut q| q.next()) {
+                    let answer = work(&peer);
+                    if let Ok(mut answers) = answers.lock() {
+                        answers.push((peer, answer));
+                    }
                 }
             });
         }

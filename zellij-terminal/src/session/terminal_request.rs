@@ -103,7 +103,7 @@ pub fn wait_in_new_session(name: &str, waited: &Waited) -> Result<i32> {
 }
 
 fn handed(request: &OpenWindowRequest) -> Result<(), String> {
-    match send_app_request(&AppRequest::OpenWindow(request.clone()))? {
+    match send_app_request(&AppRequest::OpenWindow(Box::new(request.clone())))? {
         AppReply::Refused(reason) => Err(reason),
         _ => Ok(()),
     }
@@ -208,12 +208,11 @@ pub fn command_pane_in(
 ) -> Option<u32> {
     let program = command
         .first()
-        .map(|c| {
+        .and_then(|c| {
             Path::new(c)
                 .file_name()
                 .map(|f| f.to_string_lossy().into_owned())
         })
-        .flatten()
         .unwrap_or_default();
     panes
         .iter()

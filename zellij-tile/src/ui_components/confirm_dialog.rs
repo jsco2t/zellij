@@ -167,7 +167,7 @@ impl ConfirmDialog {
         widget_dcs("dialog", x, y, Some(width), Some(height), &state, &fields)
     }
     pub fn render(&mut self, x: usize, y: usize, width: usize, max_height: usize) {
-        print!("{}", self.serialize(x, y, width, max_height));
+        crate::component_print!("{}", self.serialize(x, y, width, max_height));
     }
     pub fn serialize_centered(&mut self, rows: usize, cols: usize) -> String {
         if !self.open {
@@ -180,7 +180,7 @@ impl ConfirmDialog {
         self.serialize(x, y, width, rows)
     }
     pub fn render_centered(&mut self, rows: usize, cols: usize) {
-        print!("{}", self.serialize_centered(rows, cols));
+        crate::component_print!("{}", self.serialize_centered(rows, cols));
     }
     fn choose(&mut self, index: usize) -> UiResponse {
         self.selected = index;

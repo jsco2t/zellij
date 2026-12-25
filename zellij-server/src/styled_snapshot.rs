@@ -78,18 +78,24 @@ pub fn plugin_grid(
     let mut grid = Grid::new(
         rows,
         columns,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        style,
-        false,
-        !simplified_ui,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style,
+            debug: false,
+            arrow_fonts: !simplified_ui,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     );
     grid.hide_cursor();
     grid.grapheme_mode = true;

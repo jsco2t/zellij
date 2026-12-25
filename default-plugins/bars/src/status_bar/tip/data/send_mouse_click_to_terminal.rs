@@ -32,7 +32,7 @@ pub fn mouse_click_to_terminal_full(_help: &ModeInfo) -> LinePart {
             .bold()
             .paint("mouse-click"),
         PaintStyle::new()
-            .paint("> bypasses Zellij and sends the mouse click directly to the terminal."),
+            .paint("> bypasses Tessera and sends the mouse click directly to the terminal."),
     ])
 }
 

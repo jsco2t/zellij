@@ -29,8 +29,9 @@ pub fn format_kitty_reply(reply: &KittyReplyData, was_query: bool) -> Option<Vec
     if reply.quiet >= 1 {
         return None;
     }
-    if !was_query
-        && !(reply.image_number.is_some() || reply.image_id.map(|id| id != 0).unwrap_or(false))
+    if !(was_query
+        || reply.image_number.is_some()
+        || reply.image_id.map(|id| id != 0).unwrap_or(false))
     {
         return None;
     }

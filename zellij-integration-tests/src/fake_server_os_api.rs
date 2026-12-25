@@ -45,7 +45,7 @@ pub struct FakeServerOsApi {
     fake_filesystem: Arc<Mutex<HashMap<String, String>>>,
     // mirrors the resize caching of the real ServerOsInputOutput, so that tests see the same
     // resizes a real pane's pty would
-    cached_resizes: Arc<Mutex<Option<BTreeMap<u32, (u16, u16)>>>>,
+    cached_resizes: Arc<Mutex<Option<ResizeBatch>>>,
 }
 
 impl FakeServerOsApi {
@@ -242,3 +242,5 @@ impl ServerOsApi for FakeServerOsApi {
         Ok(())
     }
 }
+
+pub type ResizeBatch = BTreeMap<u32, (u16, u16)>;

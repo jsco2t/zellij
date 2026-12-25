@@ -244,7 +244,7 @@ impl App {
                 let answer = self
                     .request
                     .as_ref()
-                    .map(|request| default_answer(request))
+                    .map(default_answer)
                     .unwrap_or(Ok(None));
                 match answer {
                     Ok(answer) => self.finish(Outcome::TimedOut(answer)),
@@ -969,7 +969,7 @@ mod tests {
         app.handle_pipe(plugin_message(5, request), Instant::now());
         assert!(pipe_effects(&app.take_effects()).is_empty());
         for key in keys {
-            app.handle_key(KeyWithModifier::new(key.clone()));
+            app.handle_key(KeyWithModifier::new(*key));
         }
         pipe_effects(&app.take_effects())
     }
@@ -1005,13 +1005,13 @@ mod tests {
         );
         assert_eq!(
             answered_with(
-                PromptRequest::input("Name").default("zellij"),
+                PromptRequest::input("Name").default("tessera"),
                 &[BareKey::Enter]
             ),
             vec![
                 Effect::ReplyToPrompt(
                     5,
-                    PromptResult::Answered(PromptValue::Text("zellij".to_owned()))
+                    PromptResult::Answered(PromptValue::Text("tessera".to_owned()))
                 ),
                 Effect::CloseSelf
             ]

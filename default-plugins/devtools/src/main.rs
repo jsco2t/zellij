@@ -1,4 +1,4 @@
-//! DevTools: diagnostics for Zellij sessions, from the Diagnostics API
+//! DevTools: diagnostics for Tessera sessions, from the Diagnostics API
 //! (`request_diagnostics`) and the plugin API trace.
 
 mod health;
@@ -291,7 +291,7 @@ impl DevTools {
             Tab::Overview => self.render_overview(body_y, body_rows, cols),
             Tab::Memory => self.render_memory(body_y, body_rows, cols),
             Tab::Plugins => match self.plugins_page {
-                PluginsPage::Memory => self.render_plugins(body_y, body_rows, cols),
+                PluginsPage::Components => self.render_plugins(body_y, body_rows, cols),
                 PluginsPage::Errors => self.render_plugin_errors(body_y, body_rows, cols),
                 PluginsPage::Trace => self.render_plugin_trace(body_y, body_rows, cols),
                 PluginsPage::Summary => self.render_plugin_summary(body_y, body_rows, cols),
@@ -478,7 +478,7 @@ impl DevTools {
     fn focus(&self) -> TableId {
         match (self.tab, self.plugins_page) {
             (Tab::Memory, _) => TableId::Scrollback,
-            (Tab::Plugins, PluginsPage::Memory) => TableId::Plugins,
+            (Tab::Plugins, PluginsPage::Components) => TableId::Plugins,
             (Tab::Plugins, PluginsPage::Errors) => TableId::Errors,
             (Tab::Plugins, PluginsPage::Trace) => TableId::Trace,
             (Tab::Plugins, PluginsPage::Summary) => TableId::Summary,
@@ -736,7 +736,7 @@ impl DevTools {
             ids: self.ids.as_ref(),
             tab_count: self.tabs.len(),
             counts: session::count_panes(&self.panes),
-            // Attached clients: `zellij action` and the like connect too.
+            // Attached clients: `tessera action` and the like connect too.
             client_count: report.map(|report| {
                 report
                     .clients
@@ -1030,7 +1030,7 @@ fn mouse_across(tables: &mut [TableState], focus: &mut usize, mouse: Mouse) -> M
 
 /// The diagnostics sections a tab shows.
 /// Each plugin's latest error rows the Errors view shows. The server keeps
-/// more, which `zellij action dump-diagnostics` lists: all of them, from
+/// more, which `tessera action dump-diagnostics` lists: all of them, from
 /// many failing plugins, could outgrow this plugin's memory.
 const ERROR_ROWS_SHOWN: u32 = 16;
 
@@ -1093,7 +1093,7 @@ mod tests {
         DiagnosticsReport {
             redacted,
             plugins: vec![PluginDiagnostics {
-                location: "https://example.test/plugin.wasm".to_string(),
+                location: "https://example.test/plugin".to_string(),
                 ..Default::default()
             }],
             ..Default::default()
@@ -1120,6 +1120,7 @@ mod tests {
 
     #[test]
     fn shown_again_while_unredacted_it_draws_nothing_held_until_told() {
+        let _host = crate::test_host::bind();
         let mut devtools = DevTools {
             permission: Some(PermissionStatus::Granted),
             ..Default::default()
@@ -1249,3 +1250,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../native_test_host.rs"]
+mod test_host;

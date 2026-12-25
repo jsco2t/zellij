@@ -144,7 +144,7 @@ pub fn reply_for(outcome: &Outcome, json_output: bool, null: bool) -> Reply {
             exit_code: EXIT_TIMEOUT,
         },
         Outcome::Error(message) => Reply {
-            output: format!("zellij prompt: {}\n", message),
+            output: format!("tessera prompt: {}\n", message),
             exit_code: EXIT_ERROR,
         },
     }

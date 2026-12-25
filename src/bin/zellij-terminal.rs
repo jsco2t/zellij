@@ -194,7 +194,7 @@ fn report(message: &str) {
         .ok()
         .and_then(|launcher| target_of(&launcher))
         .and_then(|program| Some(program.file_stem()?.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "zellij".to_owned());
+        .unwrap_or_else(|| "tessera".to_owned());
     let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
     let (text, caption) = (wide(message), wide(&caption));
     unsafe {
@@ -224,8 +224,8 @@ mod tests {
     fn the_launcher_starts_the_program_it_is_named_after() {
         let dir = Path::new("install").join("bin");
         assert_eq!(
-            target_of(&dir.join(executable("zellij-terminal"))),
-            Some(dir.join(executable("zellij")))
+            target_of(&dir.join(executable("tessera-terminal"))),
+            Some(dir.join(executable("tessera")))
         );
         assert_eq!(
             target_of(&dir.join(executable("acme-terminal"))),
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn a_launcher_not_named_after_a_program_starts_nothing() {
         let dir = Path::new("install");
-        assert_eq!(target_of(&dir.join(executable("zellij"))), None);
+        assert_eq!(target_of(&dir.join(executable("tessera"))), None);
         assert_eq!(target_of(&dir.join(executable("-terminal"))), None);
     }
 

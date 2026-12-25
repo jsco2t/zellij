@@ -177,14 +177,14 @@ pub(super) fn push_unit_sprite(
         }
         return;
     }
-    for col in start..end {
-        if cells[col].held {
+    for (col, cell) in cells.iter().enumerate().take(end).skip(start) {
+        if cell.held {
             continue;
         }
         let cell_left = (col as u32 * metrics.width) as i32;
         let cell_right = cell_left + metrics.width as i32;
         if let Some((x, entry)) = clipped(rendered.entry, x, cell_left, cell_right) {
-            push_run_glyph(out, x, y, entry, rendered.content, &cells[col].paint);
+            push_run_glyph(out, x, y, entry, rendered.content, &cell.paint);
         }
     }
 }

@@ -1,3 +1,16 @@
+use std::any::Any;
+struct InertHost;
+impl crate::native::Host for InertHost {
+    fn command(&mut self, _: zellij_utils::data::PluginCommand) -> crate::native::HostResponse {
+        crate::native::HostResponse::None
+    }
+    fn paths(&self) -> crate::native::ComponentPaths {
+        Default::default()
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn Any + Send> {
+        self
+    }
+}
 use super::*;
 use zellij_utils::data::{BareKey, KeyModifier, KeyWithModifier, Mouse};
 
@@ -65,6 +78,7 @@ fn button_serializes_every_look() {
 
 #[test]
 fn button_activates_on_keys_and_click_and_stays_pressed_until_its_timer() {
+    let _host = crate::native::HostScope::new(Box::new(InertHost));
     let mut button = Button::new("Go");
     button.serialize(0, 0);
     assert_eq!(

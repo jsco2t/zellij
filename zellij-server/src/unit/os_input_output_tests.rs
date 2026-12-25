@@ -77,49 +77,69 @@ fn get_cwd() {
 // --- Signal delivery tests ---
 
 #[cfg(not(windows))]
+fn assert_child_signal<E: std::fmt::Debug>(
+    mut child: std::process::Child,
+    signal_result: std::result::Result<(), E>,
+    expected_signal: i32,
+) {
+    use std::os::unix::process::ExitStatusExt;
+    let cleanup = |child: &mut std::process::Child| {
+        let _ = child.kill();
+        child.wait().expect("failed to reap signal-test child");
+    };
+    if let Err(error) = signal_result {
+        cleanup(&mut child);
+        panic!("failed to send signal: {error:?}");
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                assert_eq!(status.signal(), Some(expected_signal));
+                return;
+            },
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            },
+            other => {
+                cleanup(&mut child);
+                panic!("child did not exit after signal: {other:?}");
+            },
+        }
+    }
+}
+
+#[cfg(not(windows))]
 #[test]
 fn kill_sends_sighup_to_process() {
+    let server = make_server();
     let child = long_running_cmd()
         .spawn()
         .expect("failed to spawn long-running process");
-    let pid = child.id();
-
-    let server = make_server();
-
-    server.kill(pid).expect("kill should succeed");
-
-    // Give the signal time to be delivered
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let sent = server.kill(child.id());
+    assert_child_signal(child, sent, libc::SIGHUP);
 }
 
 #[cfg(not(windows))]
 #[test]
 fn force_kill_sends_sigkill_to_process() {
+    let server = make_server();
     let child = long_running_cmd()
         .spawn()
         .expect("failed to spawn long-running process");
-    let pid = child.id();
-
-    let server = make_server();
-
-    server.force_kill(pid).expect("force_kill should succeed");
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let sent = server.force_kill(child.id());
+    assert_child_signal(child, sent, libc::SIGKILL);
 }
 
 #[cfg(not(windows))]
 #[test]
 fn send_sigint_to_process() {
+    let server = make_server();
     let child = stdin_reader_cmd()
         .spawn()
         .expect("failed to spawn stdin-reader process");
-    let pid = child.id();
-
-    let server = make_server();
-
-    server.send_sigint(pid).expect("send_sigint should succeed");
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let sent = server.send_sigint(child.id());
+    assert_child_signal(child, sent, libc::SIGINT);
 }
 
 #[test]
@@ -205,7 +225,7 @@ fn spawn_and_read_output() {
 }
 
 // Run with this process's stdin redirected to NUL by the test below, the way a server started
-// by the zellij-terminal launcher runs: a pane's shell must still read the pseudo console.
+// by the tessera-terminal launcher runs: a pane's shell must still read the pseudo console.
 #[cfg(windows)]
 #[test]
 #[ignore = "run by a_pane_shell_reads_the_pseudo_console_even_when_the_server_input_is_redirected"]
@@ -337,11 +357,20 @@ fn client_buffer_refuses_messages_when_limit_is_reached() {
     for _ in 0..CLIENT_BUFFER_LIMIT {
         assert!(buffer.try_send(msg()).is_ok());
     }
-    assert!(matches!(buffer.try_send(msg()), Err(TrySendError::Full(_))));
-    assert!(matches!(buffer.try_send(msg()), Err(TrySendError::Full(_))));
+    assert!(matches!(
+        buffer.try_send(msg()).unwrap_err().as_ref(),
+        TrySendError::Full(_)
+    ));
+    assert!(matches!(
+        buffer.try_send(msg()).unwrap_err().as_ref(),
+        TrySendError::Full(_)
+    ));
     assert!(receiver.recv().is_some());
     assert!(buffer.try_send(msg()).is_ok());
-    assert!(matches!(buffer.try_send(msg()), Err(TrySendError::Full(_))));
+    assert!(matches!(
+        buffer.try_send(msg()).unwrap_err().as_ref(),
+        TrySendError::Full(_)
+    ));
 }
 
 #[test]
@@ -366,7 +395,10 @@ fn client_buffer_reports_disconnect_when_receiver_is_gone() {
     let result = buffer.try_send(ServerToClientMsg::Exit {
         exit_reason: ExitReason::Normal,
     });
-    assert!(matches!(result, Err(TrySendError::Disconnected(_))));
+    assert!(matches!(
+        result.unwrap_err().as_ref(),
+        TrySendError::Disconnected(_)
+    ));
     assert_eq!(buffer.queued.load(Ordering::Acquire), 0);
 }
 
@@ -446,4 +478,72 @@ fn the_resurrect_hook_runs_only_for_the_commands_in_panes() {
     assert!(cmds.contains_key(&1), "{:?}", cmds);
     let runs = std::fs::read_to_string(&log).unwrap_or_default();
     assert_eq!(runs.lines().count(), 1, "{}", runs);
+}
+
+#[test]
+fn full_client_buffer_preserves_rejected_payload_and_recovers_capacity() {
+    let (buffer, receiver) = client_buffer(1);
+    let first = ServerToClientMsg::Render {
+        content: "first\nframe".into(),
+    };
+    let rejected = ServerToClientMsg::Render {
+        content: "retry\n\u{1b}[31mframe".into(),
+    };
+    buffer.try_send(first.clone()).unwrap();
+    let error = buffer.try_send(rejected.clone()).unwrap_err();
+    match error.as_ref() {
+        TrySendError::Full(message) => assert_eq!(message, &rejected),
+        other => panic!("wrong send failure: {other:?}"),
+    }
+    assert_eq!(buffer.backlog(), 1);
+    assert_eq!(receiver.recv(), Some(first));
+    assert_eq!(buffer.backlog(), 0);
+    buffer.try_send(rejected.clone()).unwrap();
+    assert_eq!(receiver.recv(), Some(rejected));
+    assert_eq!(buffer.backlog(), 0);
+}
+
+#[test]
+fn disconnected_client_buffer_preserves_rejected_payload_and_rolls_back_backlog() {
+    let (buffer, receiver) = client_buffer(1);
+    drop(receiver);
+    let rejected = ServerToClientMsg::Render {
+        content: "disconnected\nframe".into(),
+    };
+    for _ in 0..2 {
+        let error = buffer.try_send(rejected.clone()).unwrap_err();
+        match error.as_ref() {
+            TrySendError::Disconnected(message) => assert_eq!(message, &rejected),
+            other => panic!("wrong send failure: {other:?}"),
+        }
+        assert_eq!(buffer.backlog(), 0);
+    }
+}
+
+#[test]
+fn a_full_client_buffer_keeps_full_priority_when_the_receiver_also_disconnects() {
+    let (buffer, receiver) = client_buffer(1);
+    buffer.try_send(ServerToClientMsg::Connected).unwrap();
+    drop(receiver);
+    let rejected = ServerToClientMsg::Render {
+        content: "full before disconnected".into(),
+    };
+    let error = buffer.try_send(rejected.clone()).unwrap_err();
+    match error.as_ref() {
+        TrySendError::Full(message) => assert_eq!(message, &rejected),
+        other => panic!("wrong send failure priority: {other:?}"),
+    }
+    assert_eq!(buffer.backlog(), 1);
+}
+
+#[test]
+fn rejected_client_messages_do_not_enlarge_every_send_result() {
+    let (buffer, receiver) = client_buffer(1);
+    drop(receiver);
+    let error = buffer.try_send(ServerToClientMsg::Connected).unwrap_err();
+    assert!(
+        std::mem::size_of_val(&error) <= 128,
+        "send error size: {}",
+        std::mem::size_of_val(&error)
+    );
 }

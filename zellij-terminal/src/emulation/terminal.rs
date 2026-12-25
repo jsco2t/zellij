@@ -511,9 +511,9 @@ mod tests {
     fn a_title_reaches_the_signals_through_the_sideband() {
         let mut state = TerminalState::new(2, 8);
         state
-            .apply_frame(&frame_of(8, 2, 0, b"\x1b]0;zellij - fish\x07"))
+            .apply_frame(&frame_of(8, 2, 0, b"\x1b]0;tessera - fish\x07"))
             .unwrap();
-        assert_eq!(state.take_title(), Some(Some("zellij - fish".to_owned())));
+        assert_eq!(state.take_title(), Some(Some("tessera - fish".to_owned())));
         assert_eq!(state.take_title(), None);
     }
 
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn a_shared_file_residency_is_read_from_the_path_it_names() {
         let directory = std::env::temp_dir();
-        let path = directory.join(format!("zellij-terminal-test-{}", std::process::id()));
+        let path = directory.join(format!("tessera-terminal-test-{}", std::process::id()));
         let pixels = rgba([0, 0, 255, 255], 4);
         std::fs::write(&path, &pixels).unwrap();
 
@@ -787,7 +787,7 @@ mod tests {
     fn a_shared_file_residency_is_refused_when_shared_media_is_off() {
         let directory = std::env::temp_dir();
         let path = directory.join(format!(
-            "zellij-terminal-remote-test-{}",
+            "tessera-terminal-remote-test-{}",
             std::process::id()
         ));
         let pixels = rgba([0, 0, 255, 255], 4);

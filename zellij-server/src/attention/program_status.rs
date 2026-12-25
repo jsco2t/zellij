@@ -127,7 +127,7 @@ pub fn parse(params: &[&[u8]], bell_terminated: bool) -> Option<ProgramStatusMes
     let state = if state_value == "clear" {
         None
     } else {
-        Some(ProgramState::from_str(state_value)?)
+        Some(ProgramState::parse(state_value)?)
     };
     let id = match pairs.get("id") {
         Some(id) => {
@@ -155,7 +155,7 @@ pub fn parse(params: &[&[u8]], bell_terminated: bool) -> Option<ProgramStatusMes
         return Some(ProgramStatusMessage::Clear { id });
     };
     let kind = if state == ProgramState::Blocked {
-        pairs.get("kind").and_then(|k| BlockedKind::from_str(k))
+        pairs.get("kind").and_then(|k| BlockedKind::parse(k))
     } else {
         None
     };
@@ -461,10 +461,10 @@ mod tests {
             None
         );
         assert_eq!(parse_body("state=idle:id=1/2/3/4/5/6/7/8/9"), None);
-        let long_id = vec!["abcdefghijklmno"; 8].join("/");
+        let long_id = ["abcdefghijklmno"; 8].join("/");
         assert_eq!(long_id.len(), 127);
         assert!(parse_body(&format!("state=idle:id={}", long_id)).is_some());
-        let too_long = vec!["abcdefghijklmnop"; 8].join("/");
+        let too_long = ["abcdefghijklmnop"; 8].join("/");
         assert_eq!(parse_body(&format!("state=idle:id={}", too_long)), None);
         assert_eq!(
             set("state=idle:id=build/test").id.as_deref(),

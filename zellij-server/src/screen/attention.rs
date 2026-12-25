@@ -71,7 +71,7 @@ impl Screen {
         }
     }
 
-    pub(super) fn decorate_pane_infos(&self, pane_infos: &mut Vec<PaneInfo>) {
+    pub(super) fn decorate_pane_infos(&self, pane_infos: &mut [PaneInfo]) {
         for pane_info in pane_infos.iter_mut() {
             if pane_info.is_plugin {
                 continue;
@@ -162,7 +162,7 @@ impl Screen {
         let mut signals = vec![];
         let mut typed = vec![];
         for tab in self.tabs.values_mut() {
-            signals.extend(tab.pending_pane_signals.drain(..));
+            signals.append(&mut tab.pending_pane_signals);
             typed.extend(tab.take_typed_into());
         }
         for pane_id in typed {
@@ -296,7 +296,7 @@ impl Screen {
     pub(super) fn session_attention(&self) -> SessionAttention {
         let mut tabs: Vec<&Tab> = self.tabs.values().collect();
         tabs.sort_by_key(|t| t.position);
-        let tabs: Vec<(usize, String, Vec<(zellij_utils::data::PaneId, String)>)> = tabs
+        let tabs: Vec<AttentionTab> = tabs
             .into_iter()
             .map(|tab| {
                 let panes = Self::attention_pane_ids(tab)
@@ -710,7 +710,7 @@ impl Screen {
                     toggled_label,
                 } if actions
                     .iter()
-                    .any(|a| matches!(a, ContextMenuAction::Action(Action::ToggleSession))) =>
+                    .any(|a| matches!(a.as_action(), Some(Action::ToggleSession))) =>
                 {
                     let previous = previous.as_ref()?;
                     let label = if label.contains("{}") {
@@ -867,7 +867,7 @@ impl Screen {
         let all: Vec<zellij_utils::data::PaneId> = self
             .tabs
             .values()
-            .flat_map(|t| Self::attention_pane_ids(t))
+            .flat_map(Self::attention_pane_ids)
             .collect();
         self.apply_attention_markers(all);
         if host_status_changed {
@@ -909,60 +909,65 @@ impl Screen {
                 .map(|tab| tab.fullscreen_pane_id() == Some(pane_id))
                 .unwrap_or(false)
         };
-        actions.iter().any(|action| match action {
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleFocusFullscreen) => {
-                clicked_pane_is_fullscreen()
-            },
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleEmbedOrFloating) => {
-                context.pane_is_floating
-            },
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleMute) => clicked_pane
-                .map(|p| self.attention.pane_is_muted(&p))
-                .unwrap_or(false),
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleIgnoreOutput) => clicked_pane
-                .map(|p| self.attention.pane_ignores_output(&p))
-                .unwrap_or(false),
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleWatch) => clicked_pane
-                .map(|p| self.attention.pane_is_watched(&p))
-                .unwrap_or(false),
-            ContextMenuAction::ClickedTab(ClickedTabAction::Mute) => clicked_tab
-                .map(|t| self.attention.tab_is_muted(t))
-                .unwrap_or(false),
-            ContextMenuAction::Action(Action::MutePane) => focused_pane
-                .map(|p| self.attention.pane_is_muted(&p))
-                .unwrap_or(false),
-            ContextMenuAction::Action(Action::MutePaneByPaneId { pane_id }) => {
-                self.attention.pane_is_muted(pane_id)
-            },
-            ContextMenuAction::Action(Action::IgnorePaneOutput) => focused_pane
-                .map(|p| self.attention.pane_ignores_output(&p))
-                .unwrap_or(false),
-            ContextMenuAction::Action(Action::IgnorePaneOutputByPaneId { pane_id }) => {
-                self.attention.pane_ignores_output(pane_id)
-            },
-            ContextMenuAction::Action(Action::WatchPane) => focused_pane
-                .map(|p| self.attention.pane_is_watched(&p))
-                .unwrap_or(false),
-            ContextMenuAction::Action(Action::WatchPaneByPaneId { pane_id }) => {
-                self.attention.pane_is_watched(pane_id)
-            },
-            ContextMenuAction::Action(Action::MuteTab) => active_tab
-                .map(|t| self.attention.tab_is_muted(t))
-                .unwrap_or(false),
-            ContextMenuAction::Action(Action::MuteTabByTabId { id }) => {
-                self.attention.tab_is_muted(*id as usize)
-            },
-            ContextMenuAction::Action(Action::MuteSession) => self.attention.session_is_muted(),
-            ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleStackListOrientation) => {
-                clicked_any_pane
+        actions
+            .iter()
+            .any(|action| match (action, action.as_action()) {
+                (ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleFocusFullscreen), _) => {
+                    clicked_pane_is_fullscreen()
+                },
+                (ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleEmbedOrFloating), _) => {
+                    context.pane_is_floating
+                },
+                (ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleMute), _) => clicked_pane
+                    .map(|p| self.attention.pane_is_muted(&p))
+                    .unwrap_or(false),
+                (ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleIgnoreOutput), _) => {
+                    clicked_pane
+                        .map(|p| self.attention.pane_ignores_output(&p))
+                        .unwrap_or(false)
+                },
+                (ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleWatch), _) => clicked_pane
+                    .map(|p| self.attention.pane_is_watched(&p))
+                    .unwrap_or(false),
+                (ContextMenuAction::ClickedTab(ClickedTabAction::Mute), _) => clicked_tab
+                    .map(|t| self.attention.tab_is_muted(t))
+                    .unwrap_or(false),
+                (_, Some(Action::MutePane)) => focused_pane
+                    .map(|p| self.attention.pane_is_muted(&p))
+                    .unwrap_or(false),
+                (_, Some(Action::MutePaneByPaneId { pane_id })) => {
+                    self.attention.pane_is_muted(pane_id)
+                },
+                (_, Some(Action::IgnorePaneOutput)) => focused_pane
+                    .map(|p| self.attention.pane_ignores_output(&p))
+                    .unwrap_or(false),
+                (_, Some(Action::IgnorePaneOutputByPaneId { pane_id })) => {
+                    self.attention.pane_ignores_output(pane_id)
+                },
+                (_, Some(Action::WatchPane)) => focused_pane
+                    .map(|p| self.attention.pane_is_watched(&p))
+                    .unwrap_or(false),
+                (_, Some(Action::WatchPaneByPaneId { pane_id })) => {
+                    self.attention.pane_is_watched(pane_id)
+                },
+                (_, Some(Action::MuteTab)) => active_tab
+                    .map(|t| self.attention.tab_is_muted(t))
+                    .unwrap_or(false),
+                (_, Some(Action::MuteTabByTabId { id })) => {
+                    self.attention.tab_is_muted(*id as usize)
+                },
+                (_, Some(Action::MuteSession)) => self.attention.session_is_muted(),
+                (
+                    ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleStackListOrientation),
+                    _,
+                ) => clicked_any_pane
                     .map(|pane_id| self.stack_titles_are_in_a_row(pane_id))
-                    .unwrap_or(false)
-            },
-            ContextMenuAction::Action(Action::ToggleStackListOrientationByPaneId { pane_id }) => {
-                self.stack_titles_are_in_a_row((*pane_id).into())
-            },
-            _ => false,
-        })
+                    .unwrap_or(false),
+                (_, Some(Action::ToggleStackListOrientationByPaneId { pane_id })) => {
+                    self.stack_titles_are_in_a_row((*pane_id).into())
+                },
+                (_, _) => false,
+            })
     }
 
     fn stack_titles_are_in_a_row(&self, pane_id: PaneId) -> bool {
@@ -1057,6 +1062,8 @@ pub fn host_program_status(summary: &SessionAttention) -> HostProgramStatus {
         msg: item.label(),
     }
 }
+
+type AttentionTab = crate::attention::AttentionTab;
 
 #[cfg(test)]
 mod tests {

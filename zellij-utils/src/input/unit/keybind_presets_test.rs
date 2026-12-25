@@ -778,7 +778,7 @@ fn keybinds_preset_flags_are_parsed() {
     use crate::setup::Setup;
     use clap::Parser;
     let from_options = CliArgs::try_parse_from([
-        "zellij",
+        "tessera",
         "options",
         "--keybinds-preset",
         "unlock-first",
@@ -803,7 +803,7 @@ fn keybinds_preset_flags_are_parsed() {
         Some("Ctrl u")
     );
     let from_attach = CliArgs::try_parse_from([
-        "zellij",
+        "tessera",
         "attach",
         "some-session",
         "options",
@@ -903,4 +903,31 @@ fn an_explicit_command_line_default_mode_beats_the_command_line_preset() {
     config.options.default_mode = Some(InputMode::Pane);
     config.apply_command_line_keybinds(&command_line_options(Some("unlock-first"), None));
     assert_eq!(config.options.default_mode, Some(InputMode::Pane));
+}
+
+#[test]
+fn bundled_presets_only_launch_available_builtin_plugins() {
+    for (preset, _) in BUILTIN_KEYBIND_PRESETS {
+        let resolved =
+            resolve_keybind_preset(preset, &BTreeMap::new(), None, None, &Options::default())
+                .unwrap();
+        for bindings in resolved.keybinds.0.values() {
+            for actions in bindings.values() {
+                for action in actions {
+                    let plugin = match action {
+                        Action::LaunchOrFocusPlugin { plugin, .. }
+                        | Action::LaunchPlugin { plugin, .. } => plugin,
+                        _ => continue,
+                    };
+                    let location = plugin.location_string();
+                    if let Some(name) = location.strip_prefix("zellij:") {
+                        assert!(
+                            crate::distribution::is_builtin_plugin_name(name),
+                            "preset {preset} launches unavailable builtin {name}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

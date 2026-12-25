@@ -18,8 +18,6 @@ pub fn watch_filesystem(
     senders: ThreadSenders,
     zellij_cwd: &Path,
 ) -> Result<Debouncer<RecommendedWatcher, RecommendedCache>> {
-    let path_prefix_in_plugins = PathBuf::from("/host");
-    let current_dir = PathBuf::from(zellij_cwd);
     let mut debouncer = new_debouncer(
         Duration::from_millis(DEBOUNCE_DURATION_MS),
         None,
@@ -40,55 +38,19 @@ pub fn watch_filesystem(
                 }
                 let create_paths: Vec<PathBuf> = create_events
                     .drain(..)
-                    .map(|e| {
-                        e.paths
-                            .iter()
-                            .map(|p| {
-                                let stripped_prefix_path =
-                                    p.strip_prefix(&current_dir).unwrap_or_else(|_| p);
-                                path_prefix_in_plugins.join(stripped_prefix_path)
-                            })
-                            .collect()
-                    })
+                    .flat_map(|event| event.paths.clone())
                     .collect();
                 let read_paths: Vec<PathBuf> = read_events
                     .drain(..)
-                    .map(|e| {
-                        e.paths
-                            .iter()
-                            .map(|p| {
-                                let stripped_prefix_path =
-                                    p.strip_prefix(&current_dir).unwrap_or_else(|_| p);
-                                path_prefix_in_plugins.join(stripped_prefix_path)
-                            })
-                            .collect()
-                    })
+                    .flat_map(|event| event.paths.clone())
                     .collect();
                 let update_paths: Vec<PathBuf> = update_events
                     .drain(..)
-                    .map(|e| {
-                        e.paths
-                            .iter()
-                            .map(|p| {
-                                let stripped_prefix_path =
-                                    p.strip_prefix(&current_dir).unwrap_or_else(|_| p);
-                                path_prefix_in_plugins.join(stripped_prefix_path)
-                            })
-                            .collect()
-                    })
+                    .flat_map(|event| event.paths.clone())
                     .collect();
                 let delete_paths: Vec<PathBuf> = delete_events
                     .drain(..)
-                    .map(|e| {
-                        e.paths
-                            .iter()
-                            .map(|p| {
-                                let stripped_prefix_path =
-                                    p.strip_prefix(&current_dir).unwrap_or_else(|_| p);
-                                path_prefix_in_plugins.join(stripped_prefix_path)
-                            })
-                            .collect()
-                    })
+                    .flat_map(|event| event.paths.clone())
                     .collect();
                 // TODO: at some point we might want to add FileMetadata to these, but right now
                 // the API is a bit unstable, so let's not rock the boat too much by adding another
@@ -140,4 +102,42 @@ pub fn watch_filesystem(
 
     debouncer.watch(zellij_cwd, RecursiveMode::Recursive)?;
     Ok(debouncer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zellij_utils::channels::{self, SenderWithContext};
+
+    #[test]
+    fn native_filesystem_events_keep_actual_host_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        let (sender, receiver) = channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(SenderWithContext::new(sender)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let _watcher = watch_filesystem(senders, directory.path()).unwrap();
+        let path = directory.path().join("native-probe.txt");
+        std::fs::write(&path, "created").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let (instruction, _) = receiver
+                .recv_timeout(remaining)
+                .expect("filesystem event was delivered");
+            if let PluginInstruction::Update(updates) = instruction {
+                for (_, _, event) in updates {
+                    if let Event::FileSystemCreate(paths) = event {
+                        assert_eq!(
+                            paths.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+                            vec![&path]
+                        );
+                        return;
+                    }
+                }
+            }
+        }
+    }
 }

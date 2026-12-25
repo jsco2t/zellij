@@ -25,7 +25,7 @@ fn launch_about_plugin() {
     zellij.send_stdin(&keys::key('a'));
 
     zellij.wait_until("about plugin opened", |grid_snapshot| {
-        grid_snapshot.contains("About Zellij") && grid_snapshot.status_bar_appears()
+        grid_snapshot.contains("About Tessera") && grid_snapshot.status_bar_appears()
     });
     zellij.quit();
 }

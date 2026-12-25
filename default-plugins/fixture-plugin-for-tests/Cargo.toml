@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "fixture-plugin-for-tests"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -8,3 +10,6 @@ license.workspace = true
 [dependencies]
 serde = { workspace = true }
 zellij-tile = { path = "../../zellij-tile" }
+
+[lib]
+path = "src/main.rs"

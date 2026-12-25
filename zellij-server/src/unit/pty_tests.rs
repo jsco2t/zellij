@@ -18,6 +18,7 @@ struct MockOsApi {
     cwds: Arc<Mutex<HashMap<u32, PathBuf>>>,
     cmds: Arc<Mutex<HashMap<u32, Vec<String>>>>,
     cmds_by_ppid: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    cleared_terminals: Arc<Mutex<Vec<u32>>>,
 }
 
 impl MockOsApi {
@@ -26,6 +27,7 @@ impl MockOsApi {
             cwds: Arc::new(Mutex::new(HashMap::new())),
             cmds: Arc::new(Mutex::new(HashMap::new())),
             cmds_by_ppid: Arc::new(Mutex::new(HashMap::new())),
+            cleared_terminals: Arc::new(Mutex::new(Vec::new())),
         }
     }
     fn set_cwd(&self, pid: u32, path: PathBuf) {
@@ -63,7 +65,11 @@ impl ServerOsApi for MockOsApi {
         _: Option<PathBuf>,
         _pane_env: &crate::os_input_output::PaneEnv,
     ) -> anyhow::Result<(u32, Box<dyn AsyncReader>, Option<u32>)> {
-        unimplemented!()
+        Err(ZellijError::CommandNotFound {
+            terminal_id: 37,
+            command: "missing-contract-command".to_owned(),
+        }
+        .into())
     }
     fn write_to_tty_stdin(&self, _: u32, buf: &[u8]) -> anyhow::Result<usize> {
         Ok(buf.len())
@@ -152,7 +158,8 @@ impl ServerOsApi for MockOsApi {
     ) -> anyhow::Result<(Box<dyn AsyncReader>, Option<u32>)> {
         unimplemented!()
     }
-    fn clear_terminal_id(&self, _: u32) -> anyhow::Result<()> {
+    fn clear_terminal_id(&self, terminal_id: u32) -> anyhow::Result<()> {
+        self.cleared_terminals.lock().unwrap().push(terminal_id);
         Ok(())
     }
 }
@@ -498,16 +505,18 @@ fn session_with_terminal_pane(terminal_id: u32) -> SessionLayoutMetadata {
     let mut meta = SessionLayoutMetadata::default();
     let pane = crate::session_layout_metadata::PaneLayoutMetadata::new(
         PaneId::Terminal(terminal_id),
-        zellij_utils::pane_size::PaneGeom::default(),
-        false,
-        None,
-        None,
-        false,
-        None,
+        crate::session_layout_metadata::PaneLayoutDetails {
+            geom: zellij_utils::pane_size::PaneGeom::default(),
+            is_borderless: false,
+            run: None,
+            title: None,
+            is_focused: false,
+            pane_contents: None,
+            default_fg: None,
+            default_bg: None,
+            border_style: Default::default(),
+        },
         vec![],
-        None,
-        None,
-        Default::default(),
     );
     meta.add_tab("tab1".to_string(), true, false, vec![pane], vec![]);
     meta
@@ -690,5 +699,112 @@ fn default_shell_request_starts_the_default_shell_in_its_folder() {
             assert_eq!(command.cwd, Some(PathBuf::from("/project")));
         },
         other => panic!("Expected the default shell, got {:?}", other),
+    }
+}
+
+fn assert_failed_layout_spawn(hold_on_close: Option<bool>, override_layout: bool) {
+    let mock = MockOsApi::new();
+    let cleared = mock.cleared_terminals.clone();
+    let (mut pty, _plugin_receiver) = make_pty_with_plugin_receiver(mock);
+    let (screen_tx, screen_rx) = channels::unbounded();
+    pty.bus.senders.to_screen = Some(SenderWithContext::new(screen_tx));
+    let command = RunCommand {
+        command: PathBuf::from("missing-contract-command"),
+        args: vec!["contract-argument".to_owned()],
+        cwd: Some(PathBuf::from("/contract-cwd")),
+        hold_on_close: hold_on_close.unwrap_or(false),
+        hold_on_start: false,
+        ..RunCommand::default()
+    };
+    let request = PtyLayoutRequest {
+        layout: TiledPaneLayout {
+            run: hold_on_close.map(|_| Run::Command(command.clone())),
+            ..TiledPaneLayout::default()
+        },
+        floating_panes_layout: vec![],
+        plugin_ids: HashMap::new(),
+    };
+    let context = LayoutSpawnContext {
+        cwd: None,
+        default_shell: Some(TerminalAction::RunCommand(command.clone())),
+        tab_index: 7,
+        client_id: 5,
+    };
+    if override_layout {
+        let result = pty
+            .spawn_terminals_for_layout_override(
+                context,
+                request,
+                None,
+                None,
+                None,
+                crate::tab::RetainPanes {
+                    terminal: false,
+                    plugin: false,
+                },
+            )
+            .expect("failed spawn must be handled by layout override");
+        assert_eq!(result.tab_index, 7);
+        assert_eq!(result.new_terminal_pids, vec![(37, None)]);
+        assert!(result.new_floating_pane_pids.is_empty());
+    } else {
+        pty.spawn_terminals_for_layout(context, request, None, false, true, None)
+            .expect("failed spawn must be handled by new layout");
+        let (instruction, _) = screen_rx.try_recv().expect("new layout must be sent first");
+        let ScreenInstruction::ApplyLayout(_, _, tiled, floating, _, tab, focus, client, ..) =
+            instruction
+        else {
+            panic!("expected ApplyLayout before handling failed spawn")
+        };
+        assert_eq!(tiled, vec![(37, None)]);
+        assert!(floating.is_empty());
+        assert_eq!((tab, focus, client), (7, true, 5));
+    }
+    if hold_on_close == Some(true) {
+        let (instruction, _) = screen_rx
+            .try_recv()
+            .expect("held failure must show error text");
+        let ScreenInstruction::PtyBytes(terminal, bytes) = instruction else {
+            panic!("expected command-not-found text before holding the pane")
+        };
+        assert_eq!(terminal, 37);
+        assert_eq!(bytes, b"Command not found: missing-contract-command\n\rIf you were including arguments as part of the command, try including them as 'args' instead.");
+        let (instruction, _) = screen_rx
+            .try_recv()
+            .expect("held failure must hold its pane");
+        let ScreenInstruction::HoldPane(pane, exit, held_command) = instruction else {
+            panic!("expected HoldPane after command-not-found text")
+        };
+        assert_eq!(pane, PaneId::Terminal(37));
+        assert_eq!(exit, Some(2));
+        assert_eq!(held_command, command);
+        assert!(cleared.lock().unwrap().is_empty());
+    } else {
+        assert_eq!(*cleared.lock().unwrap(), vec![37]);
+    }
+    assert!(
+        screen_rx.try_recv().is_err(),
+        "unexpected extra screen instruction"
+    );
+}
+
+#[test]
+fn failed_layout_spawn_keeps_hold_on_close_panes() {
+    for override_layout in [false, true] {
+        assert_failed_layout_spawn(Some(true), override_layout);
+    }
+}
+
+#[test]
+fn failed_layout_spawn_closes_nonheld_command_panes() {
+    for override_layout in [false, true] {
+        assert_failed_layout_spawn(Some(false), override_layout);
+    }
+}
+
+#[test]
+fn failed_layout_spawn_closes_missing_default_shell_panes() {
+    for override_layout in [false, true] {
+        assert_failed_layout_spawn(None, override_layout);
     }
 }

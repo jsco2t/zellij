@@ -232,7 +232,7 @@ fn detaching_everywhere_detaches_every_client_of_every_listed_session_and_only_t
                 .collect();
             panic!(
                 "these clients of the listed sessions never detached (0 and 1 are on the first \
-                 session, 2 on the second): {:?}\n=== zellij log tail ===\n{}",
+                 session, 2 on the second): {:?}\n=== tessera log tail ===\n{}",
                 report,
                 zellij_integration_tests::test_env::log_tail(40)
             );

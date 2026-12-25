@@ -1,3 +1,4 @@
+# Historical GNU Screen binding example inherited from upstream Zellij.
 ---
 #This file functions as an overview of using screen binds in place of the lock mode.
 #It currently functions fine in Zellij, but doesn't give the user the opportunity to use lock mode.

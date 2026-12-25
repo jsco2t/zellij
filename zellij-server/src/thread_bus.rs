@@ -8,7 +8,7 @@ use crate::{
 use zellij_utils::errors::prelude::*;
 use zellij_utils::{channels, channels::SenderWithContext, errors::ErrorContext};
 
-/// A container for senders to the different threads in zellij on the server side
+/// A container for senders to the different threads in tessera on the server side
 #[derive(Default, Clone)]
 pub struct ThreadSenders {
     pub to_screen: Option<SenderWithContext<ScreenInstruction>>,
@@ -43,11 +43,9 @@ impl ThreadSenders {
 
     pub fn send_to_screen(&self, instruction: ScreenInstruction) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_screen
-                .as_ref()
-                .map(|sender| sender.send(instruction))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_screen.as_ref() {
+                let _ = sender.send(instruction);
+            }
             Ok(())
         } else {
             self.to_screen
@@ -61,11 +59,9 @@ impl ThreadSenders {
 
     pub fn send_to_pty(&self, instruction: PtyInstruction) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_pty
-                .as_ref()
-                .map(|sender| sender.send(instruction))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_pty.as_ref() {
+                let _ = sender.send(instruction);
+            }
             Ok(())
         } else {
             self.to_pty
@@ -79,11 +75,9 @@ impl ThreadSenders {
 
     pub fn send_to_plugin(&self, instruction: PluginInstruction) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_plugin
-                .as_ref()
-                .map(|sender| sender.send(instruction))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_plugin.as_ref() {
+                let _ = sender.send(instruction);
+            }
             Ok(())
         } else {
             self.to_plugin
@@ -97,11 +91,9 @@ impl ThreadSenders {
 
     pub fn send_to_server(&self, instruction: ServerInstruction) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_server
-                .as_ref()
-                .map(|sender| sender.send(instruction))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_server.as_ref() {
+                let _ = sender.send(instruction);
+            }
             Ok(())
         } else {
             self.to_server
@@ -114,11 +106,9 @@ impl ThreadSenders {
     }
     pub fn send_to_pty_writer(&self, instruction: PtyWriteInstruction) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_pty_writer
-                .as_ref()
-                .map(|sender| sender.send(instruction))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_pty_writer.as_ref() {
+                let _ = sender.send(instruction);
+            }
             Ok(())
         } else {
             self.to_pty_writer
@@ -131,11 +121,9 @@ impl ThreadSenders {
     }
     pub fn send_to_background_jobs(&self, background_job: BackgroundJob) -> Result<()> {
         if self.should_silently_fail {
-            let _ = self
-                .to_background_jobs
-                .as_ref()
-                .map(|sender| sender.send(background_job))
-                .unwrap_or_else(|| Ok(()));
+            if let Some(sender) = self.to_background_jobs.as_ref() {
+                let _ = sender.send(background_job);
+            }
             Ok(())
         } else {
             self.to_background_jobs
@@ -186,27 +174,13 @@ pub(crate) struct Bus<T> {
 impl<T> Bus<T> {
     pub fn new(
         receivers: Vec<channels::Receiver<(T, ErrorContext)>>,
-        to_screen: Option<&SenderWithContext<ScreenInstruction>>,
-        to_pty: Option<&SenderWithContext<PtyInstruction>>,
-        to_plugin: Option<&SenderWithContext<PluginInstruction>>,
-        to_server: Option<&SenderWithContext<ServerInstruction>>,
-        to_pty_writer: Option<&SenderWithContext<PtyWriteInstruction>>,
-        to_background_jobs: Option<&SenderWithContext<BackgroundJob>>,
+        senders: ThreadSenders,
         os_input: Option<Box<dyn ServerOsApi>>,
     ) -> Self {
         Bus {
             receivers,
             priority_receiver: None,
-            senders: ThreadSenders {
-                to_screen: to_screen.cloned(),
-                to_screen_priority: None,
-                to_pty: to_pty.cloned(),
-                to_plugin: to_plugin.cloned(),
-                to_server: to_server.cloned(),
-                to_pty_writer: to_pty_writer.cloned(),
-                to_background_jobs: to_background_jobs.cloned(),
-                should_silently_fail: false,
-            },
+            senders,
             os_input: os_input.clone(),
         }
     }
@@ -304,5 +278,88 @@ impl<T> Bus<T> {
             },
             Err(_) => Err(channels::RecvTimeoutError::Timeout),
         }
+    }
+}
+
+#[cfg(test)]
+mod send_contract_tests {
+    use super::*;
+    use crate::route::NotificationEnd;
+    use tokio::sync::oneshot;
+
+    #[test]
+    fn silent_absent_and_closed_senders_release_the_original_completion() {
+        for closed_sender in [false, true] {
+            let (sender, receiver) = channels::unbounded();
+            let senders = ThreadSenders {
+                to_server: closed_sender.then(|| SenderWithContext::new(sender)),
+                should_silently_fail: true,
+                ..ThreadSenders::default()
+            };
+            drop(receiver);
+            let (complete, mut completion) = oneshot::channel();
+            let mut notification = NotificationEnd::new(complete);
+            notification.set_exit_status(9);
+            notification.set_affected_tab_id(42);
+            notification.set_stdout_message("delivered completion".into());
+            let inert_clone = notification.clone();
+            senders
+                .send_to_server(ServerInstruction::ClientExit(7, Some(notification)))
+                .unwrap();
+            let result = completion.try_recv().expect(
+                "an ignored failed send must release its original completion before returning",
+            );
+            assert_eq!(result.exit_status, Some(9));
+            assert_eq!(result.affected_tab_id, Some(42));
+            assert_eq!(
+                result.stdout_message.as_deref(),
+                Some("delivered completion")
+            );
+            assert!(result.error_message.is_none());
+            drop(inert_clone);
+        }
+    }
+
+    #[test]
+    fn silent_success_delivers_the_original_message_and_defers_completion_until_drop() {
+        let (sender, receiver) = channels::unbounded();
+        let senders = ThreadSenders {
+            to_server: Some(SenderWithContext::new(sender)),
+            should_silently_fail: true,
+            ..ThreadSenders::default()
+        };
+        let (complete, mut completion) = oneshot::channel();
+        let mut notification = NotificationEnd::new(complete);
+        notification.set_exit_status(17);
+        senders
+            .send_to_server(ServerInstruction::ClientExit(23, Some(notification)))
+            .unwrap();
+        assert!(matches!(
+            completion.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        let (instruction, _) = receiver.try_recv().unwrap();
+        assert!(matches!(
+            &instruction,
+            ServerInstruction::ClientExit(23, Some(_))
+        ));
+        drop(instruction);
+        assert_eq!(completion.try_recv().unwrap().exit_status, Some(17));
+    }
+
+    #[test]
+    fn ordinary_absent_and_closed_senders_still_report_errors() {
+        assert!(ThreadSenders::default()
+            .send_to_server(ServerInstruction::KillSession)
+            .is_err());
+        let (sender, receiver) = channels::unbounded();
+        drop(receiver);
+        let senders = ThreadSenders {
+            to_server: Some(SenderWithContext::new(sender)),
+            ..ThreadSenders::default()
+        };
+        assert!(senders
+            .send_to_server(ServerInstruction::KillSession)
+            .is_err());
     }
 }

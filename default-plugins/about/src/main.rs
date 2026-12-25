@@ -196,9 +196,9 @@ impl ZellijPlugin for App {
                         Some(file_path) => {
                             format!("Failed to write config to disk at: {}", file_path)
                         },
-                        None => format!("Failed to write config to disk."),
+                        None => "Failed to write config to disk.".to_string(),
                     };
-                    eprintln!("{}", error);
+                    zellij_tile::component_eprintln!("{}", error);
                     self.error = Some(error);
                     should_render = true;
                 }
@@ -239,16 +239,14 @@ impl ZellijPlugin for App {
                 }
             },
             Event::RunCommandResult(exit_code, _stdout, _stderr, context) => {
-                let is_xdg_open = context.get("xdg_open_cli").is_some();
-                let is_open = context.get("open_cli").is_some();
+                let is_xdg_open = context.contains_key("xdg_open_cli");
+                let is_open = context.contains_key("open_cli");
                 if is_xdg_open {
                     if exit_code == Some(0) {
                         self.update_link_executable("xdg-open".to_owned());
                     }
-                } else if is_open {
-                    if exit_code == Some(0) {
-                        self.update_link_executable("open".to_owned());
-                    }
+                } else if is_open && exit_code == Some(0) {
+                    self.update_link_executable("open".to_owned());
                 }
             },
             Event::Key(key) => {
@@ -400,14 +398,14 @@ impl App {
             if self.special == Special::WindowWelcome {
                 rename_plugin_pane(own_plugin_id, "Welcome");
             } else if self.special == Special::Repair {
-                rename_plugin_pane(own_plugin_id, "Zellij launcher");
+                rename_plugin_pane(own_plugin_id, "Tessera launcher");
             } else if self.is_release_notes {
                 rename_plugin_pane(
                     own_plugin_id,
                     format!("Release Notes {}", self.zellij_version.borrow()),
                 );
             } else {
-                rename_plugin_pane(own_plugin_id, "About Zellij");
+                rename_plugin_pane(own_plugin_id, "About Tessera");
             }
         }
     }
@@ -566,7 +564,7 @@ impl App {
     fn render_error(&self, rows: usize, cols: usize, error: String) {
         let mut error_page = Page::new()
             .main_screen()
-            .with_title(Text::from(format!("{}", error)).color_range(3, ..))
+            .with_title(Text::from(error.to_string()).color_range(3, ..))
             .with_paragraph(vec![
                 ComponentLine::new(vec![ActiveComponent::new(TextOrCustomRender::Text(
                     Text::from("Unable to permanently dismiss tips."),
@@ -589,7 +587,7 @@ impl App {
     fn center_own_pane(&mut self, tab_info: Vec<TabInfo>) {
         // we only take the size of the first tab because at the time of writing this is
         // identical to all tabs, but this might not always be the case...
-        if let Some(first_tab) = tab_info.get(0) {
+        if let Some(first_tab) = tab_info.first() {
             let prev_tab_columns = self.tab_columns;
             let prev_tab_rows = self.tab_rows;
             self.tab_columns = first_tab.display_area_columns;
@@ -635,5 +633,66 @@ impl App {
             self.base_mode.clone(),
             self.tip_index,
         );
+    }
+}
+
+#[cfg(test)]
+#[path = "../../native_test_host.rs"]
+mod test_host;
+
+#[cfg(test)]
+mod managed_config_tests {
+    use super::*;
+
+    fn contains_text(output: &str, text: &str) -> bool {
+        output.contains(&Text::from(text).serialize())
+    }
+
+    fn check_managed_config_advice(output: &[u8]) {
+        let output = String::from_utf8_lossy(output);
+        assert!(contains_text(&output, "declarative source"), "{}", output);
+        assert!(contains_text(&output, "Tessera"), "{}", output);
+        assert!(
+            !contains_text(&output, "programs.zellij.settings"),
+            "{}",
+            output
+        );
+    }
+
+    #[test]
+    fn failed_keybinding_saves_explain_the_managed_tessera_config() {
+        let host = test_host::bind();
+        let mut app = App::default();
+        app.keybinding_state
+            .borrow_mut()
+            .set_status(ApplyStatus::Applying);
+        assert!(app.update(Event::FailedToWriteConfigToDisk(Some(
+            "/nix/store/tessera/config.kdl".to_owned()
+        ))));
+        app.render(40, 200);
+        let (_, output) = host.finish();
+        let text = String::from_utf8_lossy(&output);
+        assert!(contains_text(&text, "Keybindings not saved"));
+        assert!(contains_text(&text, "/nix/store/tessera/config.kdl"));
+        check_managed_config_advice(&output);
+    }
+
+    #[test]
+    fn failed_tip_dismissals_explain_the_managed_tessera_config() {
+        let host = test_host::bind();
+        let mut app = App {
+            waiting_for_config_to_be_written: true,
+            ..App::default()
+        };
+
+        assert!(app.update(Event::FailedToWriteConfigToDisk(Some(
+            "/nix/store/tessera/config.kdl".to_owned()
+        ))));
+        app.render(40, 200);
+        let (_, output) = host.finish();
+        let text = String::from_utf8_lossy(&output);
+        assert!(contains_text(&text, "Unable to permanently dismiss tips."));
+        assert!(contains_text(&text, "show_startup_tips false"));
+        check_managed_config_advice(&output);
     }
 }

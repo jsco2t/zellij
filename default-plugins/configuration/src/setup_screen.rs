@@ -33,9 +33,9 @@ impl Line {
 
     fn label(self) -> &'static str {
         match self {
-            Line::Copy => "Copy Zellij to a Permanent Folder",
+            Line::Copy => "Copy Tessera to a Permanent Folder",
             Line::Entry => "Install Desktop Entry",
-            Line::Terminal => "Make Zellij your Default Terminal",
+            Line::Terminal => "Make Tessera your Default Terminal",
         }
     }
 
@@ -162,7 +162,7 @@ pub struct SetupScreen {
     widened: bool,
 }
 
-/// Wording for the desktop entry line. On macOS the entry is Zellij.app, so we use the app's
+/// Wording for the desktop entry line. On macOS the entry is Tessera.app, so we use the app's
 /// name instead of "Desktop Entry", and on Windows it is the Start menu entry.
 struct EntryWords {
     app: Option<String>,
@@ -241,7 +241,7 @@ impl SetupScreen {
     }
 
     fn with_config(auto_shown: bool, own_plugin_id: u32, config: &ConfigSnapshot) -> Self {
-        let mut keys = KeysScreen::new(true).as_setup_step();
+        let mut keys = KeysScreen::new(true).into_setup_step();
         keys.set_snapshot(config);
         let screen = SetupScreen {
             step: Step::Choose,
@@ -275,8 +275,8 @@ impl SetupScreen {
 
     fn retitle(&self) {
         let title = match self.step {
-            Step::Keys => "Welcome to Zellij: Keybindings",
-            _ => "Welcome to Zellij",
+            Step::Keys => "Welcome to Tessera: Keybindings",
+            _ => "Welcome to Tessera",
         };
         rename_plugin_pane(self.own_plugin_id, title);
     }
@@ -388,7 +388,7 @@ impl SetupScreen {
     /// What runs the permanent copy once it exists.
     fn what_runs_the_copy(&self) -> &'static str {
         if self.on_windows() {
-            "the Start menu and \"Open Zellij here\""
+            "the Start menu and \"Open Tessera here\""
         } else {
             "the desktop entry and the default terminal"
         }
@@ -397,12 +397,12 @@ impl SetupScreen {
     fn line_label(&self, line: Line) -> String {
         match (line, self.upgrade()) {
             (Line::Copy, Some(upgrade)) if upgrade.same_version => format!(
-                "Replace Zellij {} at {} with this build",
+                "Replace Tessera {} at {} with this build",
                 upgrade.to,
                 upgrade.path.display()
             ),
             (Line::Copy, Some(upgrade)) => {
-                format!("Update Zellij from {} to {}", upgrade.from, upgrade.to)
+                format!("Update Tessera from {} to {}", upgrade.from, upgrade.to)
             },
             (Line::Entry, _) => entry_line_label(&self.entry_words(), self.upgrade_of(Line::Entry)),
             _ => line.label().to_owned(),
@@ -429,6 +429,7 @@ impl SetupScreen {
     pub fn desktop_integration(&mut self, payload: String) -> bool {
         match Response::from_json(&payload) {
             Response::Status(status) => {
+                let status = *status;
                 if self.status.is_none() {
                     let approved_before = status.state.has(Flag::SetupApproved);
                     self.status = Some(status);
@@ -740,14 +741,14 @@ impl SetupScreen {
             if self.line_done(line) {
                 paragraphs.push(match line {
                     Line::Copy => {
-                        "Zellij is already in a permanent folder, so it can be run from anywhere."
+                        "Tessera is already in a permanent folder, so it can be run from anywhere."
                             .to_owned()
                     },
                     Line::Entry if self.on_windows() => {
-                        "Zellij is already in the Start menu.".to_owned()
+                        "Tessera is already in the Start menu.".to_owned()
                     },
-                    Line::Entry => "Zellij is already in your app menu.".to_owned(),
-                    Line::Terminal => "Zellij is already your default terminal.".to_owned(),
+                    Line::Entry => "Tessera is already in your app menu.".to_owned(),
+                    Line::Terminal => "Tessera is already your default terminal.".to_owned(),
                 });
                 if let Some(text) = self
                     .line_statuses(line)
@@ -764,7 +765,7 @@ impl SetupScreen {
             Topic::Line(Line::Copy) => match self.upgrade() {
                 Some(upgrade) if upgrade.same_version => {
                     paragraphs.push(format!(
-                        "A different build of Zellij {} is already at {}. Checking this replaces it with the build you are running now.",
+                        "A different build of Tessera {} is already at {}. Checking this replaces it with the build you are running now.",
                         upgrade.to,
                         upgrade.path.display()
                     ));
@@ -772,7 +773,7 @@ impl SetupScreen {
                 },
                 Some(upgrade) => {
                     paragraphs.push(format!(
-                        "Replaces the older Zellij at {} with this version. The old file is overwritten. Sessions that are already running keep using the old version until they end.",
+                        "Replaces the older Tessera at {} with this version. The old file is overwritten. Sessions that are already running keep using the old version until they end.",
                         upgrade.path.display()
                     ));
                 },
@@ -785,12 +786,12 @@ impl SetupScreen {
                         .unwrap_or_else(|| "a permanent folder".to_owned());
                     paragraphs.push(if self.on_windows() {
                         format!(
-                            "This copy of Zellij isn't in your PATH. Checking this will copy it to {} and add that folder to your PATH.",
+                            "This copy of Tessera isn't in your PATH. Checking this will copy it to {} and add that folder to your PATH.",
                             target
                         )
                     } else {
                         format!(
-                            "This copy of Zellij isn't in your PATH. Checking this will copy it to {}.",
+                            "This copy of Tessera isn't in your PATH. Checking this will copy it to {}.",
                             target
                         )
                     });
@@ -804,26 +805,26 @@ impl SetupScreen {
                         .any(|status| status.item == item)
                 };
                 if let Some(app) = &self.entry_words().app {
-                    paragraphs.push(format!("Puts {} in your Applications folder, so Zellij opens from Finder, Spotlight or the Dock like any other app. To update it later, install it again.", app));
+                    paragraphs.push(format!("Puts {} in your Applications folder, so Tessera opens from Finder, Spotlight or the Dock like any other app. To update it later, install it again.", app));
                 } else if self.on_windows() {
                     paragraphs.push(
                         match (offered(Item::StartMenu), offered(Item::ExplorerItem)) {
-                            (true, true) => "Adds Zellij to the Start menu, and an \"Open Zellij here\" item when you right-click a folder or a drive in Explorer.",
-                            (true, false) => "Adds Zellij to the Start menu.",
-                            _ => "Adds an \"Open Zellij here\" item when you right-click a folder or a drive in Explorer.",
+                            (true, true) => "Adds Tessera to the Start menu, and an \"Open Tessera here\" item when you right-click a folder or a drive in Explorer.",
+                            (true, false) => "Adds Tessera to the Start menu.",
+                            _ => "Adds an \"Open Tessera here\" item when you right-click a folder or a drive in Explorer.",
                         }
                         .to_owned(),
                     );
                 } else {
-                    paragraphs.push("Adds Zellij to your app menu, so it opens in its own window like any other app.".to_owned());
+                    paragraphs.push("Adds Tessera to your app menu, so it opens in its own window like any other app.".to_owned());
                 }
             },
             Topic::Line(Line::Terminal) => {
-                paragraphs.push("Apps that open a terminal, like a file manager's \"Open terminal here\", will open Zellij instead.".to_owned());
+                paragraphs.push("Apps that open a terminal, like a file manager's \"Open terminal here\", will open Tessera instead.".to_owned());
                 paragraphs.extend(state_text(Line::Terminal));
             },
             Topic::Keys => {
-                paragraphs.push("Zellij's default keys use Ctrl shortcuts, which editors and other programs might also use. Ticking this lets you select a keybinding preset that avoids this.".to_owned());
+                paragraphs.push("Tessera's default keys use Ctrl shortcuts, which editors and other programs might also use. Ticking this lets you select a keybinding preset that avoids this.".to_owned());
             },
         }
         paragraphs
@@ -1169,7 +1170,7 @@ impl SetupScreen {
 
     fn choose_blocks(&self, width: usize) -> Vec<Block> {
         let mut blocks = vec![
-            Block::Text(Text::from("Welcome to Zellij!").color_all(2)),
+            Block::Text(Text::from("Welcome to Tessera!").color_all(2)),
             Block::Text(Text::from("")),
         ];
         let introduction = if self.on_windows() {
@@ -1351,9 +1352,9 @@ impl SetupScreen {
     }
 }
 
-const INTRODUCTION: &str = "Zellij is both a terminal and multiplexer. It can run on its own with zellij terminal or inside another terminal with zellij. It can also integrate with your desktop and become your default terminal.";
-const INTRODUCTION_WINDOWS: &str = "Zellij is both a terminal and multiplexer. It can run on its own with zellij terminal or inside another terminal with zellij. It can also join your Start menu and Explorer's folder menu.";
-const INTRODUCTION_COMMANDS: [&str; 2] = ["zellij terminal", "zellij."];
+const INTRODUCTION: &str = "Tessera is both a terminal and multiplexer. It can run on its own with tessera terminal or inside another terminal with tessera. It can also integrate with your desktop and become your default terminal.";
+const INTRODUCTION_WINDOWS: &str = "Tessera is both a terminal and multiplexer. It can run on its own with tessera terminal or inside another terminal with tessera. It can also join your Start menu and Explorer's folder menu.";
+const INTRODUCTION_COMMANDS: [&str; 2] = ["tessera terminal", "tessera."];
 
 fn emphasized_ranges(text: &str, commands: &[&str]) -> Vec<(usize, usize)> {
     let mut ranges = vec![];
@@ -1504,8 +1505,8 @@ mod tests {
         }
         let emphasized: String = emphasized.replace('|', " ");
         let words: Vec<&str> = emphasized.split_whitespace().collect();
-        assert_eq!(words, vec!["zellij", "terminal", "zellij"]);
-        assert!(plain(&lines[0]).starts_with("Zellij is both"));
+        assert_eq!(words, vec!["tessera", "terminal", "tessera"]);
+        assert!(plain(&lines[0]).starts_with("Tessera is both"));
     }
 
     #[test]
@@ -1523,7 +1524,7 @@ mod tests {
     #[test]
     fn written_files_are_grouped_under_one_heading_and_notes_kept() {
         let sections = outcome_sections(
-            "Wrote /a/app.desktop\nWrote /a/icon.png\nIt runs /bin/zellij\nRemoved /a/old.desktop",
+            "Wrote /a/app.desktop\nWrote /a/icon.png\nIt runs /bin/tessera\nRemoved /a/old.desktop",
         );
         assert_eq!(
             sections,
@@ -1532,7 +1533,7 @@ mod tests {
                     "Wrote",
                     vec!["/a/app.desktop".to_owned(), "/a/icon.png".to_owned()]
                 ),
-                OutcomeSection::Note("It runs /bin/zellij".to_owned()),
+                OutcomeSection::Note("It runs /bin/tessera".to_owned()),
                 OutcomeSection::Files("Removed", vec!["/a/old.desktop".to_owned()]),
             ]
         );
@@ -1540,7 +1541,7 @@ mod tests {
 
     fn upgrade(from: &str, to: &str) -> Upgrade {
         Upgrade {
-            path: std::path::PathBuf::from("/Users/me/Applications/Zellij.app"),
+            path: std::path::PathBuf::from("/Users/me/Applications/Tessera.app"),
             from: from.to_owned(),
             to: to.to_owned(),
             same_version: from == to,
@@ -1549,14 +1550,15 @@ mod tests {
 
     #[test]
     fn an_app_of_ours_with_an_update_waiting_can_be_uninstalled() {
+        let _host = crate::test_host::bind();
         let out_of_date = ItemStatus {
             available: true,
             changeable: true,
             owner: Owner::Zellij,
-            ..ItemStatus::unavailable(Item::Launcher, "Zellij.app 0.46.0 is installed")
+            ..ItemStatus::unavailable(Item::Launcher, "Tessera.app 0.46.0 is installed")
         }
         .with_upgrade(upgrade("0.46.0", "0.47.0"))
-        .with_removes(vec!["/Users/me/Applications/Zellij.app".to_owned()]);
+        .with_removes(vec!["/Users/me/Applications/Tessera.app".to_owned()]);
         let mut screen = SetupScreen::with_config(false, 0, &ConfigSnapshot::default());
         screen.status = Some(Status {
             items: vec![out_of_date],
@@ -1567,35 +1569,35 @@ mod tests {
 
     #[test]
     fn a_mac_status_names_the_app() {
-        let words = EntryWords::of(Some("Zellij.app"), false);
-        assert_eq!(entry_line_label(&words, None), "Install Zellij.app");
-        assert_eq!(words.uninstall_title(), "Uninstall Zellij.app");
-        assert_eq!(words.uninstalled(), "✓ Zellij.app was uninstalled.");
+        let words = EntryWords::of(Some("Tessera.app"), false);
+        assert_eq!(entry_line_label(&words, None), "Install Tessera.app");
+        assert_eq!(words.uninstall_title(), "Uninstall Tessera.app");
+        assert_eq!(words.uninstalled(), "✓ Tessera.app was uninstalled.");
         assert_eq!(
             words.not_uninstalled("busy"),
-            "✗ Zellij.app could not be uninstalled: busy"
+            "✗ Tessera.app could not be uninstalled: busy"
         );
         assert_eq!(
             words.uninstall_deletes(),
-            "Uninstalling Zellij.app deletes:\n"
+            "Uninstalling Tessera.app deletes:\n"
         );
     }
 
     #[test]
     fn an_upgrade_of_the_app_is_offered() {
-        let words = EntryWords::of(Some("Zellij.app"), false);
+        let words = EntryWords::of(Some("Tessera.app"), false);
         assert_eq!(
             entry_line_label(&words, Some(&upgrade("0.46.0", "0.47.0"))),
-            "Update Zellij.app from 0.46.0 to 0.47.0"
+            "Update Tessera.app from 0.46.0 to 0.47.0"
         );
     }
 
     #[test]
     fn same_version_reads_reinstall() {
-        let words = EntryWords::of(Some("Zellij.app"), false);
+        let words = EntryWords::of(Some("Tessera.app"), false);
         assert_eq!(
             entry_line_label(&words, Some(&upgrade("0.46.0", "0.46.0"))),
-            "Reinstall Zellij.app"
+            "Reinstall Tessera.app"
         );
     }
 

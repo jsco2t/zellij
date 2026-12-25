@@ -17,10 +17,6 @@ use zellij_utils::pane_size::Size;
 
 type Renders = HashMap<(PluginId, ClientId), String>;
 
-fn fixture_path(name: &str) -> PathBuf {
-    super::plugin_tests::e2e_plugin_path(name)
-}
-
 fn shared_fixture(configuration: &[(&str, &str)]) -> RunPluginOrAlias {
     let configuration: BTreeMap<String, String> = configuration
         .iter()
@@ -28,7 +24,9 @@ fn shared_fixture(configuration: &[(&str, &str)]) -> RunPluginOrAlias {
         .collect();
     RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(fixture_path("fixture-shared-plugin-for-tests")),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-shared-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     })
@@ -37,7 +35,9 @@ fn shared_fixture(configuration: &[(&str, &str)]) -> RunPluginOrAlias {
 fn legacy_fixture() -> RunPluginOrAlias {
     RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(fixture_path("fixture-plugin-for-tests")),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: Default::default(),
         ..Default::default()
     })
@@ -145,15 +145,6 @@ impl ScreenLog {
             self.receive_one(Duration::from_millis(100));
         }
     }
-    fn wait_for_grants(&mut self, count: usize) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while self.granted.len() < count {
-            if Instant::now() > deadline {
-                panic!("timed out waiting for {} permission grants", count);
-            }
-            self.receive_one(Duration::from_millis(100));
-        }
-    }
     fn settle(&mut self, duration: Duration) {
         let deadline = Instant::now() + duration;
         while Instant::now() < deadline {
@@ -200,7 +191,6 @@ fn start() -> (
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_one_instance_many_slots() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -253,7 +243,6 @@ pub fn shared_plugin_one_instance_many_slots() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_instance_key_creates_separate_instances() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -321,7 +310,6 @@ pub fn shared_plugin_instance_key_creates_separate_instances() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_renders_per_client() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let _ = sender.send(PluginInstruction::AddClient(1));
@@ -356,7 +344,6 @@ pub fn shared_plugin_renders_per_client() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_slot_removed_when_pane_closes() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -398,7 +385,6 @@ pub fn shared_plugin_slot_removed_when_pane_closes() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_client_connect_and_disconnect() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let _ = sender.send(PluginInstruction::AddClient(1));
@@ -439,7 +425,6 @@ pub fn shared_plugin_client_connect_and_disconnect() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_slot_commands_are_checked() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -483,7 +468,6 @@ pub fn shared_plugin_slot_commands_are_checked() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_collapses_the_slot_it_renders() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -520,7 +504,6 @@ pub fn shared_plugin_collapses_the_slot_it_renders() {
 }
 
 #[test]
-#[ignore]
 pub fn shared_plugin_collapses_a_slot_by_id() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -576,7 +559,6 @@ pub fn shared_plugin_collapses_a_slot_by_id() {
 }
 
 #[test]
-#[ignore]
 pub fn legacy_plugin_keeps_one_instance_per_client() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let _ = sender.send(PluginInstruction::AddClient(1));
@@ -613,7 +595,9 @@ fn settings_entries_observer() -> RunPluginOrAlias {
     configuration.insert("subscribe_settings_entries".to_owned(), "true".to_owned());
     RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(fixture_path("fixture-plugin-for-tests")),
+        location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+            "fixture-plugin-for-tests",
+        )),
         configuration: PluginUserConfiguration::new(configuration),
         ..Default::default()
     })
@@ -634,9 +618,19 @@ fn pipe_to_slot(
     slot_id: PluginId,
     client_id: ClientId,
 ) {
+    pipe_to_slot_with_payload(sender, name, None, slot_id, client_id);
+}
+
+fn pipe_to_slot_with_payload(
+    sender: &SenderWithContext<PluginInstruction>,
+    name: &str,
+    payload: Option<String>,
+    slot_id: PluginId,
+    client_id: ClientId,
+) {
     let _ = sender.send(PluginInstruction::KeybindPipe {
         name: name.to_owned(),
-        payload: None,
+        payload,
         plugin: None,
         args: None,
         configuration: None,
@@ -657,7 +651,11 @@ fn shared_slot_with_settings_entry(
     client_id: ClientId,
 ) -> PluginId {
     load(sender, settings_entries_observer(), 0, client_id);
-    screen.wait_for_grants(1);
+    screen.wait_until("native settings observer rendered", |renders| {
+        renders
+            .values()
+            .any(|rendered| rendered.starts_with("Rows: "))
+    });
     load(
         sender,
         shared_fixture(&[("label", "a"), ("settings_entries", "true")]),
@@ -685,7 +683,6 @@ fn shared_slot_with_settings_entry(
 }
 
 #[test]
-#[ignore]
 pub fn a_crashed_shared_plugin_loses_its_settings_entry() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -699,7 +696,6 @@ pub fn a_crashed_shared_plugin_loses_its_settings_entry() {
 }
 
 #[test]
-#[ignore]
 pub fn a_shared_plugin_reloaded_by_url_loses_its_settings_entry() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let client_id = 1;
@@ -717,4 +713,180 @@ pub fn a_shared_plugin_reloaded_by_url_loses_its_settings_entry() {
         observed_settings_entries(renders).as_deref() == Some("PluginSettingsEntries([])")
     });
     teardown();
+}
+
+/// A synchronous query must release coordinator progress while its shared actor is busy.
+#[test]
+fn shared_host_query_does_not_make_slot_loading_wait_for_the_actor() {
+    struct Cleanup(Option<Box<dyn FnOnce()>>);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if let Some(teardown) = self.0.take() {
+                teardown();
+            }
+        }
+    }
+    let (sender, mut screen, teardown, _folder) = start();
+    let _cleanup = Cleanup(Some(teardown));
+    let client_id = 1;
+    sender
+        .send(PluginInstruction::AddClient(client_id))
+        .unwrap();
+    load(
+        &sender,
+        shared_fixture(&[("label", "original")]),
+        0,
+        client_id,
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while slots_of_client(&screen.renders, client_id).is_empty() && Instant::now() < deadline {
+        screen.receive_one(Duration::from_millis(20));
+    }
+    let original_slot = *slots_of_client(&screen.renders, client_id)
+        .first()
+        .expect("initial slot renders");
+    let original_instance =
+        field(&screen.renders[&(original_slot, client_id)], "instance").to_owned();
+    pipe_to_slot(&sender, "blocking_scrollback", original_slot, client_id);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let response = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if let ScreenInstruction::GetPaneScrollback {
+            pane_id,
+            client_id: acting_client,
+            get_full_scrollback,
+            response_channel,
+        } = screen
+            .receiver
+            .recv_timeout(remaining)
+            .expect("actor issues synchronous scrollback query")
+            .0
+        {
+            assert_eq!(pane_id, PaneId::Terminal(0));
+            assert_eq!(acting_client, client_id);
+            assert!(!get_full_scrollback);
+            break response_channel;
+        }
+    };
+    // A missing guard causes eight 200ms coordinator waits. One second allows
+    // normal scheduling slack while distinguishing that noncompliant path.
+    for index in 0..8 {
+        load(
+            &sender,
+            shared_fixture(&[("label", &format!("extra-{index}"))]),
+            index + 1,
+            client_id,
+        );
+    }
+    let (marker, marker_reply) = crossbeam::channel::bounded(1);
+    sender
+        .send(PluginInstruction::GetLastSessionSaveTime {
+            response_channel: marker,
+        })
+        .unwrap();
+    let coordinator_progressed = marker_reply.recv_timeout(Duration::from_secs(1)).is_ok();
+    response
+        .send(zellij_utils::data::PaneScrollbackResponse::Err(
+            "probe".to_owned(),
+        ))
+        .unwrap();
+    assert!(
+        coordinator_progressed,
+        "slot loading waited on the actor blocked in its host query"
+    );
+    pipe_to_slot(&sender, "render_all", original_slot, client_id);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < deadline {
+        let slots = slots_of_client(&screen.renders, client_id);
+        if slots.len() == 9
+            && slots.iter().all(|slot| {
+                let rendered = &screen.renders[&(*slot, client_id)];
+                field(rendered, "slots").split(',').count() == 9
+                    && field(rendered, "self_commands").contains("probe")
+            })
+        {
+            break;
+        }
+        screen.receive_one(Duration::from_millis(20));
+    }
+    let slots = slots_of_client(&screen.renders, client_id);
+    assert_eq!(slots.len(), 9, "all queued slots render after the reply");
+    for slot in slots {
+        let rendered = &screen.renders[&(slot, client_id)];
+        assert_eq!(field(rendered, "instance"), original_instance);
+        assert_eq!(field(rendered, "loads"), "1");
+        assert_eq!(field(rendered, "slot"), slot.to_string());
+        assert_eq!(field(rendered, "client"), client_id.to_string());
+        let expected_result = format!(
+            "scrollback:Some({original_slot}):Some({client_id}):{:?}",
+            Result::<(), String>::Err("probe".to_owned())
+        );
+        assert_eq!(
+            field(rendered, "self_commands"),
+            format!("{:?}", vec![expected_result]),
+            "{rendered}"
+        );
+        assert_eq!(field(rendered, "slots").split(',').count(), 9);
+    }
+}
+
+#[test]
+fn a_timer_from_the_previous_native_instance_cannot_reach_its_replacement() {
+    struct Cleanup(Option<Box<dyn FnOnce()>>);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if let Some(teardown) = self.0.take() {
+                teardown();
+            }
+        }
+    }
+    fn wait(screen: &mut ScreenLog, description: &str, condition: impl Fn(&Renders) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !condition(&screen.renders) && Instant::now() < deadline {
+            screen.receive_one(Duration::from_millis(10));
+        }
+        assert!(
+            condition(&screen.renders),
+            "{description}: {:?}",
+            screen.renders
+        );
+    }
+    let (sender, mut screen, teardown, _folder) = start();
+    let _cleanup = Cleanup(Some(teardown));
+    let client = 1;
+    sender.send(PluginInstruction::AddClient(client)).unwrap();
+    load(&sender, shared_fixture(&[("label", "timer")]), 0, client);
+    wait(&mut screen, "initial slot renders", |renders| {
+        slots_of_client(renders, client).len() == 1
+    });
+    let slot = slots_of_client(&screen.renders, client)[0];
+    pipe_to_slot_with_payload(&sender, "arm_timer", Some("2".to_owned()), slot, client);
+    wait(&mut screen, "old actor accepts its timer", |renders| {
+        field(&renders[&(slot, client)], "self_commands") == "[\"armed\"]"
+    });
+    let armed_at = Instant::now();
+    sender
+        .send(PluginInstruction::ReloadPluginWithId(slot))
+        .unwrap();
+    wait(
+        &mut screen,
+        "same slot gets fresh native state",
+        |renders| field(&renders[&(slot, client)], "self_commands") == "[]",
+    );
+    assert!(
+        armed_at.elapsed() < Duration::from_secs(1),
+        "replacement must exist before old timer fires"
+    );
+    screen.settle(Duration::from_millis(2200));
+    assert_eq!(
+        field(&screen.renders[&(slot, client)], "self_commands"),
+        "[]",
+        "old actor's timer reached replacement"
+    );
+    pipe_to_slot_with_payload(&sender, "arm_timer", Some("0".to_owned()), slot, client);
+    wait(
+        &mut screen,
+        "replacement's own timer is delivered",
+        |renders| field(&renders[&(slot, client)], "self_commands") == "[\"armed\", \"timer\"]",
+    );
 }

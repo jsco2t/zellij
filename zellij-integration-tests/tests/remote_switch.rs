@@ -1,9 +1,19 @@
 #![cfg(unix)]
 
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zellij_integration_tests::inbox::{ATTENTION_CONFIG, SESSIONS_HELP};
-use zellij_integration_tests::{keys, BackgroundTestSession, Size, TestRunner, TestSession};
-use zellij_utils::web_authentication_tokens::create_token;
+use zellij_integration_tests::{keys, wait_for, Size, TestRunner, TestSession};
+use zellij_utils::remote_http::Trust;
 
 const SIZE: Size = Size {
     cols: 140,
@@ -12,65 +22,317 @@ const SIZE: Size = Size {
 const MACHINE: &str = "machine-B";
 const HOME: &str = "A-laptop";
 const REMOTE: &str = "B-main";
-const SHARED: &str = "web_sharing \"on\"\ndisable_session_metadata false";
+const OUTPUT: &str = "output from an external remote session";
+const QUESTION: &str = "Continue the deploy?";
+const PREVIEW: &str = "deploying to production";
+const LOGIN_TOKEN: &str = "external-login-token";
+const SESSION_TOKEN: &str = "external-session-token";
+const REMOTE_POLLING_QUIET: Duration = Duration::from_secs(30);
+static SERIAL: Mutex<()> = Mutex::new(());
 
-struct RemoteMachine {
-    session: BackgroundTestSession,
+#[derive(Default)]
+struct Observations {
+    login_requests: Vec<Value>,
+    session_requests: Vec<String>,
+    terminal_queries: Vec<HashMap<String, String>>,
+    control_queries: Vec<HashMap<String, String>>,
+    control_messages: Vec<Value>,
+    terminal_input: Vec<u8>,
+    attention_enabled: bool,
+    mirror_input: Vec<u8>,
+    failures: Vec<String>,
+}
+
+type Shared = Arc<Mutex<Observations>>;
+
+// This fixture implements only an external peer's documented wire endpoints. It
+// does not call any Tessera server, token administration or session hosting code.
+struct ExternalRemote {
+    url: String,
+    observed: Shared,
     _runtime: tokio::runtime::Runtime,
 }
 
-fn remote_config() -> String {
-    format!("{}\n{}", ATTENTION_CONFIG, SHARED)
-}
-
-fn start_remote_machine() -> RemoteMachine {
-    let session = TestRunner::new(SIZE)
-        .with_session_name(REMOTE)
-        .with_config(&remote_config())
-        .skip_concurrency_slot()
-        .start_in_background();
-    session.expect_pty_spawn().output(b"$ ");
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    runtime.spawn(zellij_client::web_client::serve_web_client(
-        zellij_utils::input::config::Config::default(),
-        zellij_utils::input::options::Options::default(),
-        Some(zellij_integration_tests::test_env::write_config(
-            "remote-web-server",
-            &remote_config(),
-        )),
-        listener,
-        None,
-        None,
-        None,
-        address.ip(),
-        address.port(),
-    ));
-    let url = format!("http://127.0.0.1:{}", address.port());
-    wait_for_web_server(&url);
-    let (auth_token, _) = create_token(Some("A-laptop".to_owned()), false).unwrap();
-    let prepared = zellij_utils::remote_servers::prepare_server(&url, None, false).unwrap();
-    zellij_utils::remote_servers::finish_server(&prepared, MACHINE, &auth_token, true).unwrap();
-    RemoteMachine {
-        session,
-        _runtime: runtime,
+fn authenticated(headers: &HeaderMap, state: &Shared) -> bool {
+    let cookie = headers.get("cookie").and_then(|h| h.to_str().ok());
+    let ok = cookie
+        .map(|cookie| {
+            cookie
+                .split(';')
+                .any(|pair| pair.trim() == "session_token=external-session-token")
+        })
+        .unwrap_or(false);
+    if !ok {
+        state
+            .lock()
+            .unwrap()
+            .failures
+            .push(format!("missing session cookie: {cookie:?}"));
     }
+    ok
 }
 
-fn wait_for_web_server(url: &str) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while std::time::Instant::now() < deadline {
-        if std::net::TcpStream::connect(url.trim_start_matches("http://")).is_ok() {
-            return;
+async fn login(State(state): State<Shared>, Json(body): Json<Value>) -> Response {
+    state.lock().unwrap().login_requests.push(body.clone());
+    if body["auth_token"] != LOGIN_TOKEN {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    (
+        [(
+            "set-cookie",
+            "session_token=external-session-token; Path=/; HttpOnly",
+        )],
+        "{}",
+    )
+        .into_response()
+}
+
+async fn new_client(
+    State(state): State<Shared>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut observed = state.lock().unwrap();
+    observed
+        .session_requests
+        .push(query.get("session").cloned().unwrap_or_default());
+    let id = format!("external-client-{}", observed.session_requests.len());
+    Json(json!({ "web_client_id": id, "is_read_only": false })).into_response()
+}
+
+async fn sessions(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "read_only": false,
+        "sessions": [{
+            "name": "B-main", "web_clients_allowed": true, "tab_count": 1,
+            "pane_count": 1, "connected_clients": 1, "creation_secs_ago": 0,
+            "tabs": [{ "position": 0, "name": "remote tab", "active": true,
+                "panes": [{ "id": 1, "title": "remote shell", "is_plugin": false,
+                    "is_focused": true, "is_floating": false }] }]
+        }]
+    }))
+    .into_response()
+}
+
+async fn attention(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !state.lock().unwrap().attention_enabled {
+        return Json(json!({ "read_only": false, "sessions": [] })).into_response();
+    }
+    let item = json!({
+        "pane_id": {"Terminal": 1}, "tab_id": 0, "tab_name": "remote tab", "pane_title": "remote shell",
+        "attention": {"status":"NeedsYou", "source":null, "text":"Continue the deploy?",
+            "detail": {"kind":null,"progress":null,"app":null,"title":null,"body":null,
+                "exit_code":null,"duration_ms":null,"command":null},
+            "since_ms":1,"changed_ms":1,"seen":false,"muted":null,"ignore_output":false,
+            "watched":false,"from_watch":false,"remembered":null}
+    });
+    Json(json!({"read_only":false,"sessions":[["B-main",{
+        "status":"NeedsYou", "counts":{"needs_you":1,"failed":0,"done":0,"working":0,
+            "quiet":0,"new_output":0,"muted":0},"muted":false,"top":item,"items":[item]
+    }]]}))
+    .into_response()
+}
+
+async fn terminal(
+    Path(session): Path<String>,
+    State(state): State<Shared>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if session != REMOTE {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    state.lock().unwrap().terminal_queries.push(query);
+    ws.on_upgrade(move |socket| terminal_socket(socket, state))
+}
+
+async fn terminal_socket(mut socket: WebSocket, state: Shared) {
+    if socket
+        .send(Message::Binary(
+            format!("\x1b[2J\x1b[H{OUTPUT}").into_bytes().into(),
+        ))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    while let Some(Ok(message)) = socket.next().await {
+        if let Message::Binary(bytes) = message {
+            state
+                .lock()
+                .unwrap()
+                .terminal_input
+                .extend_from_slice(&bytes);
+            // A peer may close its session at any time. The terminal client must
+            // use its saved way back, including when connected a second time.
+            if bytes
+                .windows(b"disconnect".len())
+                .any(|part| part == b"disconnect")
+            {
+                let _ = socket.send(Message::Close(None)).await;
+                return;
+            }
+            if socket.send(Message::Binary(bytes)).await.is_err() {
+                return;
+            }
         }
-        std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("the web server did not come up at {}", url);
+}
+
+async fn control(
+    State(state): State<Shared>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    state.lock().unwrap().control_queries.push(query);
+    ws.on_upgrade(move |mut socket| async move {
+        let _ = socket
+            .send(Message::Text(r#"{"type":"QueryTerminalSize"}"#.into()))
+            .await;
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Text(text) = message {
+                match serde_json::from_str(&text) {
+                    Ok(message) => state.lock().unwrap().control_messages.push(message),
+                    Err(error) => state.lock().unwrap().failures.push(error.to_string()),
+                }
+            }
+        }
+    })
+}
+
+async fn mirror(State(state): State<Shared>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if !authenticated(&headers, &state) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    ws.on_upgrade(move |mut socket| async move {
+        use zellij_utils::pane_mirror::{MirrorInput, SourceMessage, ViewerMessage};
+        use zellij_utils::structured_render::{FrameBuilder, WireCell};
+        let Some(Ok(Message::Binary(bytes))) = socket.next().await else {
+            return;
+        };
+        let ViewerMessage::Attach(attach) = ViewerMessage::decode(&bytes).unwrap() else {
+            panic!("first mirror request must attach")
+        };
+        assert_eq!(attach.version, 1);
+        assert_eq!(
+            attach.target_pane_id,
+            zellij_utils::data::PaneId::Terminal(1)
+        );
+        let cols = attach.viewer_size.cols.max(PREVIEW.len()).min(1000);
+        let rows = attach.viewer_size.rows.clamp(1, 500);
+        let attached = SourceMessage::Attached {
+            version: 1,
+            capabilities: vec![
+                "structured-frame".to_owned(),
+                "bytes".to_owned(),
+                "key".to_owned(),
+            ],
+            pane_size: Size { cols, rows },
+        };
+        let _ = socket.send(Message::Binary(attached.encode().into())).await;
+        let mut frame = FrameBuilder::new(cols as u16, rows as u16, 0);
+        frame.set_full_repaint(true);
+        frame.set_clear(true);
+        let cells: Vec<_> = PREVIEW
+            .chars()
+            .map(|ch| WireCell {
+                ch: ch as u32,
+                ..Default::default()
+            })
+            .collect();
+        frame.push_row(0, 0, &cells);
+        let frame = SourceMessage::Frame {
+            frame: frame.finish(),
+            alternate_screen: false,
+        };
+        let _ = socket.send(Message::Binary(frame.encode().into())).await;
+        while let Some(Ok(Message::Binary(bytes))) = socket.next().await {
+            match ViewerMessage::decode(&bytes).unwrap() {
+                ViewerMessage::Input(MirrorInput::Bytes(bytes) | MirrorInput::Paste(bytes)) => {
+                    state.lock().unwrap().mirror_input.extend(bytes)
+                },
+                ViewerMessage::Input(MirrorInput::Key { raw_bytes, .. }) => {
+                    state.lock().unwrap().mirror_input.extend(raw_bytes)
+                },
+                ViewerMessage::Detach => return,
+                _ => {},
+            }
+        }
+    })
+}
+
+impl ExternalRemote {
+    fn new() -> Self {
+        zellij_integration_tests::test_env::init();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let observed = Shared::default();
+        let app = Router::new()
+            .route("/info/version", get(|| async { "0.47.0" }))
+            .route("/command/login", post(login))
+            .route("/session", post(new_client))
+            .route("/session-list", get(sessions))
+            .route("/attention", get(attention))
+            .route("/ws/terminal/{session}", get(terminal))
+            .route("/ws/control", get(control))
+            .route("/ws/mirror/{session}", get(mirror))
+            .with_state(observed.clone());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let _guard = runtime.enter();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
+        drop(_guard);
+        Self {
+            url,
+            observed,
+            _runtime: runtime,
+        }
+    }
+
+    fn save_login(&self) {
+        let prepared =
+            zellij_utils::remote_servers::prepare_server(&self.url, None, false).unwrap();
+        zellij_utils::remote_servers::finish_server(&prepared, MACHINE, LOGIN_TOKEN, true).unwrap();
+        assert_eq!(
+            zellij_utils::remote_session_tokens::get_session_token(&self.url)
+                .unwrap()
+                .as_deref(),
+            Some(SESSION_TOKEN)
+        );
+    }
+
+    fn assert_no_failures(&self) {
+        let failures = self.observed.lock().unwrap().failures.clone();
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+}
+
+impl Drop for ExternalRemote {
+    fn drop(&mut self) {
+        let _ = zellij_utils::remote_servers::forget_server(&self.url);
+    }
 }
 
 fn start_home() -> TestSession {
@@ -79,396 +341,274 @@ fn start_home() -> TestSession {
         .with_config(ATTENTION_CONFIG)
         .start();
     zellij.expect_pty_spawn().output(b"$ ");
-    zellij.wait_until("the home session is drawn", |grid_snapshot| {
-        grid_snapshot.contains(&format!("Zellij ({})", HOME))
+    zellij.wait_until("the home session is drawn", |grid| {
+        grid.contains(&format!("Tessera ({HOME})"))
     });
     zellij
 }
 
 fn remote_key() -> String {
-    format!("{}/{}", MACHINE, REMOTE)
-}
-
-fn open_the_remote_session_from_the_sessions_list(zellij: &TestSession) {
-    show_the_sessions_list(zellij);
-    zellij.send_stdin(remote_key().as_bytes());
-    zellij.wait_until(
-        "the search finds only the remote session",
-        |grid_snapshot| grid_snapshot.contains(&format!("Session: {}", remote_key())),
-    );
-    zellij.send_stdin(&keys::DOWN);
-    zellij.wait_until("the remote session is previewed", |grid_snapshot| {
-        grid_snapshot.contains(&format!("┌ {}", REMOTE))
-            || grid_snapshot.contains(&format!("┌ {}", remote_key()))
-    });
-    zellij.send_stdin(&keys::ENTER);
+    format!("{MACHINE}/{REMOTE}")
 }
 
 fn show_the_sessions_list(zellij: &TestSession) {
     zellij.send_stdin(&keys::INBOX_KEY);
-    let opened = zellij.wait_until("the session manager shows a tab", |grid_snapshot| {
-        grid_snapshot.contains(SESSIONS_HELP) || grid_snapshot.contains("Nothing in the inbox")
+    let opened = zellij.wait_until("the session manager shows a tab", |grid| {
+        grid.contains(SESSIONS_HELP) || grid.contains("Nothing in the inbox")
     });
     if !opened.contains(SESSIONS_HELP) {
         zellij.send_stdin(&keys::TAB);
     }
     zellij.wait_until_quiet_for_up_to(
-        "the sessions list shows the remote session",
+        "the sessions list shows the external session",
         REMOTE_POLLING_QUIET,
-        |grid_snapshot| grid_snapshot.contains("Session:") && grid_snapshot.contains(&remote_key()),
+        |grid| grid.contains("Session:") && grid.contains(&remote_key()),
     );
 }
 
-fn follow_into_the_remote_session(zellij: &mut TestSession) {
-    let target = zellij.follow_switch_with(|fake_client_os_api, target| {
-        zellij_client::start_remote_client_switch(Box::new(fake_client_os_api), &target, None)
+fn open_remote(zellij: &mut TestSession) {
+    show_the_sessions_list(zellij);
+    zellij.send_stdin(remote_key().as_bytes());
+    zellij.wait_until("search finds the external session", |grid| {
+        grid.contains(&format!("Session: {}", remote_key()))
+    });
+    zellij.send_stdin(&keys::DOWN);
+    zellij.wait_until("the external session is previewed", |grid| {
+        grid.contains(REMOTE)
+    });
+    zellij.send_stdin(&keys::ENTER);
+    let target = zellij.follow_switch_with(|os, target| {
+        zellij_client::start_remote_client_switch(Box::new(os), &target, None)
             .ok()
             .flatten()
     });
     assert_eq!(target.name.as_deref(), Some(REMOTE));
-    assert!(
-        target.remote_url.is_some(),
-        "the switch went to a local session"
-    );
-    zellij.wait_until(
-        "the remote session shows where the client came from",
-        |grid_snapshot| {
-            grid_snapshot.contains(&format!("Zellij ({})", REMOTE))
-                && grid_snapshot.contains(&format!("↩ {} on", HOME))
-        },
-    );
-}
-
-fn follow_back_home(zellij: &mut TestSession) {
-    zellij.follow_switch_back_here();
-    zellij.wait_until("the client is back home", |grid_snapshot| {
-        grid_snapshot.contains(&format!("Zellij ({})", HOME))
+    assert!(target.remote_url.is_some());
+    zellij.wait_until("the external terminal output is drawn", |grid| {
+        grid.contains(OUTPUT)
     });
 }
 
-fn sgr_left_click(column: usize, line: usize) -> Vec<u8> {
-    format!(
-        "\u{1b}[<0;{};{}M\u{1b}[<0;{};{}m",
-        column, line, column, line
-    )
-    .into_bytes()
-}
-
 #[test]
-fn switching_to_a_remote_session_and_toggling_back_and_forth_with_the_history_keys() {
-    let remote = start_remote_machine();
+fn external_session_switch_returns_home_and_can_be_opened_again() {
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let remote = ExternalRemote::new();
+    remote.save_login();
     let mut zellij = start_home();
-
-    open_the_remote_session_from_the_sessions_list(&zellij);
-    follow_into_the_remote_session(&mut zellij);
+    open_remote(&mut zellij);
+    zellij.send_stdin(b"typed at external peer");
+    zellij.wait_until("the external peer echoes input", |grid| {
+        grid.contains("typed at external peer")
+    });
+    wait_for(
+        "the initial terminal resize reaches the control socket",
+        || !remote.observed.lock().unwrap().control_messages.is_empty(),
+    );
+    zellij.send_stdin(b"disconnect");
+    zellij.follow_switch_back_here();
+    zellij.wait_until("the client returns home", |grid| {
+        grid.contains(&format!("Tessera ({HOME})"))
+    });
 
     zellij.send_stdin(&keys::ctrl('o'));
-    zellij.wait_until("session mode offers the way home", |grid_snapshot| {
-        grid_snapshot.contains("SESSION")
-            && (grid_snapshot.contains(&format!("back to {}", HOME))
-                || grid_snapshot.contains("Back"))
+    zellij.wait_until("session mode offers the external session", |grid| {
+        grid.contains("SESSION") && (grid.contains(REMOTE) || grid.contains("Back"))
     });
     zellij.send_stdin(&keys::TAB);
-    follow_back_home(&mut zellij);
-
-    zellij.send_stdin(&keys::ctrl('o'));
-    zellij.wait_until("session mode offers the remote session", |grid_snapshot| {
-        grid_snapshot.contains("SESSION")
-            && (grid_snapshot.contains(&format!("back to {}", REMOTE))
-                || grid_snapshot.contains("Back"))
+    let target = zellij.follow_switch_with(|os, target| {
+        zellij_client::start_remote_client_switch(Box::new(os), &target, None)
+            .ok()
+            .flatten()
     });
-    zellij.send_stdin(&keys::TAB);
-    follow_into_the_remote_session(&mut zellij);
-
-    let grid_snapshot = zellij.snapshot();
-    let (column, line) = grid_snapshot
-        .position_of("↩")
-        .expect("the indicator shows the way home");
-    zellij.send_stdin(&sgr_left_click(column + 1, line + 1));
-    follow_back_home(&mut zellij);
-
-    assert_eq!(remote.session.session_name(), REMOTE);
+    assert_eq!(target.name.as_deref(), Some(REMOTE));
+    zellij.wait_until("the external terminal reconnects", |grid| {
+        grid.contains(OUTPUT)
+    });
+    zellij.send_stdin(b"disconnect");
+    zellij.follow_switch_back_here();
+    zellij.wait_until("the reconnected client returns home", |grid| {
+        grid.contains(&format!("Tessera ({HOME})"))
+    });
     zellij.quit();
+
+    let observed = remote.observed.lock().unwrap();
+    assert_eq!(
+        observed.login_requests,
+        vec![json!({"auth_token": LOGIN_TOKEN, "remember_me": true})]
+    );
+    assert_eq!(observed.session_requests, vec![REMOTE, REMOTE]);
+    assert_eq!(observed.terminal_queries.len(), 2);
+    assert_eq!(observed.control_queries.len(), 2);
+    for (index, query) in observed.terminal_queries.iter().enumerate() {
+        assert_eq!(
+            query.get("web_client_id"),
+            Some(&format!("external-client-{}", index + 1))
+        );
+        assert_eq!(
+            query.get("web_client_id"),
+            observed.control_queries[index].get("web_client_id")
+        );
+        assert_eq!(query.get("rows").map(String::as_str), Some("40"));
+        assert_eq!(query.get("cols").map(String::as_str), Some("140"));
+        assert!(query.get("came_from").unwrap().starts_with(HOME));
+    }
+    assert!(observed.control_messages.iter().any(
+        |message| message["payload"] == json!({"type":"TerminalResize", "rows":40, "cols":140})
+    ));
+    assert!(observed
+        .terminal_input
+        .windows(b"typed at external peer".len())
+        .any(|bytes| bytes == b"typed at external peer"));
+    drop(observed);
+    remote.assert_no_failures();
 }
 
 #[test]
-fn remote_sessions_are_counted_and_their_machine_is_set_apart_in_the_sessions_list() {
-    let _remote = start_remote_machine();
+fn external_sessions_are_counted_and_the_machine_is_coloured_separately() {
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let remote = ExternalRemote::new();
+    remote.save_login();
     let mut zellij = start_home();
     show_the_sessions_list(&zellij);
-    let grid_snapshot = zellij.wait_until_quiet_for_up_to(
-        "both machines' sessions are counted",
+    let grid = zellij.wait_until_quiet_for_up_to(
+        "local and external sessions are counted",
         REMOTE_POLLING_QUIET,
-        |grid_snapshot| grid_snapshot.contains("Sessions (3)"),
+        |grid| grid.contains("Sessions (2)"),
     );
-    let (column, line) = grid_snapshot.position_of(&remote_key()).unwrap();
-    let machine = grid_snapshot.cell_foreground(column, line);
-    let session = grid_snapshot.cell_foreground(column + MACHINE.len() + 1, line);
+    let (column, line) = grid.position_of(&remote_key()).unwrap();
     assert_ne!(
-        machine, session,
-        "the machine name is coloured apart from the session name"
+        grid.cell_foreground(column, line),
+        grid.cell_foreground(column + MACHINE.len() + 1, line)
     );
     zellij.quit();
+    remote.assert_no_failures();
 }
 
 #[test]
-fn detaching_inside_the_remote_session_returns_to_the_session_it_was_opened_from() {
-    let _remote = start_remote_machine();
-    let mut zellij = start_home();
-    open_the_remote_session_from_the_sessions_list(&zellij);
-    follow_into_the_remote_session(&mut zellij);
-    zellij.send_stdin(&keys::ctrl('o'));
-    zellij.wait_until("session mode", |grid_snapshot| {
-        grid_snapshot.contains("SESSION")
-    });
-    zellij.send_stdin(&keys::key('d'));
-    follow_back_home(&mut zellij);
-    zellij.quit();
-}
-
-const QUESTION: &str = "Continue the deploy?";
-const REMOTE_PANE_TEXT: &str = "deploying to production";
-
-fn start_web_server_for_this_machine() -> tokio::runtime::Runtime {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    runtime.spawn(zellij_client::web_client::serve_web_client(
-        zellij_utils::input::config::Config::default(),
-        zellij_utils::input::options::Options::default(),
-        Some(zellij_integration_tests::test_env::write_config(
-            "shared-web-server",
-            &remote_config(),
-        )),
-        listener,
-        None,
-        None,
-        None,
-        address.ip(),
-        address.port(),
-    ));
-    wait_for_web_server(&format!("http://127.0.0.1:{}", address.port()));
-    runtime
-}
-
-fn share_this_machine_and_copy_the_connection_line(machine: &TestSession) -> String {
-    machine.send_stdin(&keys::INBOX_KEY);
-    machine.wait_until("the session manager opens", |grid_snapshot| {
-        grid_snapshot.contains("Sessions (")
-    });
-    machine.send_stdin(&keys::ctrl('e'));
-    machine.wait_until("the remote machines dialog opens", |grid_snapshot| {
-        grid_snapshot.contains("Share this machine")
-    });
-    machine.send_stdin(&keys::DOWN);
-    machine.wait_until("the share page says the web server runs", |grid_snapshot| {
-        grid_snapshot.contains("● running") && grid_snapshot.contains("+ New login token")
-    });
-    machine.send_stdin(&keys::RIGHT);
-    machine.send_stdin(&keys::DOWN);
-    machine.wait_until("the new token row is selected", |grid_snapshot| {
-        grid_snapshot.contains("<Enter> - make token")
-    });
-    machine.send_stdin(&keys::ENTER);
-    machine.wait_until("the token is named first", |grid_snapshot| {
-        grid_snapshot.contains("[ Create ]")
-    });
-    machine.send_stdin(HOME.as_bytes());
-    machine.send_stdin(&keys::ENTER);
-    let shown = machine.wait_until(
-        "the token and its connection line are shown",
-        |grid_snapshot| {
-            grid_snapshot.contains("Login token created")
-                && grid_snapshot.contains("zellij-remote ")
-        },
-    );
-    let line = shown
-        .lines()
-        .into_iter()
-        .find_map(|line| {
-            line.find("zellij-remote ")
-                .map(|at| line[at..].trim().trim_end_matches('│').trim().to_owned())
-        })
-        .expect("no connection line on screen");
-    machine.send_stdin(&keys::ESC_KEY);
-    machine.wait_until("the token is dismissed", |grid_snapshot| {
-        !grid_snapshot.contains("Login token created")
-    });
-    machine.send_stdin(&keys::ESC_KEY);
-    machine.wait_until("the dialog closes", |grid_snapshot| {
-        !grid_snapshot.contains("Share this machine")
-    });
-    machine.send_stdin(&keys::INBOX_KEY);
-    machine.wait_until("the session manager closes", |grid_snapshot| {
-        !grid_snapshot.contains("Sessions (")
-    });
-    line
-}
-
-fn add_the_other_machine_with_its_connection_line(zellij: &TestSession, line: &str) {
-    zellij.send_stdin(&keys::INBOX_KEY);
-    zellij.wait_until("the session manager opens", |grid_snapshot| {
-        grid_snapshot.contains("Sessions (")
-    });
-    zellij.send_stdin(&keys::ctrl('e'));
-    zellij.wait_until("the remote servers page opens", |grid_snapshot| {
-        grid_snapshot.contains("+ Add a server…") && grid_snapshot.contains("<→> - open")
-    });
-    zellij.send_stdin(&keys::RIGHT);
-    zellij.send_stdin(&keys::ENTER);
-    zellij.wait_until("the add form opens", |grid_snapshot| {
-        grid_snapshot.contains("Add a remote server")
-    });
-    let mut paste = keys::BRACKETED_PASTE_START.to_vec();
-    paste.extend_from_slice(line.as_bytes());
-    paste.extend_from_slice(&keys::BRACKETED_PASTE_END);
-    zellij.send_stdin(&paste);
-    zellij.wait_until("the pasted line fills address and token", |grid_snapshot| {
-        grid_snapshot.contains("http://127.0.0.1:") && grid_snapshot.contains("A short name shown")
-    });
-    zellij.send_stdin(MACHINE.as_bytes());
-    zellij.send_stdin(&keys::ENTER);
-    zellij.send_stdin(&keys::ENTER);
-    zellij.wait_until("the server is added and online", |grid_snapshot| {
-        !grid_snapshot.contains("Add a remote server")
-            && grid_snapshot.contains(MACHINE)
-            && grid_snapshot.contains("● online")
-    });
-    zellij.send_stdin(&keys::ESC_KEY);
-    zellij.wait_until("the dialog closes", |grid_snapshot| {
-        !grid_snapshot.contains("Remote servers (")
-    });
-}
-
-#[test]
-fn a_shared_machine_is_added_its_notification_previewed_typed_into_and_switched_to() {
-    let _web_server = start_web_server_for_this_machine();
-    let mut machine = TestRunner::new(SIZE)
-        .with_session_name(REMOTE)
-        .with_config(&remote_config())
-        .skip_concurrency_slot()
-        .start();
-    let remote_terminal = machine.expect_pty_spawn();
-    remote_terminal.output(format!("$ {}\r\n", REMOTE_PANE_TEXT).as_bytes());
-    machine.wait_until("the shared machine is drawn", |grid_snapshot| {
-        grid_snapshot.contains(REMOTE_PANE_TEXT)
-    });
-    let line = share_this_machine_and_copy_the_connection_line(&machine);
-
-    let mut zellij = start_home();
-    add_the_other_machine_with_its_connection_line(&zellij, &line);
-
-    remote_terminal.output(
-        format!(
-            "\u{1b}]7501;state=blocked:kind=question:msg={}\u{7}",
-            base64_of(QUESTION)
+fn remote_login_creates_both_sockets_and_saved_credentials_reconnect_without_login() {
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let remote = ExternalRemote::new();
+    let session_url = format!("{}/{REMOTE}", remote.url);
+    for token in [Some(LOGIN_TOKEN.to_owned()), None] {
+        let mut sockets = zellij_client::remote_attach::attach_to_remote_session(
+            remote._runtime.handle().clone(),
+            &session_url,
+            zellij_client::remote_attach::RemoteAttachOptions {
+                token,
+                remember: true,
+                forget: false,
+                ca_cert: None,
+                insecure: false,
+                prompting: zellij_client::remote_attach::Prompting::Never,
+            },
+            zellij_client::remote_attach::ClientDeclaration {
+                size: Some(SIZE),
+                ..Default::default()
+            },
         )
-        .as_bytes(),
-    );
-    let reached = zellij.wait_until_quiet_for_up_to(
-        "the notification reaches this machine",
-        REMOTE_POLLING_QUIET,
-        |grid_snapshot| {
-            grid_snapshot.contains(&format!("● {}", remote_key()))
-                || grid_snapshot.contains(&format!("● {}:", MACHINE))
-        },
-    );
-    if reached.contains(SESSIONS_HELP) {
-        zellij.send_stdin(&keys::TAB);
+        .unwrap();
+        remote._runtime.block_on(async {
+            let frame = tokio::time::timeout(Duration::from_secs(5), sockets.terminal_ws.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(frame
+                .into_data()
+                .windows(OUTPUT.len())
+                .any(|part| part == OUTPUT.as_bytes()));
+            sockets
+                .terminal_ws
+                .send(tokio_tungstenite::tungstenite::Message::Binary(
+                    b"wire echo".to_vec().into(),
+                ))
+                .await
+                .unwrap();
+            let echoed = tokio::time::timeout(Duration::from_secs(5), sockets.terminal_ws.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(echoed.into_data().as_ref(), b"wire echo");
+            let control = tokio::time::timeout(Duration::from_secs(5), sockets.control_ws.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                control.into_text().unwrap(),
+                r#"{"type":"QueryTerminalSize"}"#
+            );
+            let _ = sockets.terminal_ws.close(None).await;
+            let _ = sockets.control_ws.close(None).await;
+        });
     }
-    zellij.wait_until_quiet_for_up_to(
-        "the other machine's notification is in the inbox with its pane live beside it",
-        REMOTE_POLLING_QUIET,
-        |grid_snapshot| {
-            grid_snapshot.contains(QUESTION)
-                && grid_snapshot.contains(REMOTE)
-                && grid_snapshot.contains(REMOTE_PANE_TEXT)
-        },
-    );
+    let observed = remote.observed.lock().unwrap();
+    assert_eq!(observed.login_requests.len(), 1);
+    assert_eq!(observed.session_requests, vec![REMOTE, REMOTE]);
+    assert_eq!(observed.terminal_queries.len(), 2);
+    assert_eq!(observed.control_queries.len(), 2);
+    drop(observed);
+    assert!(zellij_utils::remote_http::create_web_client(
+        &remote.url,
+        &Trust::System,
+        "wrong-session-token",
+        REMOTE,
+        false,
+        "terminal"
+    )
+    .is_err());
+    // The final negative request intentionally lacked the accepted credential.
+    assert_eq!(remote.observed.lock().unwrap().failures.len(), 1);
+}
 
-    select_the_other_machines_item(&zellij);
+#[test]
+fn external_notification_is_previewed_typed_into_and_switched_to() {
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let remote = ExternalRemote::new();
+    remote.observed.lock().unwrap().attention_enabled = true;
+    remote.save_login();
+    let mut zellij = start_home();
+    zellij_integration_tests::inbox::open_inbox(&zellij);
+    zellij.wait_until_quiet_for_up_to(
+        "the external notification and pane preview arrive",
+        REMOTE_POLLING_QUIET,
+        |grid| grid.contains(QUESTION) && grid.contains(PREVIEW) && grid.contains("Remote (1)"),
+    );
     zellij.send_stdin(&keys::ALT_ENTER);
-    zellij.wait_until("typing into the remote pane", |grid_snapshot| {
-        grid_snapshot.contains(zellij_integration_tests::inbox::TYPING_INTO)
+    zellij.wait_until("typing into the external preview", |grid| {
+        grid.contains(zellij_integration_tests::inbox::TYPING_INTO)
     });
     zellij.send_stdin(b"yes");
-    remote_terminal.wait_for_stdin("the typed text reaches the remote pane", |stdin| {
-        stdin.windows(3).any(|window| window == b"yes")
+    wait_for("typed input reaches the external mirror socket", || {
+        remote
+            .observed
+            .lock()
+            .unwrap()
+            .mirror_input
+            .windows(3)
+            .any(|bytes| bytes == b"yes")
     });
-    see_this_machine_connected_on_the_other_one(&machine);
     zellij.send_stdin(&keys::INBOX_KEY);
-    zellij.wait_until("typing stops", |grid_snapshot| {
-        grid_snapshot.contains(zellij_integration_tests::inbox::GO_KEY)
+    zellij.wait_until("typing stops", |grid| {
+        grid.contains(zellij_integration_tests::inbox::GO_KEY)
     });
-
     zellij.send_stdin(&keys::ENTER);
-    follow_into_the_remote_session(&mut zellij);
-    zellij.quit();
-    machine.quit();
-}
-
-const REMOTE_POLLING_QUIET: Duration = Duration::from_secs(30);
-
-fn select_the_other_machines_item(zellij: &TestSession) {
-    let remote_item = format!("● {}:", MACHINE);
-    let local_item = format!("● {} ", REMOTE);
-    let shown = zellij.snapshot();
-    if !row_is_selected(&shown, &remote_item) {
-        let line_of = |needle: &str| shown.position_of(needle).map(|(_, line)| line);
-        let below = line_of(&remote_item) > line_of(&local_item);
-        zellij.send_stdin(if below { &keys::DOWN } else { &keys::UP });
-    }
-    zellij.wait_until("the other machine's item is selected", |grid_snapshot| {
-        row_is_selected(grid_snapshot, &remote_item)
+    let target = zellij.follow_switch_with(|os, target| {
+        zellij_client::start_remote_client_switch(Box::new(os), &target, None)
+            .ok()
+            .flatten()
     });
-}
-
-fn row_is_selected(grid_snapshot: &zellij_integration_tests::GridSnapshot, needle: &str) -> bool {
-    grid_snapshot
-        .position_of(needle)
-        .map(|(column, line)| {
-            !matches!(
-                grid_snapshot.cell_style(column + 3, line).background,
-                None | Some(zellij_integration_tests::AnsiCode::Reset)
-            )
-        })
-        .unwrap_or(false)
-}
-
-fn see_this_machine_connected_on_the_other_one(machine: &TestSession) {
-    machine.send_stdin(&keys::INBOX_KEY);
-    machine.wait_until("the session manager opens", |grid_snapshot| {
-        grid_snapshot.contains("Sessions (")
+    assert_eq!(target.name.as_deref(), Some(REMOTE));
+    zellij.wait_until("the external terminal is drawn", |grid| {
+        grid.contains(OUTPUT)
     });
-    machine.send_stdin(&keys::ctrl('e'));
-    machine.wait_until("the remote machines dialog opens", |grid_snapshot| {
-        grid_snapshot.contains("Connected machines (")
-    });
-    machine.send_stdin(&keys::DOWN);
-    machine.send_stdin(&keys::DOWN);
-    machine.wait_until(
-        "the live view from this machine is one of its connections",
-        |grid_snapshot| {
-            grid_snapshot.contains(HOME)
-                && grid_snapshot.contains(" connection")
-                && !grid_snapshot.contains("not connected")
-        },
+    zellij.send_stdin(b"disconnect");
+    zellij.follow_switch_back_here();
+    zellij.wait_until(
+        "the client returns from the external notification",
+        |grid| grid.contains(&format!("Tessera ({HOME})")),
     );
-    machine.send_stdin(&keys::ESC_KEY);
-    machine.wait_until("the dialog closes", |grid_snapshot| {
-        !grid_snapshot.contains("Connected machines (")
-    });
-    machine.send_stdin(&keys::INBOX_KEY);
-    machine.wait_until("the session manager closes", |grid_snapshot| {
-        !grid_snapshot.contains("Sessions (")
-    });
-}
-
-fn base64_of(text: &str) -> String {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD.encode(text)
+    zellij.quit();
+    remote.assert_no_failures();
 }

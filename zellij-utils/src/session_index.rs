@@ -1160,9 +1160,7 @@ pub fn running_session_names_in(
                 .unwrap_or(false)
         })
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| {
-            name != "web_server_bus" && !name.ends_with("-reply") && !name.starts_with('.')
-        })
+        .filter(|name| !name.ends_with("-reply") && !name.starts_with('.'))
         .map(|id| names_by_id.get(&id).cloned().unwrap_or(id))
         .collect()
 }

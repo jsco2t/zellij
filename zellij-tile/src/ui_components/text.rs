@@ -8,7 +8,7 @@ pub const CUSTOM_COLOR_MARK: usize = 1 << 30;
 
 // A link travels as its own index level (from CUSTOM_COLOR_LEVEL up), whose
 // first entry is this mark followed by the URL in hex. Older versions of
-// Zellij skip entries that aren't numbers, so they show the text unlinked.
+// Tessera skip entries that aren't numbers, so they show the text unlinked.
 const LINK_MARK: char = 'l';
 const ATTRIBUTE_MARK: char = 's';
 
@@ -104,9 +104,9 @@ impl Text {
     pub fn dim_indices(mut self, mut indices: Vec<usize>) -> Self {
         const DIM_LEVEL: usize = 4;
         self.pad_indices(DIM_LEVEL);
-        self.indices
-            .get_mut(DIM_LEVEL)
-            .map(|i| i.append(&mut indices));
+        if let Some(i) = self.indices.get_mut(DIM_LEVEL) {
+            i.append(&mut indices)
+        }
         self
     }
     pub fn dim_range<R: RangeBounds<usize>>(mut self, indices: R) -> Self {
@@ -123,9 +123,9 @@ impl Text {
             Bound::Excluded(s) => *s,
         };
         let indices = start..end;
-        self.indices
-            .get_mut(DIM_LEVEL)
-            .map(|i| i.append(&mut indices.into_iter().collect()));
+        if let Some(i) = self.indices.get_mut(DIM_LEVEL) {
+            i.append(&mut indices.into_iter().collect())
+        }
         self
     }
     pub fn dim_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
@@ -141,9 +141,9 @@ impl Text {
     pub fn unbold_indices(mut self, mut indices: Vec<usize>) -> Self {
         const UNBOLD_LEVEL: usize = 5;
         self.pad_indices(UNBOLD_LEVEL);
-        self.indices
-            .get_mut(UNBOLD_LEVEL)
-            .map(|i| i.append(&mut indices));
+        if let Some(i) = self.indices.get_mut(UNBOLD_LEVEL) {
+            i.append(&mut indices)
+        }
         self
     }
     pub fn unbold_range<R: RangeBounds<usize>>(mut self, indices: R) -> Self {
@@ -160,9 +160,9 @@ impl Text {
             Bound::Excluded(s) => *s,
         };
         let indices = start..end;
-        self.indices
-            .get_mut(UNBOLD_LEVEL)
-            .map(|i| i.append(&mut indices.into_iter().collect()));
+        if let Some(i) = self.indices.get_mut(UNBOLD_LEVEL) {
+            i.append(&mut indices.into_iter().collect())
+        }
         self
     }
     pub fn unbold_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
@@ -190,9 +190,9 @@ impl Text {
     pub fn error_color_indices(mut self, mut indices: Vec<usize>) -> Self {
         const ERROR_COLOR_LEVEL: usize = 6;
         self.pad_indices(ERROR_COLOR_LEVEL);
-        self.indices
-            .get_mut(ERROR_COLOR_LEVEL)
-            .map(|i| i.append(&mut indices));
+        if let Some(i) = self.indices.get_mut(ERROR_COLOR_LEVEL) {
+            i.append(&mut indices)
+        }
         self
     }
     pub fn error_color_range<R: RangeBounds<usize>>(mut self, indices: R) -> Self {
@@ -209,9 +209,9 @@ impl Text {
             Bound::Excluded(s) => *s,
         };
         let indices = start..end;
-        self.indices
-            .get_mut(ERROR_COLOR_LEVEL)
-            .map(|i| i.append(&mut indices.into_iter().collect()));
+        if let Some(i) = self.indices.get_mut(ERROR_COLOR_LEVEL) {
+            i.append(&mut indices.into_iter().collect())
+        }
         self
     }
     pub fn error_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
@@ -248,9 +248,9 @@ impl Text {
     pub fn success_color_indices(mut self, mut indices: Vec<usize>) -> Self {
         const SUCCESS_COLOR_LEVEL: usize = 7;
         self.pad_indices(SUCCESS_COLOR_LEVEL);
-        self.indices
-            .get_mut(SUCCESS_COLOR_LEVEL)
-            .map(|i| i.append(&mut indices));
+        if let Some(i) = self.indices.get_mut(SUCCESS_COLOR_LEVEL) {
+            i.append(&mut indices)
+        }
         self
     }
     pub fn success_color_range<R: RangeBounds<usize>>(mut self, indices: R) -> Self {
@@ -267,9 +267,9 @@ impl Text {
             Bound::Excluded(s) => *s,
         };
         let indices = start..end;
-        self.indices
-            .get_mut(SUCCESS_COLOR_LEVEL)
-            .map(|i| i.append(&mut indices.into_iter().collect()));
+        if let Some(i) = self.indices.get_mut(SUCCESS_COLOR_LEVEL) {
+            i.append(&mut indices.into_iter().collect())
+        }
         self
     }
     pub fn success_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
@@ -305,9 +305,9 @@ impl Text {
     }
     pub fn color_indices(mut self, index_level: usize, mut indices: Vec<usize>) -> Self {
         self.pad_indices(index_level);
-        self.indices
-            .get_mut(index_level)
-            .map(|i| i.append(&mut indices));
+        if let Some(i) = self.indices.get_mut(index_level) {
+            i.append(&mut indices)
+        }
         self
     }
     pub fn rgb_color_range<R: RangeBounds<usize>>(mut self, rgb: [u8; 3], indices: R) -> Self {
@@ -344,9 +344,9 @@ impl Text {
             Bound::Excluded(s) => *s,
         };
         let indices = start..end;
-        self.indices
-            .get_mut(index_level)
-            .map(|i| i.append(&mut indices.into_iter().collect()));
+        if let Some(i) = self.indices.get_mut(index_level) {
+            i.append(&mut indices.into_iter().collect())
+        }
         self
     }
 
@@ -385,7 +385,7 @@ impl Text {
     }
 
     /// Make the characters at these positions a link to `url`. The terminal
-    /// showing Zellij opens it, usually with Ctrl+click or Shift+click.
+    /// showing Tessera opens it, usually with Ctrl+click or Shift+click.
     /// Linking doesn't change how the text looks; style it as usual.
     pub fn link_indices<U: Into<String>>(mut self, url: U, indices: Vec<usize>) -> Self {
         let level = self.link_level(url.into());
@@ -901,7 +901,7 @@ impl Text {
 }
 
 pub fn print_text(text: Text) {
-    print!("\u{1b}Pztext;{}\u{1b}\\", text.serialize())
+    crate::component_print!("\u{1b}Pztext;{}\u{1b}\\", text.serialize())
 }
 
 pub fn print_text_with_coordinates(
@@ -913,7 +913,7 @@ pub fn print_text_with_coordinates(
 ) {
     let width = width.map(|w| w.to_string()).unwrap_or_default();
     let height = height.map(|h| h.to_string()).unwrap_or_default();
-    print!(
+    crate::component_print!(
         "\u{1b}Pztext;{}/{}/{}/{};{}\u{1b}\\",
         x,
         y,

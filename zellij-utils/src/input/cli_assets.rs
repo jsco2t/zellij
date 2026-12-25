@@ -51,13 +51,7 @@ pub fn desktop_display_env(
     )
 }
 
-pub fn client_location(
-    host_terminal_env: &BTreeMap<String, String>,
-    is_web_client: bool,
-) -> Option<String> {
-    if is_web_client {
-        return Some("through the web server".to_owned());
-    }
+pub fn client_location(host_terminal_env: &BTreeMap<String, String>) -> Option<String> {
     if host_terminal_env.contains_key(DESKTOP_TERMINAL_ENV_KEY) {
         return None;
     }
@@ -111,8 +105,7 @@ impl CliAssets {
             } else if let Some(ref path) = self.config_file_path {
                 let default_config =
                     Config::from_default_assets().unwrap_or_else(|_| Default::default());
-                Config::from_path(path, Some(default_config.clone()))
-                    .unwrap_or_else(|_| default_config)
+                Config::from_path(path, Some(default_config.clone())).unwrap_or(default_config)
             } else {
                 Config::from_default_assets().unwrap_or_else(|_| Default::default())
             }
@@ -145,7 +138,6 @@ impl CliAssets {
                     .ok()
             })
         }
-        .map(|(layout, config)| (layout, config))
         .unwrap_or_else(|| (Layout::default_layout_asset(), config));
 
         if self.force_run_layout_commands {
@@ -209,13 +201,9 @@ mod tests {
             [(DESKTOP_TERMINAL_ENV_KEY.to_owned(), "1".to_owned())]
                 .into_iter()
                 .collect();
-        assert_eq!(client_location(&window, false), None);
+        assert_eq!(client_location(&window), None);
         assert_eq!(
-            client_location(&window, true).as_deref(),
-            Some("through the web server")
-        );
-        assert_eq!(
-            client_location(&BTreeMap::new(), false).as_deref(),
+            client_location(&BTreeMap::new()).as_deref(),
             Some("from a terminal")
         );
         let over_ssh = host_terminal_env_from(|name| match name {
@@ -223,7 +211,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(
-            client_location(&over_ssh, false).as_deref(),
+            client_location(&over_ssh).as_deref(),
             Some("from a terminal, over SSH from 192.168.1.5")
         );
         let tty_only = host_terminal_env_from(|name| match name {
@@ -231,7 +219,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(
-            client_location(&tty_only, false).as_deref(),
+            client_location(&tty_only).as_deref(),
             Some("from a terminal, over SSH")
         );
         let spoofed = host_terminal_env_from(|name| match name {
@@ -239,7 +227,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(
-            client_location(&spoofed, false).as_deref(),
+            client_location(&spoofed).as_deref(),
             Some("from a terminal"),
             "a terminal cannot pass itself off as a desktop window"
         );

@@ -1,20 +1,11 @@
-#[allow(unused_imports)] // some imports used only with web_server_capability feature
 use zellij_utils::consts::{
     session_info_cache_file_name, session_info_folder_for_session, session_layout_cache_file_name,
-    VERSION, ZELLIJ_SESSION_INFO_CACHE_DIR, ZELLIJ_SOCK_DIR,
+    ZELLIJ_SESSION_INFO_CACHE_DIR, ZELLIJ_SOCK_DIR,
 };
 #[allow(unused_imports)]
-use zellij_utils::data::{Event, HttpVerb, LayoutInfo, SessionInfo, WebServerStatus};
+use zellij_utils::data::{Event, HttpVerb, LayoutInfo, SessionInfo};
 use zellij_utils::errors::{prelude::*, BackgroundJobContext, ContextType};
 use zellij_utils::input::layout::RunPlugin;
-#[allow(unused_imports)]
-use zellij_utils::shared::parse_base_url;
-
-#[cfg(feature = "web_server_capability")]
-use zellij_utils::web_server_commands::{
-    discover_webserver_sockets, query_webserver_with_response, InstructionForWebServer,
-    WebServerResponse,
-};
 
 use isahc::prelude::*;
 use isahc::AsyncReadResponseExt;
@@ -55,6 +46,7 @@ pub enum BackgroundJob {
         BTreeMap<String, String>,
         PathBuf,
         BTreeMap<String, String>,
+        crate::plugins::ComponentLifetime,
     ), // command, args, env_variables, cwd, context
     RunInBackground {
         command: PathBuf,
@@ -70,12 +62,12 @@ pub enum BackgroundJob {
         BTreeMap<String, String>, // headers
         Vec<u8>,                  // body
         BTreeMap<String, String>, // context
+        crate::plugins::ComponentLifetime,
     ),
     HighlightPanesWithMessage(Vec<PaneId>, String),
     RenderToClients,
     RenderToClientsNow,
     RenderToClientsAt(Instant),
-    QueryZellijWebServerStatus,
     ClearHelpText {
         client_id: ClientId,
     },
@@ -136,9 +128,6 @@ impl From<&BackgroundJob> for BackgroundJobContext {
             | BackgroundJob::RenderToClientsAt(_) => BackgroundJobContext::RenderToClients,
             BackgroundJob::HighlightPanesWithMessage(..) => {
                 BackgroundJobContext::HighlightPanesWithMessage
-            },
-            BackgroundJob::QueryZellijWebServerStatus => {
-                BackgroundJobContext::QueryZellijWebServerStatus
             },
             BackgroundJob::ClearHelpText { .. } => BackgroundJobContext::ClearHelpText,
             BackgroundJob::RevealPopupAfter { .. } => BackgroundJobContext::RevealPopup,
@@ -347,17 +336,15 @@ pub fn session_scan_state() -> Option<&'static SessionScanState> {
     SESSION_SCAN_STATE.get()
 }
 
-#[allow(unused_variables)] // web_server_base_url used only with web_server_capability feature
 pub(crate) fn background_jobs_main(
     bus: Bus<BackgroundJob>,
     serialization_interval: Option<u64>,
     disable_session_metadata: bool,
-    web_server_base_url: String,
     session_id: String,
     live_sessions: crate::attention::peers::LiveSessions,
 ) -> Result<()> {
     let err_context = || "failed to write to pty".to_string();
-    let mut running_jobs: HashMap<BackgroundJob, Instant> = HashMap::new();
+    let mut running_jobs: HashMap<DebouncedJob, Instant> = HashMap::new();
     let mut loading_plugins: HashMap<u32, Arc<AtomicBool>> = HashMap::new(); // u32 - plugin_id
     let current_session_name = Arc::new(Mutex::new(String::default()));
     let current_session_info = Arc::new(Mutex::new(SessionInfo::default()));
@@ -370,7 +357,6 @@ pub(crate) fn background_jobs_main(
         current_session_info: current_session_info.clone(),
         current_session_plugin_list: current_session_plugin_list.clone(),
     });
-    let last_serialization_time = Arc::new(Mutex::new(Instant::now()));
     let serialization_interval = serialization_interval.map(|s| s * 1000); // convert to
                                                                            // milliseconds
     let render_schedule = spawn_render_scheduler(bus.senders.clone());
@@ -396,12 +382,8 @@ pub(crate) fn background_jobs_main(
     let pending_allocator_trim: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     let pending_attention_idle_checks: Arc<Mutex<HashMap<PaneId, Instant>>> =
         Arc::new(Mutex::new(HashMap::new()));
-    let host_program_status: Arc<
-        Mutex<(
-            Option<Instant>,
-            Option<Option<zellij_utils::attention::HostProgramStatus>>,
-        )>,
-    > = Arc::new(Mutex::new((None, None)));
+    let host_program_status: Arc<Mutex<HostProgramStatusState>> =
+        Arc::new(Mutex::new((None, None)));
 
     let http_client = HttpClient::builder()
         // TODO: timeout?
@@ -482,10 +464,12 @@ pub(crate) fn background_jobs_main(
     loop {
         let (event, mut err_ctx) = bus.recv().with_context(err_context)?;
         err_ctx.add_call(ContextType::BackgroundJob((&event).into()));
-        let job = event.clone();
         match event {
             BackgroundJob::DisplayPaneError(pane_ids, text) => {
-                if job_already_running(job, &mut running_jobs) {
+                if job_already_running(
+                    DebouncedJob::DisplayPaneError(pane_ids.clone(), text.clone()),
+                    &mut running_jobs,
+                ) {
                     continue;
                 }
                 runtime.spawn({
@@ -509,7 +493,7 @@ pub(crate) fn background_jobs_main(
             },
             BackgroundJob::AnimatePluginLoading(pid) => {
                 let loading_plugin = Arc::new(AtomicBool::new(true));
-                if job_already_running(job, &mut running_jobs) {
+                if job_already_running(DebouncedJob::AnimatePluginLoading(pid), &mut running_jobs) {
                     continue;
                 }
                 runtime.spawn({
@@ -561,6 +545,7 @@ pub(crate) fn background_jobs_main(
                 env_variables,
                 cwd,
                 context,
+                lifetime,
             ) => {
                 runtime.spawn({
                     let senders = bus.senders.clone();
@@ -580,22 +565,28 @@ pub(crate) fn background_jobs_main(
                                 let stdout = output.stdout;
                                 let stderr = output.stderr;
                                 let exit_code = output.exit_code;
-                                let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
-                                    Some(plugin_id),
-                                    Some(client_id),
-                                    Event::RunCommandResult(exit_code, stdout, stderr, context),
-                                )]));
+                                let _ = senders.send_to_plugin(PluginInstruction::FromComponent {
+                                    lifetime: lifetime.clone(),
+                                    instruction: Box::new(PluginInstruction::Update(vec![(
+                                        Some(plugin_id),
+                                        Some(client_id),
+                                        Event::RunCommandResult(exit_code, stdout, stderr, context),
+                                    )])),
+                                });
                             },
                             Err(e) => {
                                 log::error!("Failed to run command: {}", e);
                                 let stdout = vec![];
                                 let stderr = format!("{}", e).as_bytes().to_vec();
                                 let exit_code = Some(2);
-                                let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
-                                    Some(plugin_id),
-                                    Some(client_id),
-                                    Event::RunCommandResult(exit_code, stdout, stderr, context),
-                                )]));
+                                let _ = senders.send_to_plugin(PluginInstruction::FromComponent {
+                                    lifetime: lifetime.clone(),
+                                    instruction: Box::new(PluginInstruction::Update(vec![(
+                                        Some(plugin_id),
+                                        Some(client_id),
+                                        Event::RunCommandResult(exit_code, stdout, stderr, context),
+                                    )])),
+                                });
                             },
                         }
                     }
@@ -609,7 +600,16 @@ pub(crate) fn background_jobs_main(
             } => {
                 runtime.spawn(run_in_background(command, args, cwd, env));
             },
-            BackgroundJob::WebRequest(plugin_id, client_id, url, verb, headers, body, context) => {
+            BackgroundJob::WebRequest(
+                plugin_id,
+                client_id,
+                url,
+                verb,
+                headers,
+                body,
+                context,
+                lifetime,
+            ) => {
                 runtime.spawn({
                     let senders = bus.senders.clone();
                     let http_client = http_client.clone();
@@ -667,16 +667,16 @@ pub(crate) fn background_jobs_main(
 
                         match web_request(url, verb, headers, body, http_client).await {
                             Ok((status, headers, body)) => {
-                                let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
+                                let _ = senders.send_to_plugin(PluginInstruction::FromComponent { lifetime: lifetime.clone(), instruction: Box::new(PluginInstruction::Update(vec![(
                                     Some(plugin_id),
                                     Some(client_id),
                                     Event::WebRequestResult(status, headers, body, context),
-                                )]));
+                                )])) });
                             },
                             Err(e) => {
                                 log::error!("Failed to send web request: {}", e);
                                 let error_body = e.to_string().as_bytes().to_vec();
-                                let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
+                                let _ = senders.send_to_plugin(PluginInstruction::FromComponent { lifetime: lifetime.clone(), instruction: Box::new(PluginInstruction::Update(vec![(
                                     Some(plugin_id),
                                     Some(client_id),
                                     Event::WebRequestResult(
@@ -685,29 +685,11 @@ pub(crate) fn background_jobs_main(
                                         error_body,
                                         context,
                                     ),
-                                )]));
+                                )])) });
                             },
                         }
                     }
                 });
-            },
-            BackgroundJob::QueryZellijWebServerStatus => {
-                #[cfg(feature = "web_server_capability")]
-                {
-                    let status = query_webserver_via_ipc(&web_server_base_url)
-                        .unwrap_or(WebServerStatus::Offline);
-                    runtime.spawn({
-                        let senders = bus.senders.clone();
-                        let _web_server_base_url = web_server_base_url.clone();
-                        async move {
-                            let _ = senders.send_to_plugin(PluginInstruction::Update(vec![(
-                                None,
-                                None,
-                                Event::WebServerStatus(status),
-                            )]));
-                        }
-                    });
-                }
             },
             BackgroundJob::RenderToClients => {
                 let (lock, wake) = &*render_schedule;
@@ -728,7 +710,10 @@ pub(crate) fn background_jobs_main(
                 wake.notify_one();
             },
             BackgroundJob::HighlightPanesWithMessage(pane_ids, text) => {
-                if job_already_running(job, &mut running_jobs) {
+                if job_already_running(
+                    DebouncedJob::HighlightPanesWithMessage(pane_ids.clone(), text.clone()),
+                    &mut running_jobs,
+                ) {
                     continue;
                 }
                 runtime.spawn({
@@ -1031,9 +1016,11 @@ pub(crate) fn background_jobs_main(
                     .send_to_screen(ScreenInstruction::SetTabBellFlash(tab_id, false));
             },
             BackgroundJob::StartNestedGuestPing(pane_id) => {
-                if !nested_guest_pings.contains_key(&pane_id) {
+                if let std::collections::hash_map::Entry::Vacant(e) =
+                    nested_guest_pings.entry(pane_id)
+                {
                     let is_pinging = Arc::new(AtomicBool::new(true));
-                    nested_guest_pings.insert(pane_id, is_pinging.clone());
+                    e.insert(is_pinging.clone());
                     runtime.spawn({
                         let senders = bus.senders.clone();
                         let flag = is_pinging.clone();
@@ -1187,9 +1174,16 @@ pub(crate) fn background_jobs_main(
     }
 }
 
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum DebouncedJob {
+    DisplayPaneError(Vec<PaneId>, String),
+    AnimatePluginLoading(u32),
+    HighlightPanesWithMessage(Vec<PaneId>, String),
+}
+
 fn job_already_running(
-    job: BackgroundJob,
-    running_jobs: &mut HashMap<BackgroundJob, Instant>,
+    job: DebouncedJob,
+    running_jobs: &mut HashMap<DebouncedJob, Instant>,
 ) -> bool {
     match running_jobs.get_mut(&job) {
         Some(current_running_job_start_time) => {
@@ -1285,8 +1279,8 @@ pub fn scan_session_list_default_dirs(
         current_session_name,
         available_layouts,
         current_session_plugin_list,
-        &*ZELLIJ_SOCK_DIR,
-        &*ZELLIJ_SESSION_INFO_CACHE_DIR,
+        &ZELLIJ_SOCK_DIR,
+        &ZELLIJ_SESSION_INFO_CACHE_DIR,
     )
 }
 
@@ -1343,42 +1337,6 @@ fn find_resurrectable_sessions(
             BTreeMap::new()
         },
     }
-}
-
-#[cfg(feature = "web_server_capability")]
-fn query_webserver_via_ipc(web_server_base_url: &str) -> Result<WebServerStatus> {
-    let expected_addr =
-        parse_base_url(web_server_base_url).context("Failed to parse web server base URL")?;
-
-    let sockets = discover_webserver_sockets().context("Failed to discover web server sockets")?;
-
-    if sockets.is_empty() {
-        return Ok(WebServerStatus::Offline);
-    }
-
-    for socket_path in sockets {
-        let path_str = socket_path.to_str().unwrap_or("");
-
-        match query_webserver_with_response(path_str, InstructionForWebServer::QueryVersion, 500) {
-            Ok(WebServerResponse::Version(info)) => {
-                let matches_expected =
-                    info.ip == expected_addr.ip && info.port == expected_addr.port;
-
-                if !matches_expected {
-                    continue;
-                }
-
-                if info.version == VERSION {
-                    return Ok(WebServerStatus::Online(web_server_base_url.to_string()));
-                } else {
-                    return Ok(WebServerStatus::DifferentVersion(info.version));
-                }
-            },
-            Ok(_) | Err(_) => continue,
-        }
-    }
-
-    Ok(WebServerStatus::Offline)
 }
 
 #[cfg(test)]
@@ -1819,4 +1777,62 @@ pub fn run_background_command_blocking(
     command: BackgroundCommand,
 ) -> std::result::Result<BackgroundCommandOutput, BackgroundCommandError> {
     crate::global_async_runtime::get_tokio_runtime().block_on(run_background_command(command))
+}
+
+pub type HostProgramStatusState = (
+    Option<Instant>,
+    Option<Option<zellij_utils::attention::HostProgramStatus>>,
+);
+
+#[cfg(test)]
+mod debounce_contract {
+    use super::*;
+
+    #[test]
+    fn debounce_preserves_key_identity_and_fixed_window() {
+        let mut jobs = HashMap::new();
+        let first = DebouncedJob::DisplayPaneError(
+            vec![PaneId::Terminal(1), PaneId::Plugin(2)],
+            "error".into(),
+        );
+        assert!(!job_already_running(first.clone(), &mut jobs));
+        let started = jobs[&first];
+        assert!(job_already_running(first.clone(), &mut jobs));
+        assert_eq!(
+            jobs[&first], started,
+            "suppressed repeats must not extend the fixed window"
+        );
+        for distinct in [
+            DebouncedJob::HighlightPanesWithMessage(
+                vec![PaneId::Terminal(1), PaneId::Plugin(2)],
+                "error".into(),
+            ),
+            DebouncedJob::DisplayPaneError(
+                vec![PaneId::Plugin(2), PaneId::Terminal(1)],
+                "error".into(),
+            ),
+            DebouncedJob::DisplayPaneError(
+                vec![PaneId::Terminal(1), PaneId::Plugin(2)],
+                "other".into(),
+            ),
+            DebouncedJob::DisplayPaneError(
+                vec![PaneId::Terminal(1), PaneId::Plugin(2), PaneId::Plugin(2)],
+                "error".into(),
+            ),
+            DebouncedJob::AnimatePluginLoading(1),
+            DebouncedJob::AnimatePluginLoading(2),
+        ] {
+            assert!(!job_already_running(distinct.clone(), &mut jobs));
+            assert!(job_already_running(distinct, &mut jobs));
+        }
+        assert_eq!(jobs.len(), 7);
+        let expired = Instant::now() - Duration::from_millis(LONG_FLASH_DURATION_MS + 100);
+        jobs.insert(first.clone(), expired);
+        assert!(!job_already_running(first.clone(), &mut jobs));
+        let restarted = jobs[&first];
+        assert!(restarted > expired);
+        assert!(job_already_running(first.clone(), &mut jobs));
+        assert_eq!(jobs[&first], restarted);
+        assert_eq!(jobs.len(), 7);
+    }
 }

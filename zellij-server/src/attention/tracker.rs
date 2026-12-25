@@ -1120,10 +1120,7 @@ impl AttentionTracker {
         candidates
     }
 
-    fn pick<'a>(
-        candidates: &'a [Candidate],
-        hidden: impl Fn(&Candidate) -> bool,
-    ) -> Option<&'a Candidate> {
+    fn pick(candidates: &[Candidate], hidden: impl Fn(&Candidate) -> bool) -> Option<&Candidate> {
         let mut best: Option<&Candidate> = None;
         for candidate in candidates {
             if hidden(candidate) {
@@ -1284,10 +1281,7 @@ impl AttentionTracker {
         }
     }
 
-    pub fn session_attention(
-        &self,
-        tabs: &[(usize, String, Vec<(PaneId, String)>)],
-    ) -> SessionAttention {
+    pub fn session_attention(&self, tabs: &[crate::attention::AttentionTab]) -> SessionAttention {
         let mut counts = AttentionCounts::default();
         let mut items = vec![];
         for (tab_id, tab_name, panes) in tabs {

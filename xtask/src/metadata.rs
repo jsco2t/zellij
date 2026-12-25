@@ -13,20 +13,8 @@ pub fn get_cargo_metadata(sh: &Shell) -> anyhow::Result<Value> {
     serde_json::from_str(&metadata_json).context("Failed to parse cargo metadata JSON")
 }
 
-pub const WEB_FEATURE: &str = "web_server_capability";
 pub const TERMINAL_FEATURE: &str = "terminal";
-pub const PACKAGING_FEATURES: &[&str] = &[
-    "system_fonts",
-    "regenerate_protobuf",
-    "regenerate_web_assets",
-];
-
-/// Get the appropriate features string for a crate when --no-web is enabled
-/// Returns Some(features_string) if the crate has web_server_capability and should use --no-default-features
-/// Returns None if the crate doesn't have web_server_capability and should use normal build
-pub fn get_no_web_features(sh: &Shell, crate_name: &str) -> anyhow::Result<Option<String>> {
-    get_features_without(sh, crate_name, &[WEB_FEATURE])
-}
+pub const PACKAGING_FEATURES: &[&str] = &["system_fonts", "regenerate_protobuf"];
 
 pub fn get_features_without(
     sh: &Shell,
@@ -51,7 +39,7 @@ fn features_without(
             .as_str()
             .context("Expected package name as string")?;
 
-        if name == "zellij" {
+        if name == "tessera" {
             let features = package["features"]
                 .as_object()
                 .context("Expected features object")?;
@@ -74,7 +62,7 @@ fn features_without(
 
         // Handle the root crate case
         let matches_crate = if crate_name == "." {
-            name == "zellij"
+            name == "tessera"
         } else {
             name == crate_name
         };
@@ -126,21 +114,16 @@ mod tests {
         features.iter().map(|f| f.to_string()).collect()
     }
 
-    fn zellij_defaults() -> Vec<String> {
-        owned(&[
-            "plugins_from_target",
-            "vendored_curl",
-            WEB_FEATURE,
-            TERMINAL_FEATURE,
-        ])
+    fn tessera_defaults() -> Vec<String> {
+        owned(&["vendored_curl", "regenerate_protobuf", TERMINAL_FEATURE])
     }
 
     #[test]
     fn a_crate_without_the_excluded_feature_is_left_alone() {
         assert_eq!(
             applicable_features(
-                &zellij_defaults(),
-                &owned(&["plugins_from_target"]),
+                &tessera_defaults(),
+                &owned(&["vendored_curl"]),
                 &[TERMINAL_FEATURE]
             ),
             None
@@ -150,8 +133,12 @@ mod tests {
     #[test]
     fn the_excluded_feature_is_dropped_and_the_rest_of_the_defaults_kept() {
         assert_eq!(
-            applicable_features(&zellij_defaults(), &zellij_defaults(), &[TERMINAL_FEATURE]),
-            Some(format!("plugins_from_target vendored_curl {}", WEB_FEATURE))
+            applicable_features(
+                &tessera_defaults(),
+                &tessera_defaults(),
+                &[TERMINAL_FEATURE]
+            ),
+            Some(format!("vendored_curl {}", "regenerate_protobuf"))
         );
     }
 
@@ -159,11 +146,11 @@ mod tests {
     fn excluding_both_leaves_only_the_features_neither_names() {
         assert_eq!(
             applicable_features(
-                &zellij_defaults(),
-                &zellij_defaults(),
-                &[WEB_FEATURE, TERMINAL_FEATURE]
+                &tessera_defaults(),
+                &tessera_defaults(),
+                &["regenerate_protobuf", TERMINAL_FEATURE]
             ),
-            Some("plugins_from_target vendored_curl".to_owned())
+            Some("vendored_curl".to_owned())
         );
     }
 
@@ -171,9 +158,9 @@ mod tests {
     fn a_default_the_crate_does_not_have_is_not_offered_to_it() {
         assert_eq!(
             applicable_features(
-                &zellij_defaults(),
-                &owned(&[WEB_FEATURE, "unstable"]),
-                &[WEB_FEATURE]
+                &tessera_defaults(),
+                &owned(&["regenerate_protobuf", "unstable"]),
+                &["regenerate_protobuf"]
             ),
             Some(String::new())
         );
@@ -183,19 +170,19 @@ mod tests {
         serde_json::json!({
             "packages": [
                 {
-                    "name": "zellij",
+                    "name": "tessera",
                     "features": {
-                        "default": ["plugins_from_target", "vendored_curl", WEB_FEATURE, TERMINAL_FEATURE],
-                        "plugins_from_target": [],
+                        "default": ["vendored_curl", "regenerate_protobuf", TERMINAL_FEATURE],
+                        "vendored_curl": [],
                         "vendored_curl": [],
                         "unstable": [],
-                        WEB_FEATURE: [],
+                        "regenerate_protobuf": [],
                         TERMINAL_FEATURE: [],
                     }
                 },
                 {
                     "name": "zellij-utils",
-                    "features": { "plugins_from_target": [], "vendored_curl": [], WEB_FEATURE: [] }
+                    "features": { "vendored_curl": [], "regenerate_protobuf": [] }
                 },
                 {
                     "name": "zellij-terminal",
@@ -209,15 +196,15 @@ mod tests {
     fn the_root_crate_is_addressed_by_its_directory() {
         assert_eq!(
             features_without(&metadata(), ".", &[TERMINAL_FEATURE]).unwrap(),
-            Some(format!("plugins_from_target vendored_curl {}", WEB_FEATURE))
+            Some(format!("vendored_curl {}", "regenerate_protobuf"))
         );
     }
 
     #[test]
     fn a_crate_carrying_the_excluded_feature_keeps_only_the_defaults_it_has() {
         assert_eq!(
-            features_without(&metadata(), "zellij-utils", &[WEB_FEATURE]).unwrap(),
-            Some("plugins_from_target vendored_curl".to_owned())
+            features_without(&metadata(), "zellij-utils", &["regenerate_protobuf"]).unwrap(),
+            Some("vendored_curl".to_owned())
         );
     }
 
@@ -232,20 +219,20 @@ mod tests {
     #[test]
     fn a_crate_that_is_not_in_the_workspace_is_unaffected_rather_than_an_error() {
         assert_eq!(
-            features_without(&metadata(), "no-such-crate", &[WEB_FEATURE]).unwrap(),
+            features_without(&metadata(), "no-such-crate", &["regenerate_protobuf"]).unwrap(),
             None
         );
     }
 
     #[test]
-    fn the_web_exclusion_behaves_as_it_did_before_the_generalization() {
+    fn excluding_codegen_keeps_runtime_defaults() {
         assert_eq!(
             applicable_features(
-                &zellij_defaults(),
-                &owned(&["plugins_from_target", "vendored_curl", WEB_FEATURE]),
-                &[WEB_FEATURE]
+                &tessera_defaults(),
+                &owned(&["vendored_curl", "regenerate_protobuf"]),
+                &["regenerate_protobuf"]
             ),
-            Some("plugins_from_target vendored_curl".to_owned())
+            Some("vendored_curl".to_owned())
         );
     }
 }

@@ -106,7 +106,7 @@ fn the_app_panel_ignores_zellij_keybindings_and_closes_from_its_cross() {
     });
     assert!(
         !grid_snapshot.lines()[0].contains('┌'),
-        "the panel draws no zellij frame: {}",
+        "the panel draws no tessera frame: {}",
         grid_snapshot.lines()[0]
     );
     panel.send_stdin(&keys::ctrl('g'));
@@ -122,7 +122,7 @@ fn the_app_panel_ignores_zellij_keybindings_and_closes_from_its_cross() {
                 .replace("<TAB> inbox", "")
                 .replace("<TAB> sessions", "")
                 .contains("TAB"),
-        "zellij keybindings reached the panel session: {}",
+        "tessera keybindings reached the panel session: {}",
         after.lines().join("\n")
     );
     let first = after.lines()[0].clone();
@@ -142,16 +142,16 @@ fn the_quit_question_is_centered_and_confirming_asks_the_app_to_quit() {
         .start_in_background();
     let mut panel = start_panel_on("quit");
     let grid_snapshot = panel.wait_until("the quit question lists the session", |grid_snapshot| {
-        grid_snapshot.contains("Quit Zellij and stop all sessions?")
+        grid_snapshot.contains("Quit Tessera and stop all sessions?")
             && grid_snapshot.contains(background.session_name())
     });
     let lines = grid_snapshot.lines();
     let row = lines
         .iter()
-        .position(|line| line.contains("Quit Zellij and stop"))
+        .position(|line| line.contains("Quit Tessera and stop"))
         .unwrap();
     let line = &lines[row];
-    let column = line[..line.find("Quit Zellij").unwrap()].chars().count();
+    let column = line[..line.find("Quit Tessera").unwrap()].chars().count();
     let width = TERMINAL_SIZE.cols;
     assert!(
         column > width / 4 && column < width / 2,
@@ -338,7 +338,7 @@ fn the_automatic_panel_turns_to_the_inbox_when_an_item_arrives_before_any_input(
     panel.wait_until("the panel opens on the sessions", |grid_snapshot| {
         grid_snapshot.contains(SESSIONS_VIEW_ONLY)
             && grid_snapshot.contains(background.session_name())
-            && !shows_inbox(&grid_snapshot)
+            && !shows_inbox(grid_snapshot)
     });
     terminal.output(&needs_you("Deploy now?"));
     panel.wait_until("the panel turns to the inbox", |grid_snapshot| {
@@ -387,21 +387,21 @@ fn the_view_pipe_switches_a_running_panel() {
     terminal.output(&needs_you("Deploy now?"));
     let mut panel = start_panel_on("inbox");
     panel.wait_until("the panel opens on the inbox", |grid_snapshot| {
-        shows_inbox(&grid_snapshot) && grid_snapshot.contains("Deploy now")
+        shows_inbox(grid_snapshot) && grid_snapshot.contains("Deploy now")
     });
     send_view("sessions");
     panel.wait_until("the panel shows the sessions", |grid_snapshot| {
         grid_snapshot.contains(SESSIONS_VIEW_ONLY)
             && grid_snapshot.contains(background.session_name())
-            && !shows_inbox(&grid_snapshot)
+            && !shows_inbox(grid_snapshot)
     });
     send_view("quit");
     panel.wait_until("the panel asks about quitting", |grid_snapshot| {
-        grid_snapshot.contains("Quit Zellij and stop all sessions?")
+        grid_snapshot.contains("Quit Tessera and stop all sessions?")
     });
     send_view("inbox");
     panel.wait_until("the panel is back on the inbox", |grid_snapshot| {
-        shows_inbox(&grid_snapshot) && !grid_snapshot.contains("Quit Zellij and stop all sessions?")
+        shows_inbox(grid_snapshot) && !grid_snapshot.contains("Quit Tessera and stop all sessions?")
     });
     panel.send_stdin(&keys::ESC);
     assert!(panel.join_main_client().is_none());
@@ -428,7 +428,7 @@ fn asking_for_an_empty_inbox_opens_it_until_tab_is_pressed() {
     panel.wait_until("tab shows the sessions", |grid_snapshot| {
         grid_snapshot.contains(SESSIONS_VIEW_ONLY)
             && grid_snapshot.contains(background.session_name())
-            && !shows_inbox(&grid_snapshot)
+            && !shows_inbox(grid_snapshot)
     });
     panel.send_stdin(&keys::ESC);
     assert!(panel.join_main_client().is_none());
@@ -753,7 +753,7 @@ fn leaving_an_empty_inbox_asked_for_keeps_the_panel_on_the_sessions() {
     panel.wait_until("tab shows the sessions", |grid_snapshot| {
         grid_snapshot.contains(SESSIONS_VIEW_ONLY)
             && grid_snapshot.contains(background.session_name())
-            && !shows_inbox(&grid_snapshot)
+            && !shows_inbox(grid_snapshot)
     });
     panel.send_stdin(&keys::DOWN);
     wait_for_selected(&panel, background.session_name());
@@ -1065,7 +1065,7 @@ fn the_inbox_and_sessions_symbols_use_a_badge_colour_set_in_the_config() {
         (0x8e, 0x4e, 0xc6),
     ));
     let grid_snapshot = panel.wait_until("the inbox lists the item", |grid_snapshot| {
-        shows_inbox(&grid_snapshot) && grid_snapshot.contains("Deploy now")
+        shows_inbox(grid_snapshot) && grid_snapshot.contains("Deploy now")
     });
     let lines = grid_snapshot.lines();
     let row = lines

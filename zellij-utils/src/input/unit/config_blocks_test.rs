@@ -10,6 +10,26 @@ fn defaults() -> Config {
     Config::from_default_assets().unwrap()
 }
 
+#[test]
+fn the_sidebar_alias_uses_the_bundled_bars_role() {
+    let config = defaults();
+    let sidebar = config.plugins.aliases.get("sidebar");
+    assert!(
+        sidebar.is_some(),
+        "the sidebar must be addressable by its alias"
+    );
+    let sidebar = sidebar.unwrap();
+    assert_eq!(sidebar.location.to_string(), "bars");
+    assert_eq!(
+        sidebar
+            .configuration
+            .inner()
+            .get("role")
+            .map(String::as_str),
+        Some("sidebar")
+    );
+}
+
 fn load(text: &str) -> Config {
     Config::from_kdl(text, Some(defaults())).unwrap()
 }
@@ -230,7 +250,7 @@ fn a_theme_without_a_hover_section_keeps_its_hover_fill_when_emphasis_1_changes(
 #[test]
 fn a_theme_without_a_hover_section_uses_emphasis_1_as_the_hover_fill() {
     let parsed = crate::input::theme::Themes::from_string(
-        &"themes { mine { ribbon_unselected { base 1; background 2; emphasis_0 3; emphasis_1 4; emphasis_2 5; emphasis_3 6; }; }; }".to_owned(),
+        "themes { mine { ribbon_unselected { base 1; background 2; emphasis_0 3; emphasis_1 4; emphasis_2 5; emphasis_3 6; }; }; }",
         false,
     )
     .unwrap();

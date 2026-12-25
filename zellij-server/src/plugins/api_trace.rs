@@ -286,7 +286,7 @@ const FULL_SUMMARY_MAX_CHARS: usize = 300;
 /// point. Everything else gets none.
 ///
 /// Redacted, as diagnostics are by default (`redact_diagnostics`), it holds
-/// no text from outside Zellij but programs by name and other plugins by
+/// no text from outside Tessera but programs by name and other plugins by
 /// kind and file name: never arguments (they may hold secrets), paths, file
 /// names, URLs, hosts or pipe names. It keeps the names a plugin gives its
 /// own workers and messages. In full, it has all of those. Either way, it
@@ -500,7 +500,7 @@ fn byte_count(n: usize) -> String {
 }
 
 /// Sorted, each once, and at most six before `+N more`. Each is a name
-/// Zellij gives, of an event or a permission, so there are only so many.
+/// Tessera gives, of an event or a permission, so there are only so many.
 fn names(names: impl Iterator<Item = String>) -> String {
     let mut names: Vec<String> = names
         .collect::<std::collections::BTreeSet<String>>()
@@ -998,24 +998,26 @@ mod tests {
             Some("1 byte")
         );
         let message = PluginCommand::MessageToPlugin(MessageToPlugin {
-            plugin_url: Some("file:/home/me/plugins/notes.wasm".to_string()),
+            plugin_url: Some("file:/home/me/plugins/notes.component".to_string()),
             message_name: "save".to_string(),
             message_payload: Some("the whole secret document".to_string()),
             ..Default::default()
         });
         assert_eq!(
             redacted(&message).as_deref(),
-            Some("to file:…/notes.wasm · save · 25 bytes"),
+            Some("to file:…/notes.component · save · 25 bytes"),
             "another plugin by its kind and file name"
         );
         let remote = PluginCommand::MessageToPlugin(MessageToPlugin {
-            plugin_url: Some("https://me:secret@example.com/customer-x/p.wasm?t=1".to_string()),
+            plugin_url: Some(
+                "https://me:secret@example.com/customer-x/p.component?t=1".to_string(),
+            ),
             message_name: "save".to_string(),
             ..Default::default()
         });
         assert_eq!(
             redacted(&remote).as_deref(),
-            Some("to https://…/p.wasm · save · 0 bytes")
+            Some("to https://…/p.component · save · 0 bytes")
         );
         let to_worker = PluginCommand::PostMessageTo(PluginMessage {
             name: "index".to_string(),
@@ -1310,14 +1312,14 @@ mod tests {
             Some("/home/me/src/")
         );
         let message = PluginCommand::MessageToPlugin(MessageToPlugin {
-            plugin_url: Some("file:/home/me/plugins/notes.wasm".to_string()),
+            plugin_url: Some("file:/home/me/plugins/notes.component".to_string()),
             message_name: "save".to_string(),
             message_payload: Some("the whole secret document".to_string()),
             ..Default::default()
         });
         assert_eq!(
             summarize(&message, false).as_deref(),
-            Some("to file:/home/me/plugins/notes.wasm · save · 25 bytes")
+            Some("to file:/home/me/plugins/notes.component · save · 25 bytes")
         );
         assert_eq!(
             summarize(&PluginCommand::Write(b"rm -rf ~\n".to_vec()), false).as_deref(),
@@ -1805,5 +1807,32 @@ mod tests {
         );
         assert!(trace.set_active(false));
         assert!(trace.take_batch(&BTreeSet::new()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod contextual_keybinding_privacy_tests {
+    use super::*;
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, InputMode, KeyWithModifier};
+    use zellij_utils::input::actions::Action;
+
+    #[test]
+    fn contextual_binding_arguments_are_hidden_even_with_full_diagnostics() {
+        let command = PluginCommand::RunKeybinding(
+            ContextualHelpBinding {
+                mode: InputMode::Tmux,
+                key: KeyWithModifier::new(BareKey::Char('x')),
+                actions: vec![Action::WriteChars {
+                    chars: "fake-secret-never-display".into(),
+                }],
+            },
+            BTreeMap::new(),
+        );
+        for redact in [true, false] {
+            assert!(!summarize(&command, redact)
+                .unwrap_or_default()
+                .contains("fake-secret"));
+        }
+        assert!(!format!("{command:?}").contains("fake-secret"));
     }
 }

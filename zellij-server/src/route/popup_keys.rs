@@ -19,7 +19,7 @@ pub(crate) enum PopupActionRule {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PopupKeyAction {
-    Route(Action),
+    Route(Box<Action>),
     KeyToPopup {
         key: KeyWithModifier,
         raw_bytes: Vec<u8>,
@@ -136,7 +136,7 @@ pub(crate) fn key_actions_with_popup_open(
                     ))
                 }
             },
-            PopupActionRule::Underneath => Some(PopupKeyAction::Route(action)),
+            PopupActionRule::Underneath => Some(PopupKeyAction::Route(Box::new(action))),
             PopupActionRule::ScrollPopup(scroll) => Some(PopupKeyAction::ScrollPopup(scroll)),
             PopupActionRule::ClosePopup => Some(PopupKeyAction::ClosePopup),
             PopupActionRule::Ignore => None,
@@ -176,10 +176,13 @@ pub(crate) fn key_dispatch(
     key: &KeyWithModifier,
     raw_bytes: Vec<u8>,
     is_kitty_keyboard_protocol: bool,
-    in_key_passthrough: bool,
-    has_focused_popup: bool,
-    popup_takes_all_keys: bool,
+    state: PopupKeyState,
 ) -> Vec<PopupKeyAction> {
+    let PopupKeyState {
+        in_key_passthrough,
+        has_focused_popup,
+        popup_takes_all_keys,
+    } = state;
     if has_focused_popup
         && (in_key_passthrough || popup_takes_all_keys || always_reaches_popup(key))
     {
@@ -197,8 +200,17 @@ pub(crate) fn key_dispatch(
     if has_focused_popup {
         key_actions_with_popup_open(actions, key, raw_bytes, is_kitty_keyboard_protocol)
     } else {
-        actions.into_iter().map(PopupKeyAction::Route).collect()
+        actions
+            .into_iter()
+            .map(|action| PopupKeyAction::Route(Box::new(action)))
+            .collect()
     }
+}
+
+pub struct PopupKeyState {
+    pub in_key_passthrough: bool,
+    pub has_focused_popup: bool,
+    pub popup_takes_all_keys: bool,
 }
 
 #[cfg(test)]
@@ -262,18 +274,20 @@ mod tests {
             &key,
             vec![],
             false,
-            false,
-            true,
-            false,
+            crate::route::popup_keys::PopupKeyState {
+                in_key_passthrough: false,
+                has_focused_popup: true,
+                popup_takes_all_keys: false,
+            },
         )
     }
 
     fn write(key: KeyWithModifier) -> PopupKeyAction {
-        PopupKeyAction::Route(Action::Write {
+        PopupKeyAction::Route(Box::new(Action::Write {
             key_with_modifier: Some(key),
             bytes: vec![],
             is_kitty_keyboard_protocol: false,
-        })
+        }))
     }
 
     fn to_popup(key: KeyWithModifier) -> PopupKeyAction {
@@ -312,9 +326,11 @@ mod tests {
             &key,
             vec![],
             false,
-            false,
-            has_focused_popup,
-            false,
+            crate::route::popup_keys::PopupKeyState {
+                in_key_passthrough: false,
+                has_focused_popup,
+                popup_takes_all_keys: false,
+            },
         )
     }
 
@@ -345,11 +361,11 @@ mod tests {
         let alt_enter = KeyWithModifier::new(BareKey::Enter).with_alt_modifier();
         assert_eq!(
             dispatch_with(&keybinds, InputMode::Normal, alt_enter, true),
-            vec![PopupKeyAction::Route(Action::Detach)]
+            vec![PopupKeyAction::Route(Box::new(Action::Detach))]
         );
         assert_eq!(
             dispatch_with(&keybinds, InputMode::Normal, ctrl('p'), true),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Pane))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(InputMode::Pane)))]
         );
     }
 
@@ -360,11 +376,15 @@ mod tests {
         let enter = KeyWithModifier::new(BareKey::Enter);
         assert_eq!(
             dispatch_with(&keybinds, InputMode::Pane, esc, false),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Normal))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(
+                InputMode::Normal
+            )))]
         );
         assert_eq!(
             dispatch_with(&keybinds, InputMode::Normal, enter, false),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Locked))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(
+                InputMode::Locked
+            )))]
         );
     }
 
@@ -388,17 +408,19 @@ mod tests {
     fn bound_keys_run_their_action_while_a_popup_is_open() {
         assert_eq!(
             dispatch(InputMode::Normal, ctrl('g')),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Locked))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(
+                InputMode::Locked
+            )))]
         );
         assert_eq!(
             dispatch(InputMode::Normal, ctrl('d')),
-            vec![PopupKeyAction::Route(Action::Detach)]
+            vec![PopupKeyAction::Route(Box::new(Action::Detach))]
         );
         assert_eq!(
             dispatch(InputMode::Pane, key('h')),
-            vec![PopupKeyAction::Route(Action::MoveFocus {
+            vec![PopupKeyAction::Route(Box::new(Action::MoveFocus {
                 direction: zellij_utils::data::Direction::Left
-            })]
+            }))]
         );
     }
 
@@ -427,7 +449,9 @@ mod tests {
         );
         assert_eq!(
             dispatch(InputMode::Locked, ctrl('g')),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Normal))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(
+                InputMode::Normal
+            )))]
         );
     }
 
@@ -435,7 +459,7 @@ mod tests {
     fn unbound_keys_in_a_non_base_mode_do_not_reach_the_popup() {
         assert_eq!(
             dispatch(InputMode::Pane, key('q')),
-            vec![PopupKeyAction::Route(Action::NoOp)]
+            vec![PopupKeyAction::Route(Box::new(Action::NoOp))]
         );
     }
 
@@ -445,12 +469,14 @@ mod tests {
             dispatch(InputMode::Pane, key('x')),
             vec![
                 PopupKeyAction::ClosePopup,
-                PopupKeyAction::Route(switch_to(InputMode::Normal))
+                PopupKeyAction::Route(Box::new(switch_to(InputMode::Normal)))
             ]
         );
         assert_eq!(
             dispatch(InputMode::Pane, key('f')),
-            vec![PopupKeyAction::Route(switch_to(InputMode::Normal))]
+            vec![PopupKeyAction::Route(Box::new(switch_to(
+                InputMode::Normal
+            )))]
         );
         assert_eq!(dispatch(InputMode::Pane, key('c')), vec![]);
     }
@@ -467,9 +493,11 @@ mod tests {
                     &key,
                     vec![],
                     false,
-                    false,
-                    true,
-                    true,
+                    crate::route::popup_keys::PopupKeyState {
+                        in_key_passthrough: false,
+                        has_focused_popup: true,
+                        popup_takes_all_keys: true,
+                    },
                 );
                 assert_eq!(actions, vec![to_popup(key.clone())], "{:?} {:?}", mode, key);
             }
@@ -485,9 +513,11 @@ mod tests {
             &ctrl('g'),
             vec![],
             false,
-            true,
-            true,
-            false,
+            crate::route::popup_keys::PopupKeyState {
+                in_key_passthrough: true,
+                has_focused_popup: true,
+                popup_takes_all_keys: false,
+            },
         );
         assert_eq!(actions, vec![to_popup(ctrl('g'))]);
         let actions = key_dispatch(
@@ -497,9 +527,11 @@ mod tests {
             &ctrl('g'),
             vec![],
             false,
-            true,
-            false,
-            false,
+            crate::route::popup_keys::PopupKeyState {
+                in_key_passthrough: true,
+                has_focused_popup: false,
+                popup_takes_all_keys: false,
+            },
         );
         assert_eq!(actions, vec![write(ctrl('g'))]);
     }
@@ -513,15 +545,17 @@ mod tests {
             &key('f'),
             vec![],
             false,
-            false,
-            false,
-            false,
+            crate::route::popup_keys::PopupKeyState {
+                in_key_passthrough: false,
+                has_focused_popup: false,
+                popup_takes_all_keys: false,
+            },
         );
         assert_eq!(
             actions,
             vec![
-                PopupKeyAction::Route(Action::ToggleFocusFullscreen),
-                PopupKeyAction::Route(switch_to(InputMode::Normal))
+                PopupKeyAction::Route(Box::new(Action::ToggleFocusFullscreen)),
+                PopupKeyAction::Route(Box::new(switch_to(InputMode::Normal)))
             ]
         );
     }

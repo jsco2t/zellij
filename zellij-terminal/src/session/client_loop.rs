@@ -24,7 +24,7 @@ const STRUCTURED_GRACE: Duration = Duration::from_secs(2);
 fn stale_server_error(grace: Duration, discarded: usize) -> anyhow::Error {
     anyhow!(
         "this session's server predates structured rendering: {} ANSI render payloads arrived and \
-         no render frames did within {:?}. Restart the session with a current zellij binary.",
+         no render frames did within {:?}. Restart the session with a current tessera binary.",
         discarded,
         grace
     )
@@ -65,7 +65,7 @@ pub struct LoopOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ending {
     Exited(ExitReason),
-    Switched(ConnectToSession),
+    Switched(Box<ConnectToSession>),
     Lost,
     Failed(String),
 }
@@ -169,7 +169,7 @@ pub fn run_with_sink(
                     served.failure = Some(anyhow!(
                         "{} consecutive messages from the session server could not be read, so \
                          the window disconnected. The server may be running a different version \
-                         of zellij.",
+                         of tessera.",
                         undecodable_count
                     ));
                     break;
@@ -473,7 +473,7 @@ fn ending_of(
         return Ending::Failed(format!("{:#}", failure));
     }
     if let Some(switch_to) = switch_to {
-        return Ending::Switched(switch_to.clone());
+        return Ending::Switched(Box::new(switch_to.clone()));
     }
     match exit_reason {
         Some(reason) => Ending::Exited(reason.clone()),
@@ -1126,7 +1126,7 @@ mod tests {
             });
             side.expect(1);
         });
-        assert_eq!(ending, Ending::Switched(target));
+        assert_eq!(ending, Ending::Switched(Box::new(target)));
     }
 
     #[test]

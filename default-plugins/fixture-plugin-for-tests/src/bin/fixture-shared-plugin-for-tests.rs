@@ -16,7 +16,6 @@ struct State {
     permission_result: Option<String>,
 }
 
-#[cfg(target_family = "wasm")]
 register_shared_plugin!(State);
 
 #[allow(dead_code)]
@@ -53,13 +52,12 @@ fn render_line(
     )
 }
 
-#[cfg(target_family = "wasm")]
 impl ZellijSharedPlugin for State {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         self.load_count += 1;
         self.configuration = configuration;
         self.instance_id = get_plugin_ids().plugin_id;
-        subscribe(&[EventType::Key]);
+        subscribe(&[EventType::Key, EventType::Timer]);
         if self
             .configuration
             .get("settings_entries")
@@ -89,6 +87,10 @@ impl ZellijSharedPlugin for State {
     }
     fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
         match event {
+            Event::Timer(_) => {
+                self.self_command_results.push("timer".to_owned());
+                RenderResponse::All
+            },
             Event::Key(_) => {
                 self.key_events.push((context.slot_id, context.client_id));
                 match context.client_id {
@@ -105,6 +107,25 @@ impl ZellijSharedPlugin for State {
     }
     fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
         match pipe_message.name.as_str() {
+            "arm_timer" => {
+                let seconds = pipe_message
+                    .payload
+                    .as_deref()
+                    .unwrap_or("0")
+                    .parse()
+                    .unwrap();
+                set_timeout(seconds);
+                self.self_command_results.push("armed".to_owned());
+                RenderResponse::All
+            },
+            "blocking_scrollback" => {
+                let response = get_pane_scrollback(PaneId::Terminal(0), false);
+                self.self_command_results.push(format!(
+                    "scrollback:{:?}:{:?}:{:?}",
+                    context.slot_id, context.client_id, response
+                ));
+                RenderResponse::All
+            },
             "render_all" => RenderResponse::All,
             "render_slot" => match pipe_message.payload.and_then(|p| p.parse::<SlotId>().ok()) {
                 Some(slot_id) => RenderResponse::Slots(vec![slot_id]),
@@ -165,6 +186,6 @@ impl ZellijSharedPlugin for State {
         if collapse {
             set_self_collapsed(true);
         }
-        print!("{}", render_line(self, rows, cols, slot_id, client_id));
+        zellij_tile::component_print!("{}", render_line(self, rows, cols, slot_id, client_id));
     }
 }

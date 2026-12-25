@@ -56,17 +56,18 @@ fn pane_content_offset(position_and_size: &PaneGeom, viewport: &Viewport) -> (us
     // if the pane is not on the bottom or right edge on the screen, we need to reserve one space
     // from its content to leave room for the boundary between it and the next pane (if it doesn't
     // draw its own frame)
-    let columns_offset = if position_and_size.x + position_and_size.cols.as_usize() < viewport.cols
-    {
-        1
-    } else {
-        0
-    };
-    let rows_offset = if position_and_size.y + position_and_size.rows.as_usize() < viewport.rows {
-        1
-    } else {
-        0
-    };
+    let columns_offset =
+        if position_and_size.x + position_and_size.cols.as_usize() < viewport.x + viewport.cols {
+            1
+        } else {
+            0
+        };
+    let rows_offset =
+        if position_and_size.y + position_and_size.rows.as_usize() < viewport.y + viewport.rows {
+            1
+        } else {
+            0
+        };
     (columns_offset, rows_offset)
 }
 
@@ -76,7 +77,7 @@ pub struct TiledPanes {
     display_area: Rc<RefCell<Size>>,
     viewport: Rc<RefCell<Viewport>>,
     connected_clients: Rc<RefCell<HashSet<ClientId>>>,
-    connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
+    connected_clients_in_app: Rc<RefCell<HashMap<ClientId, ()>>>,
     client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
     mode_info: Rc<RefCell<HashMap<ClientId, ModeInfo>>>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
@@ -91,7 +92,7 @@ pub struct TiledPanes {
     fullscreen_is_active: Option<PaneId>,
     fullscreen_covers_ui: Rc<RefCell<bool>>,
     senders: ThreadSenders,
-    window_title: Option<String>,
+    window_title: HashMap<ClientId, String>,
     client_id_to_boundaries: HashMap<ClientId, Boundaries>,
     tombstones_before_increase: Option<(PaneId, Vec<HashMap<PaneId, PaneGeom>>)>,
     tombstones_before_decrease: Option<(PaneId, Vec<HashMap<PaneId, PaneGeom>>)>,
@@ -105,23 +106,29 @@ impl TiledPanes {
         self.live_views = live_views;
     }
     pub fn new(
-        display_area: Rc<RefCell<Size>>,
-        viewport: Rc<RefCell<Viewport>>,
-        connected_clients: Rc<RefCell<HashSet<ClientId>>>,
-        connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
-        client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
-        mode_info: Rc<RefCell<HashMap<ClientId, ModeInfo>>>,
-        character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
-        stacked_resize: Rc<RefCell<bool>>,
-        reserved_top_rows: Rc<RefCell<HashMap<PaneId, usize>>>,
-        fullscreen_covers_ui: Rc<RefCell<bool>>,
-        session_is_mirrored: bool,
-        pane_frame_style: PaneFrameStyle,
-        default_mode: InputMode,
-        style: Style,
+        shared: TiledPaneSharedState,
+        settings: TiledPaneSettings,
         os_api: Box<dyn ServerOsApi>,
         senders: ThreadSenders,
     ) -> Self {
+        let TiledPaneSharedState {
+            display_area,
+            viewport,
+            connected_clients,
+            connected_clients_in_app,
+            client_display_slots,
+            mode_info,
+            character_cell_size,
+            stacked_resize,
+            reserved_top_rows,
+            fullscreen_covers_ui,
+        } = shared;
+        let TiledPaneSettings {
+            session_is_mirrored,
+            pane_frame_style,
+            default_mode,
+            style,
+        } = settings;
         TiledPanes {
             panes: BTreeMap::new(),
             live_views: Default::default(),
@@ -137,13 +144,13 @@ impl TiledPanes {
             default_mode,
             style,
             session_is_mirrored,
-            active_panes: ActivePanes::new(&os_api),
+            active_panes: ActivePanes::new((os_api).as_ref()),
             pane_frame_style,
             panes_to_hide: PanesToHide::default(),
             fullscreen_is_active: None,
             fullscreen_covers_ui,
             senders,
-            window_title: None,
+            window_title: HashMap::new(),
             client_id_to_boundaries: HashMap::new(),
             tombstones_before_increase: None,
             tombstones_before_decrease: None,
@@ -487,7 +494,7 @@ impl TiledPanes {
             .map(|p| p.is_stacked())
             .unwrap_or(false);
         let newly_stacked =
-            !pane_id_is_stacked && pane_grid.make_pane_stacked(&active_pane_id).is_ok();
+            !pane_id_is_stacked && pane_grid.make_pane_stacked(active_pane_id).is_ok();
         match pane_grid.make_room_in_stack_of_pane_id_for_pane(active_pane_id) {
             Ok(new_pane_geom) => {
                 pane.set_geom(new_pane_geom);
@@ -634,13 +641,13 @@ impl TiledPanes {
         );
         match direction {
             SplitDirection::Horizontal => {
-                pane_grid.layout(direction, (*self.display_area.borrow()).cols)
+                pane_grid.layout(direction, self.display_area.borrow().cols)
             },
             SplitDirection::Vertical => {
-                pane_grid.layout(direction, (*self.display_area.borrow()).rows)
+                pane_grid.layout(direction, self.display_area.borrow().rows)
             },
         }
-        .or_else(|e| Err(anyError::msg(e)))
+        .map_err(anyError::msg)
         .with_context(|| format!("{:?} relayout of tab failed", direction))
         .non_fatal();
 
@@ -683,7 +690,7 @@ impl TiledPanes {
         let position_and_sizes_of_stacks = {
             StackedPanes::new_from_btreemap(&mut self.panes, &self.panes_to_hide)
                 .positions_and_sizes_of_all_stacks()
-                .unwrap_or_else(|| Default::default())
+                .unwrap_or_default()
         };
         let multi_member_stack_ids = self.multi_member_stack_ids();
         let reserved_top_rows = if self.fullscreen_is_active.is_some() {
@@ -1030,7 +1037,7 @@ impl TiledPanes {
                 Some(pane_id) => {
                     if let Some(stack_id) = self
                         .panes
-                        .get(&pane_id)
+                        .get(pane_id)
                         .and_then(|p| p.current_geom().stacked)
                     {
                         stack_ids_to_pane_ids_to_expand.push((stack_id, *pane_id));
@@ -1145,7 +1152,7 @@ impl TiledPanes {
         self.reset_boundaries();
     }
     pub fn focus_pane_if_exists(&mut self, pane_id: PaneId, client_id: ClientId) -> Result<()> {
-        if self.panes.get(&pane_id).is_some() {
+        if self.panes.contains_key(&pane_id) {
             self.focus_pane(pane_id, client_id);
             Ok(())
         } else {
@@ -1217,6 +1224,7 @@ impl TiledPanes {
         self.panes.contains_key(pane_id)
     }
     pub fn set_force_render(&mut self) {
+        self.window_title.clear();
         for pane in self.panes.values_mut() {
             pane.set_should_render(true);
             pane.set_should_render_boundaries(true);
@@ -1234,13 +1242,16 @@ impl TiledPanes {
         &mut self,
         output: &mut Output,
         floating_panes_are_visible: bool,
-        mouse_hover_pane_id: &HashMap<ClientId, PaneId>,
-        current_pane_group: HashMap<ClientId, Vec<PaneId>>,
+        input: TiledRenderInput<'_>,
         client_id_override: Option<ClientId>,
-        help_text_visible: &HashMap<ClientId, bool>,
-        mouse_scroll_resize: bool,
-        mouse_hover_tips: bool,
     ) -> Result<()> {
+        let TiledRenderInput {
+            mouse_hover_pane_id,
+            current_pane_group,
+            help_text_visible,
+            mouse_scroll_resize,
+            mouse_hover_tips,
+        } = input;
         let err_context = || "failed to render tiled panes";
 
         let mut connected_clients: HashSet<ClientId> =
@@ -1360,7 +1371,12 @@ impl TiledPanes {
                     let focused = active_panes.get(client_id) == Some(&pane.pid());
                     output.add_pane_rect(
                         *client_id,
-                        pane_rect_for_pane(pane, should_draw_pane_frames, focused, under_floating),
+                        pane_rect_for_pane(
+                            (pane).as_ref(),
+                            should_draw_pane_frames,
+                            focused,
+                            under_floating,
+                        ),
                         crate::output::PaneScroll::of(pane.pid(), pane.viewport_scroll_state()),
                     );
                 }
@@ -1386,21 +1402,25 @@ impl TiledPanes {
                 let mut pane_contents_and_ui = PaneContentsAndUi::new(
                     pane,
                     output,
-                    self.style,
-                    &active_panes,
-                    multiple_users_exist_in_session,
-                    None,
-                    pane_is_stacked_under,
-                    pane_is_stacked_over,
-                    should_draw_pane_frames,
-                    &mouse_hover_pane_id,
-                    current_pane_group.clone(),
-                    show_help_text,
-                    omit_pane_title && reserved_rows_for_pane == 0,
-                    mouse_scroll_resize,
-                    mouse_hover_tips,
-                    self.dimmed_clients.clone(),
-                    &self.client_display_slots.borrow(),
+                    crate::ui::pane_contents_and_ui::PaneUiOptions {
+                        style: self.style,
+                        z_index: None,
+                        pane_is_stacked_under,
+                        pane_is_stacked_over,
+                        should_draw_pane_frames,
+                        show_help_text,
+                        omit_title: omit_pane_title && reserved_rows_for_pane == 0,
+                        mouse_scroll_resize,
+                        mouse_hover_tips,
+                    },
+                    crate::ui::pane_contents_and_ui::PaneRenderClients {
+                        active_panes: &active_panes,
+                        client_display_slots: &self.client_display_slots.borrow(),
+                        multiple_users_exist_in_session,
+                        mouse_hover_pane_id,
+                        current_pane_group: current_pane_group.clone(),
+                        dimmed_for_clients: self.dimmed_clients.clone(),
+                    },
                 );
                 pane_contents_and_ui.set_frame_geom_override(visible_member_frame_override);
                 pane_contents_and_ui.set_stacked_render_override(pane_is_stacked);
@@ -1573,7 +1593,7 @@ impl TiledPanes {
         }
         if floating_panes_are_visible {
             // we do this here so that when they are toggled off, we will make sure to re-render the title
-            self.window_title = None;
+            self.window_title.clear();
         }
         Ok(())
     }
@@ -1618,6 +1638,71 @@ impl TiledPanes {
             },
         }
     }
+    /// Change a fixed column constraint and solve transactionally. Rejected widths preserve
+    /// every pane's geometry, including overrides used by fullscreen.
+    pub fn set_pane_width(&mut self, pane_id: PaneId, columns: usize) -> bool {
+        if columns == 0
+            || columns >= self.display_area.borrow().cols
+            || self.panes_to_hide.contains(&pane_id)
+        {
+            return false;
+        }
+        let Some(pane) = self.panes.get_mut(&pane_id) else {
+            return false;
+        };
+        if pane.current_geom().is_stacked() {
+            return false;
+        }
+        let mut geom = pane.current_geom();
+        if geom.cols.as_usize() == columns && geom.cols.is_fixed() {
+            return false;
+        }
+        let saved: Vec<_> = self
+            .panes
+            .iter()
+            .map(|(id, pane)| (*id, pane.position_and_size(), pane.geom_override()))
+            .collect();
+        geom.cols.constraint = zellij_utils::pane_size::Constraint::Fixed(columns);
+        let pane = self.panes.get_mut(&pane_id).unwrap();
+        let mut underlying = pane.position_and_size();
+        underlying.cols.constraint = zellij_utils::pane_size::Constraint::Fixed(columns);
+        pane.set_geom(underlying);
+        if pane.geom_override().is_some() {
+            pane.set_geom_override(geom);
+        }
+        let result = TiledPaneGrid::new(
+            &mut self.panes,
+            &self.panes_to_hide,
+            *self.display_area.borrow(),
+            *self.viewport.borrow(),
+        )
+        .layout(SplitDirection::Horizontal, self.display_area.borrow().cols);
+        let solved = result.is_ok()
+            || result
+                .as_ref()
+                .err()
+                .and_then(|err| err.downcast_ref::<ZellijError>())
+                .is_some_and(|err| matches!(err, ZellijError::PaneSizeUnchanged));
+        if solved && self.panes[&pane_id].current_geom().cols.as_usize() == columns {
+            // UI panes can be pinned outside the fullscreen viewport. Keep the
+            // underlying width current too, for viewport calculation and restoration.
+            let pane = self.panes.get_mut(&pane_id).unwrap();
+            let mut underlying = pane.position_and_size();
+            underlying.cols = pane.current_geom().cols;
+            pane.set_geom(underlying);
+            return true;
+        }
+        for (id, geom, override_geom) in saved {
+            let pane = self.panes.get_mut(&id).unwrap();
+            pane.set_geom(geom);
+            match override_geom {
+                Some(geom) => pane.set_geom_override(geom),
+                None => pane.reset_size_and_position_override(),
+            }
+        }
+        false
+    }
+
     pub fn set_geom_for_pane_with_id(&mut self, pane_id: &PaneId, geom: PaneGeom) {
         match self.panes.get_mut(pane_id) {
             Some(pane) => {
@@ -1633,7 +1718,7 @@ impl TiledPanes {
         new_screen_size.rows != display_area.rows || new_screen_size.cols != display_area.cols
     }
     pub fn force_resize(&mut self) {
-        let display_area = self.display_area.borrow().clone();
+        let display_area = *self.display_area.borrow();
         self.resize(display_area);
     }
 
@@ -1664,10 +1749,10 @@ impl TiledPanes {
                         display_area.cols = cols;
                         true
                     },
-                    Err(e) => match e.downcast_ref::<ZellijError>() {
-                        Some(ZellijError::PaneSizeUnchanged) => true,
-                        _ => false,
-                    },
+                    Err(e) => matches!(
+                        e.downcast_ref::<ZellijError>(),
+                        Some(ZellijError::PaneSizeUnchanged)
+                    ),
                 }
             };
 
@@ -1683,10 +1768,10 @@ impl TiledPanes {
                         display_area.rows = rows;
                         true
                     },
-                    Err(e) => match e.downcast_ref::<ZellijError>() {
-                        Some(ZellijError::PaneSizeUnchanged) => true,
-                        _ => false,
-                    },
+                    Err(e) => matches!(
+                        e.downcast_ref::<ZellijError>(),
+                        Some(ZellijError::PaneSizeUnchanged)
+                    ),
                 }
             };
 
@@ -1732,11 +1817,9 @@ impl TiledPanes {
         // true - successfully resized
         let mut strategy = ResizeStrategy::new(Resize::Increase, Some(Direction::Up));
         strategy.invert_on_boundaries = false;
-        let successfully_resized_up =
-            match self.resize_pane_with_id(strategy, pane_id, Some(resize_percent)) {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+        let successfully_resized_up = self
+            .resize_pane_with_id(strategy, pane_id, Some(resize_percent))
+            .is_ok();
         if successfully_resized_up {
             return true;
         } else {
@@ -1762,11 +1845,9 @@ impl TiledPanes {
         // true - successfully resized
         let mut strategy = ResizeStrategy::new(Resize::Increase, Some(Direction::Down));
         strategy.invert_on_boundaries = false;
-        let successfully_resized_up =
-            match self.resize_pane_with_id(strategy, pane_id, Some(resize_percent)) {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+        let successfully_resized_up = self
+            .resize_pane_with_id(strategy, pane_id, Some(resize_percent))
+            .is_ok();
         if successfully_resized_up {
             return true;
         } else {
@@ -1792,11 +1873,9 @@ impl TiledPanes {
         // true - successfully resized
         let mut strategy = ResizeStrategy::new(Resize::Increase, Some(Direction::Left));
         strategy.invert_on_boundaries = false;
-        let successfully_resized_up =
-            match self.resize_pane_with_id(strategy, pane_id, Some(resize_percent)) {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+        let successfully_resized_up = self
+            .resize_pane_with_id(strategy, pane_id, Some(resize_percent))
+            .is_ok();
         if successfully_resized_up {
             return true;
         } else {
@@ -1822,11 +1901,9 @@ impl TiledPanes {
         // true - successfully resized
         let mut strategy = ResizeStrategy::new(Resize::Increase, Some(Direction::Right));
         strategy.invert_on_boundaries = false;
-        let successfully_resized_up =
-            match self.resize_pane_with_id(strategy, pane_id, Some(resize_percent)) {
-                Ok(_) => true,
-                Err(_) => false,
-            };
+        let successfully_resized_up = self
+            .resize_pane_with_id(strategy, pane_id, Some(resize_percent))
+            .is_ok();
         if successfully_resized_up {
             return true;
         } else {
@@ -1933,9 +2010,9 @@ impl TiledPanes {
                         if let Some(last_state) = tombstone_pane_state.pop() {
                             if last_state.len() == self.panes.len() {
                                 for (pane_id, pane_geom) in last_state {
-                                    self.panes
-                                        .get_mut(&pane_id)
-                                        .map(|pane| pane.set_geom(pane_geom));
+                                    if let Some(pane) = self.panes.get_mut(&pane_id) {
+                                        pane.set_geom(pane_geom);
+                                    };
                                 }
                                 self.reapply_pane_frames();
                                 return Ok(true);
@@ -1971,29 +2048,29 @@ impl TiledPanes {
                         pane_grid.direct_neighboring_pane_ids_to_the_right(&pane_id),
                     )
                 };
-                if !direct_neighboring_pane_ids_above.is_empty() {
-                    if self.resize_or_stack_pane_up(pane_id, resize_percent) {
-                        self.update_tombstones_before_increase(pane_id, current_pane_state);
-                        return Ok(true);
-                    }
+                if !direct_neighboring_pane_ids_above.is_empty()
+                    && self.resize_or_stack_pane_up(pane_id, resize_percent)
+                {
+                    self.update_tombstones_before_increase(pane_id, current_pane_state);
+                    return Ok(true);
                 }
-                if !direct_neighboring_pane_ids_below.is_empty() {
-                    if self.resize_or_stack_pane_down(pane_id, resize_percent) {
-                        self.update_tombstones_before_increase(pane_id, current_pane_state);
-                        return Ok(true);
-                    }
+                if !direct_neighboring_pane_ids_below.is_empty()
+                    && self.resize_or_stack_pane_down(pane_id, resize_percent)
+                {
+                    self.update_tombstones_before_increase(pane_id, current_pane_state);
+                    return Ok(true);
                 }
-                if !direct_neighboring_pane_ids_to_the_left.is_empty() {
-                    if self.resize_or_stack_pane_left(pane_id, resize_percent) {
-                        self.update_tombstones_before_increase(pane_id, current_pane_state);
-                        return Ok(true);
-                    }
+                if !direct_neighboring_pane_ids_to_the_left.is_empty()
+                    && self.resize_or_stack_pane_left(pane_id, resize_percent)
+                {
+                    self.update_tombstones_before_increase(pane_id, current_pane_state);
+                    return Ok(true);
                 }
-                if !direct_neighboring_pane_ids_to_the_right.is_empty() {
-                    if self.resize_or_stack_pane_right(pane_id, resize_percent) {
-                        self.update_tombstones_before_increase(pane_id, current_pane_state);
-                        return Ok(true);
-                    }
+                if !direct_neighboring_pane_ids_to_the_right.is_empty()
+                    && self.resize_or_stack_pane_right(pane_id, resize_percent)
+                {
+                    self.update_tombstones_before_increase(pane_id, current_pane_state);
+                    return Ok(true);
                 }
                 // normal resize if we can't do anything...
                 match self.resize_pane_with_id(*strategy, pane_id, None) {
@@ -2008,7 +2085,7 @@ impl TiledPanes {
                                 return Ok(false);
                             }
                         }
-                        return Ok(size_changed);
+                        Ok(size_changed)
                     },
                     Err(e) => Err(e),
                 }
@@ -2026,9 +2103,9 @@ impl TiledPanes {
                         if let Some(last_state) = tombstone_pane_state.pop() {
                             if last_state.len() == self.panes.len() {
                                 for (pane_id, pane_geom) in last_state {
-                                    self.panes
-                                        .get_mut(&pane_id)
-                                        .map(|pane| pane.set_geom(pane_geom));
+                                    if let Some(pane) = self.panes.get_mut(&pane_id) {
+                                        pane.set_geom(pane_geom);
+                                    };
                                 }
                                 self.reapply_pane_frames();
                                 return Ok(true);
@@ -2858,9 +2935,9 @@ impl TiledPanes {
         is_first_run: bool,
         run_command: RunCommand,
     ) {
-        self.panes
-            .get_mut(&pane_id)
-            .map(|p| p.hold(exit_status, is_first_run, run_command));
+        if let Some(p) = self.panes.get_mut(&pane_id) {
+            p.hold(exit_status, is_first_run, run_command);
+        };
     }
     pub fn panes_to_hide_contains(&self, pane_id: PaneId) -> bool {
         self.panes_to_hide.contains(&pane_id)
@@ -3017,6 +3094,15 @@ impl TiledPanes {
     }
 
     pub(crate) fn reenter_active_pane_fullscreen(&mut self, client_id: ClientId, covers_ui: bool) {
+        // Selectable UI (such as a sidebar) stays anchored when directional or
+        // cyclic navigation leaves fullscreen content and gives the UI focus.
+        if self
+            .get_active_pane_id(client_id)
+            .and_then(|id| self.panes.get(&id))
+            .is_some_and(|pane| !is_inside_viewport(&self.viewport.borrow(), pane))
+        {
+            return;
+        }
         if covers_ui {
             self.toggle_active_pane_no_ui_fullscreen(client_id);
         } else {
@@ -3029,7 +3115,7 @@ impl TiledPanes {
         self.unset_fullscreen();
         let ret = self.move_focus_left(client_id);
         self.reenter_active_pane_fullscreen(client_id, covers_ui);
-        return ret;
+        ret
     }
 
     pub fn focus_pane_right_fullscreen(&mut self, client_id: ClientId) -> bool {
@@ -3037,7 +3123,7 @@ impl TiledPanes {
         self.unset_fullscreen();
         let ret = self.move_focus_right(client_id);
         self.reenter_active_pane_fullscreen(client_id, covers_ui);
-        return ret;
+        ret
     }
 
     pub fn focus_pane_up_fullscreen(&mut self, client_id: ClientId) -> bool {
@@ -3045,7 +3131,7 @@ impl TiledPanes {
         self.unset_fullscreen();
         let ret = self.move_focus_up(client_id);
         self.reenter_active_pane_fullscreen(client_id, covers_ui);
-        return ret;
+        ret
     }
 
     pub fn focus_pane_down_fullscreen(&mut self, client_id: ClientId) -> bool {
@@ -3053,7 +3139,7 @@ impl TiledPanes {
         self.unset_fullscreen();
         let ret = self.move_focus_down(client_id);
         self.reenter_active_pane_fullscreen(client_id, covers_ui);
-        return ret;
+        ret
     }
 
     pub fn switch_next_pane_fullscreen(&mut self, client_id: ClientId) {
@@ -3132,10 +3218,7 @@ impl TiledPanes {
             }
             let geom = pane.position_and_size();
             match geom.stacked {
-                Some(stack_id) => stacks
-                    .entry(stack_id)
-                    .or_insert_with(Vec::new)
-                    .push((*pane_id, geom)),
+                Some(stack_id) => stacks.entry(stack_id).or_default().push((*pane_id, geom)),
                 None => standalone_panes.push((*pane_id, geom)),
             }
         }
@@ -3372,7 +3455,8 @@ impl TiledPanes {
     pub fn pane_info(&self, current_pane_group: &HashMap<ClientId, Vec<PaneId>>) -> Vec<PaneInfo> {
         let mut pane_infos = vec![];
         for (pane_id, pane) in self.panes.iter() {
-            let mut pane_info_for_pane = pane_info_for_pane(pane_id, pane, &current_pane_group);
+            let mut pane_info_for_pane =
+                pane_info_for_pane(pane_id, (pane).as_ref(), current_pane_group);
             let is_focused = self.active_panes.pane_id_is_focused(pane_id);
             pane_info_for_pane.is_floating = false;
             pane_info_for_pane.is_suppressed = false;
@@ -3435,7 +3519,7 @@ impl TiledPanes {
             .new_stack(root_pane_id, pane_count_in_stack)
     }
     fn is_connected(&self, client_id: &ClientId) -> bool {
-        self.connected_clients.borrow().contains(&client_id)
+        self.connected_clients.borrow().contains(client_id)
     }
     pub fn stacked_pane_ids_under_and_over_flexible_panes(
         &mut self,
@@ -3451,7 +3535,7 @@ impl TiledPanes {
             *self.viewport.borrow(),
         );
         let include_panes_in_stack = true;
-        pane_grid.next_selectable_pane_id_above(&pane_id, include_panes_in_stack)
+        pane_grid.next_selectable_pane_id_above(pane_id, include_panes_in_stack)
     }
     pub fn next_selectable_pane_id_below(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let pane_grid = TiledPaneGrid::new(
@@ -3461,7 +3545,7 @@ impl TiledPanes {
             *self.viewport.borrow(),
         );
         let include_panes_in_stack = true;
-        pane_grid.next_selectable_pane_id_below(&pane_id, include_panes_in_stack)
+        pane_grid.next_selectable_pane_id_below(pane_id, include_panes_in_stack)
     }
     pub fn next_selectable_pane_id_to_the_left(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let pane_grid = TiledPaneGrid::new(
@@ -3470,7 +3554,7 @@ impl TiledPanes {
             *self.display_area.borrow(),
             *self.viewport.borrow(),
         );
-        pane_grid.next_selectable_pane_id_to_the_left(&pane_id)
+        pane_grid.next_selectable_pane_id_to_the_left(pane_id)
     }
     pub fn next_selectable_pane_id_to_the_right(&mut self, pane_id: &PaneId) -> Option<PaneId> {
         let pane_grid = TiledPaneGrid::new(
@@ -3479,16 +3563,13 @@ impl TiledPanes {
             *self.display_area.borrow(),
             *self.viewport.borrow(),
         );
-        pane_grid.next_selectable_pane_id_to_the_right(&pane_id)
+        pane_grid.next_selectable_pane_id_to_the_right(pane_id)
     }
 }
 
 #[allow(clippy::borrowed_box)]
 pub fn is_inside_viewport(viewport: &Viewport, pane: &Box<dyn Pane>) -> bool {
-    let pane_position_and_size = pane.current_geom();
-    pane_position_and_size.y >= viewport.y
-        && pane_position_and_size.y + pane_position_and_size.rows.as_usize()
-            <= viewport.y + viewport.rows
+    pane_geom_is_inside_viewport(viewport, &pane.current_geom())
 }
 
 pub fn pane_geom_is_inside_viewport(viewport: &Viewport, geom: &PaneGeom) -> bool {
@@ -3578,4 +3659,56 @@ fn fit_stack_members_into(
             (*pane_id, fitted)
         })
         .collect()
+}
+
+#[test]
+fn sidebar_offsets_preserve_content_separators_inside_the_viewport() {
+    let viewport = Viewport {
+        x: 22,
+        y: 1,
+        cols: 78,
+        rows: 23,
+    };
+    let interior = PaneGeom {
+        x: 80,
+        y: 20,
+        cols: zellij_utils::pane_size::Dimension::fixed(10),
+        rows: zellij_utils::pane_size::Dimension::fixed(3),
+        ..Default::default()
+    };
+    assert_eq!(pane_content_offset(&interior, &viewport), (1, 1));
+    let edge = PaneGeom {
+        x: 90,
+        y: 21,
+        ..interior
+    };
+    assert_eq!(pane_content_offset(&edge, &viewport), (0, 0));
+}
+
+pub struct TiledPaneSharedState {
+    pub display_area: Rc<RefCell<Size>>,
+    pub viewport: Rc<RefCell<Viewport>>,
+    pub connected_clients: Rc<RefCell<HashSet<ClientId>>>,
+    pub connected_clients_in_app: Rc<RefCell<HashMap<ClientId, ()>>>,
+    pub client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
+    pub mode_info: Rc<RefCell<HashMap<ClientId, ModeInfo>>>,
+    pub character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
+    pub stacked_resize: Rc<RefCell<bool>>,
+    pub reserved_top_rows: Rc<RefCell<HashMap<PaneId, usize>>>,
+    pub fullscreen_covers_ui: Rc<RefCell<bool>>,
+}
+
+pub struct TiledPaneSettings {
+    pub session_is_mirrored: bool,
+    pub pane_frame_style: PaneFrameStyle,
+    pub default_mode: InputMode,
+    pub style: Style,
+}
+
+pub struct TiledRenderInput<'a> {
+    pub mouse_hover_pane_id: &'a HashMap<ClientId, PaneId>,
+    pub current_pane_group: HashMap<ClientId, Vec<PaneId>>,
+    pub help_text_visible: &'a HashMap<ClientId, bool>,
+    pub mouse_scroll_resize: bool,
+    pub mouse_hover_tips: bool,
 }

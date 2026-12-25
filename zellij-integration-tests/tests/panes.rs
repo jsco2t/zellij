@@ -174,8 +174,8 @@ fn closing_last_pane_exits_zellij() {
     zellij.send_stdin(&keys::key('x'));
 
     zellij.wait_until(
-        "zellij exited after closing the last pane",
-        |grid_snapshot| grid_snapshot.contains("Bye from Zellij!"),
+        "tessera exited after closing the last pane",
+        |grid_snapshot| grid_snapshot.contains("Bye from Tessera!"),
     );
 }
 

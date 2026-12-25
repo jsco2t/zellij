@@ -9,3 +9,8 @@ threads-required = 4
 [[profile.default.overrides]]
 filter = 'binary(render_cadence) & test(=a_redraw_split_across_pty_reads_is_never_shown_half_done)'
 threads-required = "num-test-threads"
+
+# The absolute startup budget needs the same isolation as rendering latency checks.
+[[profile.default.overrides]]
+filter = 'binary(sidebar) & test(=sidebar_startup_and_navigation_latency)'
+threads-required = "num-test-threads"

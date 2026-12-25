@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<!-- Embedded in every Windows binary of the zellij package through assets/zellij.rc -->
+<!-- Embedded in every Windows binary of the tessera package through assets/zellij.rc -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="zellij" version="1.0.0.0" processorArchitecture="*" />
+  <assemblyIdentity type="win32" name="tessera" version="1.0.0.0" processorArchitecture="*" />
 
   <!-- Current common controls, so dialogs such as message boxes use today's look -->
   <dependency>

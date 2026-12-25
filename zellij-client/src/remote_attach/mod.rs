@@ -1,5 +1,6 @@
 mod auth;
 mod config;
+pub mod control_message;
 pub mod http_client;
 pub mod websockets;
 
@@ -26,7 +27,7 @@ const MAX_AUTH_ATTEMPTS: u32 = 1;
 #[cfg(not(test))]
 const MAX_AUTH_ATTEMPTS: u32 = 3;
 
-/// Attach to a remote Zellij session via HTTP(S)
+/// Attach to a remote Tessera session via HTTP(S)
 ///
 /// This function handles the complete authentication flow including:
 /// - URL validation
@@ -39,14 +40,17 @@ const MAX_AUTH_ATTEMPTS: u32 = 3;
 pub fn attach_to_remote_session(
     runtime: Handle,
     remote_session_url: &str,
-    token: Option<String>,
-    remember: bool,
-    forget: bool,
-    ca_cert: Option<&std::path::Path>,
-    insecure: bool,
+    options: RemoteAttachOptions<'_>,
     declaration: ClientDeclaration,
-    prompting: Prompting,
 ) -> Result<WebSocketConnections, RemoteClientError> {
+    let RemoteAttachOptions {
+        token,
+        remember,
+        forget,
+        ca_cert,
+        insecure,
+        prompting,
+    } = options;
     // Extract server URL for token management
     let server_url = extract_server_url(remote_session_url)?;
 
@@ -79,8 +83,7 @@ pub fn attach_to_remote_session(
         remote_session_url,
         token,
         remember,
-        ca_cert,
-        insecure,
+        TransportOptions { ca_cert, insecure },
         declaration,
         prompting,
     )
@@ -137,11 +140,11 @@ fn authenticate_with_retry(
     remote_session_url: &str,
     initial_token: Option<String>,
     remember: bool,
-    ca_cert: Option<&std::path::Path>,
-    insecure: bool,
+    transport: TransportOptions<'_>,
     declaration: ClientDeclaration,
     prompting: Prompting,
 ) -> Result<WebSocketConnections, RemoteClientError> {
+    let TransportOptions { ca_cert, insecure } = transport;
     use dialoguer::{Confirm, Password};
 
     let mut attempt = 0;
@@ -300,4 +303,18 @@ fn extract_session_name(server_url: &str) -> Result<String, RemoteClientError> {
     } else {
         Ok(String::new())
     }
+}
+
+pub struct RemoteAttachOptions<'a> {
+    pub token: Option<String>,
+    pub remember: bool,
+    pub forget: bool,
+    pub ca_cert: Option<&'a std::path::Path>,
+    pub insecure: bool,
+    pub prompting: Prompting,
+}
+
+pub struct TransportOptions<'a> {
+    pub ca_cert: Option<&'a std::path::Path>,
+    pub insecure: bool,
 }

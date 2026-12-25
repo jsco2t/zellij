@@ -134,7 +134,7 @@ mod tests {
         use windows::UI::Notifications::NotificationSetting;
         assert_eq!(notifications_off(NotificationSetting::Enabled), None);
         let for_app = notifications_off(NotificationSetting::DisabledForApplication).unwrap();
-        assert!(for_app.contains("off for Zellij"), "{}", for_app);
+        assert!(for_app.contains("off for Tessera"), "{}", for_app);
         assert!(
             for_app.contains("Settings > System > Notifications"),
             "{}",

@@ -4,7 +4,7 @@ use crate::data::{
     BareKey, BorderStyleOverride, Direction, FloatingPaneCoordinates, InputMode, KeyWithModifier,
     LayoutInfo, LayoutMetadata, LineStyle, MouseTarget, MouseTrigger, MultiplayerColors, Palette,
     PaletteColor, PaneId, PaneInfo, PaneManifest, PermissionType, Resize, SessionInfo,
-    StyleDeclaration, Styling, TabInfo, ThemeHue, WebSharing, DEFAULT_STYLES,
+    StyleDeclaration, Styling, TabInfo, ThemeHue, DEFAULT_STYLES,
 };
 use crate::data::{
     ClickedPaneAction, ClickedTabAction, ContextMenuAction, ContextMenuEntry, HiddenBars,
@@ -35,10 +35,8 @@ use crate::input::terminal::TerminalConfig;
 use crate::input::theme::{
     FrameConfig, TerminalColors, Theme, Themes, UiConfig, TERMINAL_COLOR_NAMES,
 };
-use crate::input::web_client::WebClientConfig;
 use kdl_layout_parser::KdlLayoutParser;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr};
 use strum::IntoEnumIterator;
 use uuid::Uuid;
 
@@ -431,7 +429,7 @@ pub fn kdl_arguments_that_are_strings<'a>(
             Some(string_value) => args.push(string_value.to_string()),
             None => {
                 return Err(ConfigError::new_kdl_error(
-                    format!("Argument must be a string"),
+                    "Argument must be a string".to_string(),
                     kdl_entry.span().offset(),
                     kdl_entry.span().len(),
                 ));
@@ -452,7 +450,7 @@ pub fn kdl_arguments_that_are_digits<'a>(
             },
             None => {
                 return Err(ConfigError::new_kdl_error(
-                    format!("Argument must be a digit"),
+                    "Argument must be a digit".to_string(),
                     kdl_entry.span().offset(),
                     kdl_entry.span().len(),
                 ));
@@ -499,9 +497,9 @@ impl Action {
             "SessionNameInput" => Ok(Action::SessionNameInput { input: bytes }),
             "SearchInput" => Ok(Action::SearchInput { input: bytes }),
             "GoToTab" => {
-                let tab_index = *bytes.get(0).ok_or_else(|| {
+                let tab_index = *bytes.first().ok_or_else(|| {
                     ConfigError::new_kdl_error(
-                        format!("Missing tab index"),
+                        "Missing tab index".to_string(),
                         action_node.span().offset(),
                         action_node.span().len(),
                     )
@@ -536,13 +534,11 @@ impl Action {
             },
             "SwitchToMode" => match InputMode::from_str(string.as_str()) {
                 Ok(input_mode) => Ok(Action::SwitchToMode { input_mode }),
-                Err(_e) => {
-                    return Err(ConfigError::new_kdl_error(
-                        format!("Unknown InputMode '{}'", string),
-                        action_node.span().offset(),
-                        action_node.span().len(),
-                    ))
-                },
+                Err(_e) => Err(ConfigError::new_kdl_error(
+                    format!("Unknown InputMode '{}'", string),
+                    action_node.span().offset(),
+                    action_node.span().len(),
+                )),
             },
             "Resize" => {
                 let mut resize: Option<Resize> = None;
@@ -608,7 +604,7 @@ impl Action {
             },
             "MovePane" => {
                 if string.is_empty() {
-                    return Ok(Action::MovePane { direction: None });
+                    Ok(Action::MovePane { direction: None })
                 } else {
                     let direction = Direction::from_str(string.as_str()).map_err(|_| {
                         ConfigError::new_kdl_error(
@@ -632,19 +628,19 @@ impl Action {
             "DumpLayout" => Ok(Action::DumpLayout),
             "NewPane" => {
                 if string.is_empty() {
-                    return Ok(Action::NewPane {
+                    Ok(Action::NewPane {
                         direction: None,
                         pane_name: None,
                         start_suppressed: false,
-                    });
+                    })
                 } else if string == "stacked" {
-                    return Ok(Action::NewStackedPane {
+                    Ok(Action::NewStackedPane {
                         command: None,
                         pane_name: None,
                         near_current_pane: false,
                         no_focus: false,
                         tab_id: None,
-                    });
+                    })
                 } else {
                     let direction = Direction::from_str(string.as_str()).map_err(|_| {
                         ConfigError::new_kdl_error(
@@ -735,7 +731,7 @@ impl Action {
                     };
                     node.push(format!("{} {}", resize, resize_direction));
                 } else {
-                    node.push(format!("{}", resize));
+                    node.push(resize.to_string());
                 }
                 Some(node)
             },
@@ -1656,7 +1652,7 @@ impl TryFrom<(&str, &KdlDocument)> for PaletteColor {
         };
         let channel = |value: Option<i64>| -> Result<u8, ConfigError> {
             let value = value.ok_or(ConfigError::new_kdl_error(
-                format!("invalid rgb color"),
+                "invalid rgb color".to_string(),
                 color.span().offset(),
                 color.span().len(),
             ))?;
@@ -2141,7 +2137,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 parse_kdl_action_u8_arguments!(action_name, action_arguments, kdl_action)
             },
             "NewTab" => {
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 if command_metadata.is_none() {
                     return Ok(Action::NewTab {
                         tiled_layout: None,
@@ -2160,11 +2156,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
 
                 let layout = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "layout"))
-                    .map(|layout_string| PathBuf::from(layout_string))
+                    .map(PathBuf::from)
                     .or_else(|| config_options.default_layout.clone());
                 let cwd = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "cwd"))
-                    .map(|cwd_string| PathBuf::from(cwd_string))
+                    .map(PathBuf::from)
                     .map(|cwd| current_dir.join(cwd));
                 let name = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "name"))
@@ -2204,11 +2200,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
 
                 let mut tabs = layout.tabs();
                 if tabs.len() > 1 {
-                    return Err(ConfigError::new_kdl_error(
+                    Err(ConfigError::new_kdl_error(
                         "Tab layout cannot itself have tabs".to_string(),
                         kdl_action.span().offset(),
                         kdl_action.span().len(),
-                    ));
+                    ))
                 } else if !tabs.is_empty() {
                     let (tab_name, layout, floating_panes_layout) = tabs.drain(..).next().unwrap();
                     let name = tab_name.or(name);
@@ -2243,7 +2239,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 }
             },
             "OverrideLayout" => {
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 if command_metadata.is_none() {
                     return Ok(Action::OverrideLayout {
                         tabs: vec![],
@@ -2257,11 +2253,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
 
                 let layout = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "layout"))
-                    .map(|layout_string| PathBuf::from(layout_string))
+                    .map(PathBuf::from)
                     .or_else(|| config_options.default_layout.clone());
                 let cwd = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "cwd"))
-                    .map(|cwd_string| PathBuf::from(cwd_string))
+                    .map(PathBuf::from)
                     .map(|cwd| current_dir.join(cwd));
                 let name = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "name"))
@@ -2314,11 +2310,11 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
 
                 let mut tabs = layout.tabs();
                 if tabs.len() > 1 {
-                    return Err(ConfigError::new_kdl_error(
+                    Err(ConfigError::new_kdl_error(
                         "Tab layout cannot itself have tabs".to_string(),
                         kdl_action.span().offset(),
                         kdl_action.span().len(),
-                    ));
+                    ))
                 } else if !tabs.is_empty() {
                     let (tab_name, layout, floating_panes_layout) = tabs.drain(..).next().unwrap();
                     let name = tab_name.or(name);
@@ -2384,10 +2380,10 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     ));
                 }
                 let command = args.remove(0);
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 let cwd = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "cwd"))
-                    .map(|cwd_string| PathBuf::from(cwd_string));
+                    .map(PathBuf::from);
                 let name = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "name"))
                     .map(|name_string| name_string.to_string());
@@ -2396,7 +2392,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     .and_then(|direction_string| Direction::from_str(direction_string).ok());
                 let hold_on_close = command_metadata
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "close_on_exit"))
-                    .and_then(|close_on_exit| Some(!close_on_exit))
+                    .map(|close_on_exit| !close_on_exit)
                     .unwrap_or(true);
                 let hold_on_start = command_metadata
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "start_suspended"))
@@ -2513,7 +2509,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 }
                 let plugin_path = args.remove(0);
 
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 let should_float = command_metadata
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "floating"))
                     .unwrap_or(false);
@@ -2530,9 +2526,9 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "skip_plugin_cache"))
                     .unwrap_or(false);
                 let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-                let configuration = KdlLayoutParser::parse_plugin_user_configuration(&kdl_action)?;
-                let initial_cwd = kdl_get_string_property_or_child_value!(kdl_action, "cwd")
-                    .map(|s| PathBuf::from(s));
+                let configuration = KdlLayoutParser::parse_plugin_user_configuration(kdl_action)?;
+                let initial_cwd =
+                    kdl_get_string_property_or_child_value!(kdl_action, "cwd").map(PathBuf::from);
                 let run_plugin_or_alias = RunPluginOrAlias::from_url(
                     &plugin_path,
                     &Some(configuration.inner().clone()),
@@ -2569,7 +2565,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 }
                 let plugin_path = args.remove(0);
 
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 let should_float = command_metadata
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "floating"))
                     .unwrap_or(false);
@@ -2583,7 +2579,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "skip_plugin_cache"))
                     .unwrap_or(false);
                 let current_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-                let configuration = KdlLayoutParser::parse_plugin_user_configuration(&kdl_action)?;
+                let configuration = KdlLayoutParser::parse_plugin_user_configuration(kdl_action)?;
                 let run_plugin_or_alias = RunPluginOrAlias::from_url(
                     &plugin_path,
                     &Some(configuration.inner().clone()),
@@ -2635,7 +2631,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     Some(args.remove(0))
                 };
 
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 let launch_new = command_metadata
                     .and_then(|c_m| kdl_child_bool_value_for_entry(c_m, "launch_new"))
                     .unwrap_or(false);
@@ -2654,14 +2650,14 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                 let title = command_metadata
                     .and_then(|c_m| kdl_child_string_value_for_entry(c_m, "title"))
                     .map(|t| t.to_owned());
-                let configuration = KdlLayoutParser::parse_plugin_user_configuration(&kdl_action)?;
+                let configuration = KdlLayoutParser::parse_plugin_user_configuration(kdl_action)?;
                 let configuration = if configuration.inner().is_empty() {
                     None
                 } else {
                     Some(configuration.inner().clone())
                 };
-                let cwd = kdl_get_string_property_or_child_value!(kdl_action, "cwd")
-                    .map(|s| PathBuf::from(s));
+                let cwd =
+                    kdl_get_string_property_or_child_value!(kdl_action, "cwd").map(PathBuf::from);
 
                 let name = name
                     // first we try to take the explicitly supplied message name
@@ -2694,7 +2690,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
                     Some(args.remove(0) as u32)
                 };
 
-                let command_metadata = action_children.iter().next();
+                let command_metadata = action_children.first();
                 let launch_new = false;
                 let skip_cache = false;
                 let name = command_metadata
@@ -2862,7 +2858,7 @@ impl TryFrom<(&KdlNode, &Options)> for Action {
             "TogglePaneInGroup" => Ok(Action::TogglePaneInGroup),
             "ToggleGroupMarking" => Ok(Action::ToggleGroupMarking),
             _ => Err(ConfigError::new_kdl_error(
-                format!("Unsupported action: {}", action_name).into(),
+                format!("Unsupported action: {}", action_name),
                 kdl_action.span().offset(),
                 kdl_action.span().len(),
             )),
@@ -3282,6 +3278,9 @@ impl Options {
                 .map(|(string, _entry)| PathBuf::from(string));
         let default_cwd = kdl_property_first_arg_as_string_or_error!(kdl_options, "default_cwd")
             .map(|(string, _entry)| PathBuf::from(string));
+        let window_title_hostname =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "window_title_hostname")
+                .map(|(v, _)| v);
         let pane_frames =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "pane_frames").map(|(v, _)| v);
         let pane_frame_style =
@@ -3397,18 +3396,7 @@ impl Options {
         let live_view_release_key =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "live_view_release_key")
                 .map(|(key, _entry)| key.to_string());
-        let web_server =
-            kdl_property_first_arg_as_bool_or_error!(kdl_options, "web_server").map(|(v, _)| v);
-        let web_sharing =
-            match kdl_property_first_arg_as_string_or_error!(kdl_options, "web_sharing") {
-                Some((string, entry)) => Some(WebSharing::from_str(string).map_err(|_| {
-                    kdl_parsing_error!(
-                        format!("Invalid value for web_sharing: '{}'", string),
-                        entry
-                    )
-                })?),
-                None => None,
-            };
+
         let stacked_resize =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "stacked_resize").map(|(v, _)| v);
         let stacked_pane_list =
@@ -3458,34 +3446,7 @@ impl Options {
         let mouse_hover_tips =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mouse_hover_tips")
                 .map(|(v, _)| v);
-        let web_server_ip =
-            match kdl_property_first_arg_as_string_or_error!(kdl_options, "web_server_ip") {
-                Some((string, entry)) => Some(IpAddr::from_str(string).map_err(|_| {
-                    kdl_parsing_error!(
-                        format!("Invalid value for web_server_ip: '{}'", string),
-                        entry
-                    )
-                })?),
-                None => None,
-            };
-        let web_server_port =
-            kdl_property_first_arg_as_i64_or_error!(kdl_options, "web_server_port")
-                .map(|(web_server_port, _entry)| web_server_port as u16);
-        let web_server_cert =
-            kdl_property_first_arg_as_string_or_error!(kdl_options, "web_server_cert")
-                .map(|(string, _entry)| PathBuf::from(string));
-        let web_server_key =
-            kdl_property_first_arg_as_string_or_error!(kdl_options, "web_server_key")
-                .map(|(string, _entry)| PathBuf::from(string));
-        let enforce_https_for_localhost =
-            kdl_property_first_arg_as_bool_or_error!(kdl_options, "enforce_https_for_localhost")
-                .map(|(v, _)| v);
-        let dangerously_allow_web_serving_without_a_certificate =
-            kdl_property_first_arg_as_bool_or_error!(
-                kdl_options,
-                "dangerously_allow_web_serving_without_a_certificate"
-            )
-            .map(|(v, _)| v);
+
         let post_command_discovery_hook =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "post_command_discovery_hook")
                 .map(|(hook, _entry)| hook.to_string());
@@ -3590,6 +3551,7 @@ impl Options {
                 .map(|(v, _)| v);
 
         Ok(Options {
+            window_title_hostname,
             simplified_ui,
             theme,
             theme_dark,
@@ -3631,8 +3593,6 @@ impl Options {
             grapheme_clusters,
             mirror_resizes_source_pane,
             live_view_release_key,
-            web_server,
-            web_sharing,
             stacked_resize,
             stacked_pane_list,
             stacked_pane_list_orientation,
@@ -3652,12 +3612,6 @@ impl Options {
             osc133_command_selection,
             word_separators,
             host_notification_protocol,
-            web_server_ip,
-            web_server_port,
-            web_server_cert,
-            web_server_key,
-            enforce_https_for_localhost,
-            dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook,
             client_async_worker_tasks,
             nested_session_handling,
@@ -3670,7 +3624,7 @@ impl Options {
             mode_hints_when_bars_hidden,
         })
     }
-    pub fn from_string(stringified_keybindings: &String) -> Result<Self, ConfigError> {
+    pub fn from_string(stringified_keybindings: &str) -> Result<Self, ConfigError> {
         let document: KdlDocument = stringified_keybindings.parse()?;
         Options::from_kdl(&document)
     }
@@ -3850,7 +3804,7 @@ impl Options {
     fn default_mode_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}\n{}",
-            " ", "// Choose the base input mode of zellij.", "// Default: normal", "// "
+            " ", "// Choose the base input mode of tessera.", "// Default: normal", "// "
         );
 
         let create_node = |default_mode: &InputMode| -> KdlNode {
@@ -3876,7 +3830,7 @@ impl Options {
         let comment_text =
             format!("{}\n{}\n{}\n{}",
             " ",
-            "// Choose the path to the default shell that zellij will use for opening new panes",
+            "// Choose the path to the default shell that tessera will use for opening new panes",
             "// Default: $SHELL",
             "// ",
         );
@@ -3904,7 +3858,7 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}",
             " ",
-            "// Choose the path to override cwd that zellij will use for opening new panes",
+            "// Choose the path to override cwd that tessera will use for opening new panes",
             "// ",
         );
 
@@ -3959,7 +3913,7 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}",
             " ",
-            "// The folder in which Zellij will look for layouts",
+            "// The folder in which Tessera will look for layouts",
             "// (Requires restart)",
             "// ",
         );
@@ -3987,7 +3941,7 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}",
             " ",
-            "// The folder in which Zellij will look for themes",
+            "// The folder in which Tessera will look for themes",
             "// (Requires restart)",
             "// ",
         );
@@ -4014,7 +3968,7 @@ impl Options {
     fn keybinds_dir_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}",
-            " ", "// The folder in which Zellij will look for keybinding presets", "// ",
+            " ", "// The folder in which Tessera will look for keybinding presets", "// ",
         );
 
         let create_node = |node_value: &str| -> KdlNode {
@@ -4067,6 +4021,22 @@ impl Options {
         } else {
             None
         }
+    }
+    fn window_title_hostname_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        if self.window_title_hostname.is_none() && !add_comments {
+            return None;
+        }
+        let mut node = KdlNode::new("window_title_hostname");
+        node.push(KdlValue::Bool(self.window_title_hostname.unwrap_or(false)));
+        if add_comments {
+            let commented = if self.window_title_hostname.is_none() {
+                "// "
+            } else {
+                ""
+            };
+            node.set_leading(format!("\n// Prefix window titles with the server hostname: [hostname] Normal Window Title\n// Disabled by default. Missing hostnames leave the normal title unchanged.\n{commented}"));
+        }
+        Some(node)
     }
     fn pane_frames_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
@@ -4171,8 +4141,8 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             " ",
-            "// Choose what to do when zellij receives SIGTERM, SIGINT, SIGQUIT or SIGHUP",
-            "// eg. when terminal window with an active zellij session is closed",
+            "// Choose what to do when tessera receives SIGTERM, SIGINT, SIGQUIT or SIGHUP",
+            "// eg. when terminal window with an active tessera session is closed",
             "// (Requires restart)",
             "// Options:",
             "//   - detach (Default)",
@@ -4207,7 +4177,7 @@ impl Options {
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             " ",
             "// Configure the scroll back buffer size",
-            "// This is the number of lines zellij stores for each pane in the scroll back",
+            "// This is the number of lines tessera stores for each pane in the scroll back",
             "// buffer. Excess number of lines are discarded in a FIFO fashion.",
             "// (Requires restart)",
             "// Valid values: positive integers",
@@ -4362,7 +4332,7 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
             " ",
-            "// A fixed name to always give the Zellij session.",
+            "// A fixed name to always give the Tessera session.",
             "// Consider also setting `attach_to_session true,`",
             "// otherwise this will error if such a session exists.",
             "// Default: <RANDOM>",
@@ -4375,7 +4345,7 @@ impl Options {
             node
         };
         if let Some(session_name) = &self.session_name {
-            let mut node = create_node(&session_name);
+            let mut node = create_node(session_name);
             if add_comments {
                 node.set_leading(format!("{}\n", comment_text));
             }
@@ -4420,7 +4390,7 @@ impl Options {
     fn auto_layout_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!("{}\n{}\n{}\n{}\n{}\n{}",
             " ",
-            "// Toggle between having Zellij lay out panes according to a predefined set of layouts whenever possible",
+            "// Toggle between having Tessera lay out panes according to a predefined set of layouts whenever possible",
             "// Options:",
             "//   - true (default)",
             "//   - false",
@@ -4757,206 +4727,6 @@ impl Options {
             None
         }
     }
-    fn web_server_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            "// Whether to make sure a local web server is running when a new Zellij session starts.",
-            "// This web server will allow creating new sessions and attaching to existing ones that have",
-            "// opted in to being shared in the browser.",
-            "// When enabled, navigate to http://127.0.0.1:8082",
-            "// (Requires restart)",
-            "// ",
-            "// Note: a local web server can still be manually started from within a Zellij session or from the CLI.",
-            "// If this is not desired, one can use a version of Zellij compiled without",
-            "// `web_server_capability`",
-            "// ",
-            "// Possible values:",
-            "// - true",
-            "// - false",
-            "// Default: false",
-            "// ",
-        );
-
-        let create_node = |node_value: bool| -> KdlNode {
-            let mut node = KdlNode::new("web_server");
-            node.push(KdlValue::Bool(node_value));
-            node
-        };
-        if let Some(web_server) = self.web_server {
-            let mut node = create_node(web_server);
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node(false);
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn web_sharing_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            "// Whether to allow sessions started in the terminal to be shared through a local web server, assuming one is",
-            "// running (see the `web_server` option for more details).",
-            "// (Requires restart)",
-            "// ",
-            "// Note: This is an administrative separation and not intended as a security measure.",
-            "// ",
-            "// Possible values:",
-            "// - \"on\" (allow web sharing through the local web server if it",
-            "// is online)",
-            "// - \"off\" (do not allow web sharing unless sessions explicitly opt-in to it)",
-            "// - \"disabled\" (do not allow web sharing and do not permit sessions started in the terminal to opt-in to it)",
-            "// Default: \"off\"",
-            "// ",
-        );
-
-        let create_node = |node_value: &str| -> KdlNode {
-            let mut node = KdlNode::new("web_sharing");
-            node.push(node_value.to_owned());
-            node
-        };
-        if let Some(web_sharing) = &self.web_sharing {
-            let mut node = match web_sharing {
-                WebSharing::On => create_node("on"),
-                WebSharing::Off => create_node("off"),
-                WebSharing::Disabled => create_node("disabled"),
-            };
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node("off");
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn web_server_cert_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}",
-            "// A path to a certificate file to be used when setting up the web client to serve the",
-            "// connection over HTTPs",
-            "// ",
-        );
-        let create_node = |node_value: &str| -> KdlNode {
-            let mut node = KdlNode::new("web_server_cert");
-            node.push(node_value.to_owned());
-            node
-        };
-        if let Some(web_server_cert) = &self.web_server_cert {
-            let mut node = create_node(&web_server_cert.display().to_string());
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node("/path/to/cert.pem");
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn web_server_key_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}",
-            "// A path to a key file to be used when setting up the web client to serve the",
-            "// connection over HTTPs",
-            "// ",
-        );
-        let create_node = |node_value: &str| -> KdlNode {
-            let mut node = KdlNode::new("web_server_key");
-            node.push(node_value.to_owned());
-            node
-        };
-        if let Some(web_server_key) = &self.web_server_key {
-            let mut node = create_node(&web_server_key.display().to_string());
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node("/path/to/key.pem");
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn enforce_https_for_localhost_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            "/// Whether to enforce https connections to the web server when it is bound to localhost",
-            "/// (127.0.0.0/8)",
-            "///",
-            "/// Note: https is enforced when bound to non-local interfaces, unless",
-            "/// dangerously_allow_web_serving_without_a_certificate is set",
-            "///",
-            "/// Default: false",
-            "// ",
-        );
-
-        let create_node = |node_value: bool| -> KdlNode {
-            let mut node = KdlNode::new("enforce_https_for_localhost");
-            node.push(KdlValue::Bool(node_value));
-            node
-        };
-        if let Some(enforce_https_for_localhost) = self.enforce_https_for_localhost {
-            let mut node = create_node(enforce_https_for_localhost);
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node(false);
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn dangerously_allow_web_serving_without_a_certificate_to_kdl(
-        &self,
-        add_comments: bool,
-    ) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            " ",
-            "// DANGEROUS: allow the web server to serve plain, unencrypted HTTP when bound to a",
-            "// non-local interface without web_server_cert and web_server_key.",
-            "// Anyone on the network can read and tamper with the traffic, including login tokens.",
-            "// Only use behind a trusted TLS-terminating proxy or on a fully trusted network.",
-            "// Does not override enforce_https_for_localhost.",
-            "// Default: false",
-            "// (Requires restart)",
-            "//",
-        );
-
-        let create_node = |node_value: bool| -> KdlNode {
-            let mut node = KdlNode::new("dangerously_allow_web_serving_without_a_certificate");
-            node.push(KdlValue::Bool(node_value));
-            node
-        };
-        if let Some(value) = self.dangerously_allow_web_serving_without_a_certificate {
-            let mut node = create_node(value);
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node(false);
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
     fn stacked_resize_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}\n{}",
@@ -5047,9 +4817,9 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             " ",
-            "// Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out",
-            "// text from outside Zellij: plugins' arguments, paths, URLs, file names and",
-            "// error details, which stay in Zellij's log, and in DevTools pane titles and",
+            "// Whether diagnostics (DevTools, tessera action dump-diagnostics) leave out",
+            "// text from outside Tessera: plugins' arguments, paths, URLs, file names and",
+            "// error details, which stay in Tessera's log, and in DevTools pane titles and",
             "// tab names. A plugin's own file name or alias remains: check it before",
             "// sharing a report publicly. Off, every diagnostics reader sees full details,",
             "// of errors logged earlier too: turn it off only to investigate locally. It",
@@ -5451,68 +5221,12 @@ impl Options {
             None
         }
     }
-    fn web_server_ip_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}",
-            " ",
-            "// The ip address the web server should listen on when it starts",
-            "// Default: \"127.0.0.1\"",
-            "// (Requires restart)",
-        );
-
-        let create_node = |node_value: IpAddr| -> KdlNode {
-            let mut node = KdlNode::new("web_server_ip");
-            node.push(KdlValue::String(node_value.to_string()));
-            node
-        };
-        if let Some(web_server_ip) = self.web_server_ip {
-            let mut node = create_node(web_server_ip);
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
-    fn web_server_port_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
-        let comment_text = format!(
-            "{}\n{}\n{}\n{}",
-            " ",
-            "// The port the web server should listen on when it starts",
-            "// Default: 8082",
-            "// (Requires restart)",
-        );
-
-        let create_node = |node_value: u16| -> KdlNode {
-            let mut node = KdlNode::new("web_server_port");
-            node.push(KdlValue::Base10(node_value as i64));
-            node
-        };
-        if let Some(web_server_port) = self.web_server_port {
-            let mut node = create_node(web_server_port);
-            if add_comments {
-                node.set_leading(format!("{}\n", comment_text));
-            }
-            Some(node)
-        } else if add_comments {
-            let mut node = create_node(8082);
-            node.set_leading(format!("{}\n// ", comment_text));
-            Some(node)
-        } else {
-            None
-        }
-    }
     fn post_command_discovery_hook_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
             " ",
             "// A command to run (will be wrapped with sh -c, or cmd /C on Windows, and provided the RESURRECT_COMMAND env variable) ",
-            "// after Zellij attempts to discover a command inside a pane when resurrecting sessions, the STDOUT",
+            "// after Tessera attempts to discover a command inside a pane when resurrecting sessions, the STDOUT",
             "// of this command will be used instead of the discovered RESURRECT_COMMAND",
             "// can be useful for removing wrappers around commands",
             "// Note: be sure to escape backslashes and similar characters properly",
@@ -5524,7 +5238,7 @@ impl Options {
             node
         };
         if let Some(post_command_discovery_hook) = &self.post_command_discovery_hook {
-            let mut node = create_node(&post_command_discovery_hook);
+            let mut node = create_node(post_command_discovery_hook);
             if add_comments {
                 node.set_leading(format!("{}\n", comment_text));
             }
@@ -5542,7 +5256,7 @@ impl Options {
         let comment_text = format!(
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             " ",
-            "// How to handle a nested Zellij session detected inside a pane.",
+            "// How to handle a nested Tessera session detected inside a pane.",
             "// Options:",
             "//   - \"ask\" (Default — prompt with a modal)",
             "//   - \"fullscreen\" (always zoom into the nested session)",
@@ -5640,10 +5354,9 @@ impl Options {
     }
     fn client_async_worker_tasks_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = r#"
-// Number of background threads used by `zellij attach <url>` when it connects
+// Number of background threads used by `tessera attach <url>` when it connects
 // from a terminal to a session on another machine. One set of threads is made
-// for that program, not one per client. The web server, browser clients and
-// local sessions are not affected.
+// for that program, not one per client. Local sessions are not affected.
 //
 // Most of the work runs on the program's main thread, so these threads are
 // usually idle. Lower it only to save resources on a very small machine.
@@ -5858,6 +5571,9 @@ impl Options {
         if let Some(mouse_mode) = self.mouse_mode_to_kdl(add_comments) {
             nodes.push(mouse_mode);
         }
+        if let Some(window_title_hostname) = self.window_title_hostname_to_kdl(add_comments) {
+            nodes.push(window_title_hostname);
+        }
         if let Some(pane_frames) = self.pane_frames_to_kdl(add_comments) {
             nodes.push(pane_frames);
         }
@@ -5935,28 +5651,6 @@ impl Options {
         if let Some(live_view_release_key) = self.live_view_release_key_to_kdl(add_comments) {
             nodes.push(live_view_release_key);
         }
-        if let Some(web_server) = self.web_server_to_kdl(add_comments) {
-            nodes.push(web_server);
-        }
-        if let Some(web_sharing) = self.web_sharing_to_kdl(add_comments) {
-            nodes.push(web_sharing);
-        }
-        if let Some(web_server_cert) = self.web_server_cert_to_kdl(add_comments) {
-            nodes.push(web_server_cert);
-        }
-        if let Some(web_server_key) = self.web_server_key_to_kdl(add_comments) {
-            nodes.push(web_server_key);
-        }
-        if let Some(enforce_https_for_localhost) =
-            self.enforce_https_for_localhost_to_kdl(add_comments)
-        {
-            nodes.push(enforce_https_for_localhost);
-        }
-        if let Some(dangerously_allow_web_serving_without_a_certificate) =
-            self.dangerously_allow_web_serving_without_a_certificate_to_kdl(add_comments)
-        {
-            nodes.push(dangerously_allow_web_serving_without_a_certificate);
-        }
         if let Some(stacked_resize) = self.stacked_resize_to_kdl(add_comments) {
             nodes.push(stacked_resize);
         }
@@ -6013,12 +5707,6 @@ impl Options {
         if let Some(word_separators) = self.word_separators_to_kdl(add_comments) {
             nodes.push(word_separators);
         }
-        if let Some(web_server_ip) = self.web_server_ip_to_kdl(add_comments) {
-            nodes.push(web_server_ip);
-        }
-        if let Some(web_server_port) = self.web_server_port_to_kdl(add_comments) {
-            nodes.push(web_server_port);
-        }
         if let Some(post_command_discovery_hook) =
             self.post_command_discovery_hook_to_kdl(add_comments)
         {
@@ -6072,7 +5760,7 @@ impl Layout {
     ) -> Result<Self, ConfigError> {
         let mut kdl_layout_parser = KdlLayoutParser::new(raw_layout, cwd, file_name.clone());
         let layout = kdl_layout_parser.parse().map_err(|e| match e {
-            ConfigError::KdlError(kdl_error) => ConfigError::KdlError(kdl_error.add_src(
+            ConfigError::KdlError(kdl_error) => ConfigError::from(kdl_error.add_src(
                 file_name.unwrap_or_else(|| "N/A".to_owned()),
                 String::from(raw_layout),
             )),
@@ -6090,12 +5778,10 @@ impl Layout {
                 kdl_layout_parser
                     .parse_external_swap_layouts(raw_swap_layout, layout)
                     .map_err(|e| match e {
-                        ConfigError::KdlError(kdl_error) => {
-                            ConfigError::KdlError(kdl_error.add_src(
-                                String::from(raw_swap_layout_filename),
-                                String::from(raw_swap_layout),
-                            ))
-                        },
+                        ConfigError::KdlError(kdl_error) => ConfigError::from(kdl_error.add_src(
+                            String::from(raw_swap_layout_filename),
+                            String::from(raw_swap_layout),
+                        )),
                         ConfigError::KdlDeserializationError(kdl_error) => kdl_layout_error(
                             kdl_error,
                             raw_swap_layout_filename.into(),
@@ -6127,7 +5813,7 @@ fn kdl_layout_error(kdl_error: kdl::KdlError, file_name: String, raw_layout: &st
         len: Some(kdl_error.span.len()),
         help_message: None,
     };
-    ConfigError::KdlError(kdl_error)
+    ConfigError::from(kdl_error)
 }
 
 impl EnvironmentVariables {
@@ -6135,10 +5821,8 @@ impl EnvironmentVariables {
         let mut env: HashMap<String, String> = HashMap::new();
         for env_var in kdl_children_nodes_or_error!(kdl_env_variables, "empty env variable block") {
             let env_var_name = kdl_name!(env_var);
-            let env_var_str_value =
-                kdl_first_entry_as_string!(env_var).map(|s| format!("{}", s.to_string()));
-            let env_var_int_value =
-                kdl_first_entry_as_i64!(env_var).map(|s| format!("{}", s.to_string()));
+            let env_var_str_value = kdl_first_entry_as_string!(env_var).map(|s| s.to_string());
+            let env_var_int_value = kdl_first_entry_as_i64!(env_var).map(|s| format!("{}", s));
             let env_var_value =
                 env_var_str_value
                     .or(env_var_int_value)
@@ -6178,7 +5862,7 @@ impl EnvironmentVariables {
 
 fn parse_bind_blocks<K: Ord + Clone + std::hash::Hash + Eq, V: Clone>(
     kdl_bindings: &KdlNode,
-    bind_in_block: &dyn Fn(&KdlNode, InputMode, &mut BindChanges<K, V>) -> Result<(), ConfigError>,
+    bind_in_block: &BindBlockParser<'_, K, V>,
     global_unbind_keys: &dyn Fn(&KdlNode) -> Result<Vec<K>, ConfigError>,
 ) -> Result<BindChanges<K, V>, ConfigError> {
     let mut changes = BindChanges::default();
@@ -6902,10 +6586,10 @@ impl Keybinds {
     ) -> Result<Self, ConfigError> {
         let document: KdlDocument = stringified_keybindings.parse()?;
         if let Some(kdl_keybinds) = document.get("keybinds") {
-            Keybinds::from_kdl(&kdl_keybinds, base_keybinds, config_options)
+            Keybinds::from_kdl(kdl_keybinds, base_keybinds, config_options)
         } else {
             Err(ConfigError::new_kdl_error(
-                format!("Could not find keybinds node"),
+                "Could not find keybinds node".to_string(),
                 document.span().offset(),
                 document.span().len(),
             ))
@@ -6920,8 +6604,8 @@ impl Keybinds {
             BTreeMap::new();
         let mut flattened: Vec<BTreeMap<KeyWithModifier, Vec<Action>>> = self
             .0
-            .iter()
-            .map(|(_input_mode, keybind)| keybind.clone().into_iter().collect())
+            .values()
+            .map(|keybind| keybind.clone().into_iter().collect())
             .collect();
         for keybind in flattened.drain(..) {
             for (key, actions) in keybind.into_iter() {
@@ -6933,7 +6617,7 @@ impl Keybinds {
                 }
                 minimized
                     .entry(appears_in_modes)
-                    .or_insert_with(Default::default)
+                    .or_default()
                     .insert(key, actions);
             }
         }
@@ -7064,29 +6748,29 @@ impl KeyWithModifier {
 impl BareKey {
     pub fn to_kdl(&self) -> String {
         match self {
-            BareKey::PageDown => format!("PageDown"),
-            BareKey::PageUp => format!("PageUp"),
-            BareKey::Left => format!("left"),
-            BareKey::Down => format!("down"),
-            BareKey::Up => format!("up"),
-            BareKey::Right => format!("right"),
-            BareKey::Home => format!("home"),
-            BareKey::End => format!("end"),
-            BareKey::Backspace => format!("backspace"),
-            BareKey::Delete => format!("del"),
-            BareKey::Insert => format!("insert"),
+            BareKey::PageDown => "PageDown".to_string(),
+            BareKey::PageUp => "PageUp".to_string(),
+            BareKey::Left => "left".to_string(),
+            BareKey::Down => "down".to_string(),
+            BareKey::Up => "up".to_string(),
+            BareKey::Right => "right".to_string(),
+            BareKey::Home => "home".to_string(),
+            BareKey::End => "end".to_string(),
+            BareKey::Backspace => "backspace".to_string(),
+            BareKey::Delete => "del".to_string(),
+            BareKey::Insert => "insert".to_string(),
             BareKey::F(index) => format!("F{}", index),
-            BareKey::Char(' ') => format!("space"),
+            BareKey::Char(' ') => "space".to_string(),
             BareKey::Char(character) => format!("{}", character),
-            BareKey::Tab => format!("tab"),
-            BareKey::Esc => format!("esc"),
-            BareKey::Enter => format!("enter"),
-            BareKey::CapsLock => format!("capslock"),
-            BareKey::ScrollLock => format!("scrolllock"),
-            BareKey::NumLock => format!("numlock"),
-            BareKey::PrintScreen => format!("printscreen"),
-            BareKey::Pause => format!("pause"),
-            BareKey::Menu => format!("menu"),
+            BareKey::Tab => "tab".to_string(),
+            BareKey::Esc => "esc".to_string(),
+            BareKey::Enter => "enter".to_string(),
+            BareKey::CapsLock => "capslock".to_string(),
+            BareKey::ScrollLock => "scrolllock".to_string(),
+            BareKey::NumLock => "numlock".to_string(),
+            BareKey::PrintScreen => "printscreen".to_string(),
+            BareKey::Pause => "pause".to_string(),
+            BareKey::Menu => "menu".to_string(),
         }
     }
 }
@@ -7107,7 +6791,7 @@ impl Config {
         keybinds_layer: KeybindsLayer,
     ) -> Result<Config, ConfigError> {
         let base_was_given = base_config.is_some();
-        let mut config = base_config.unwrap_or_else(|| Config::default());
+        let mut config = base_config.unwrap_or_default();
         let kdl_config: KdlDocument = kdl_config.parse()?;
 
         let previous_keybinds_dir = config.options.keybinds_dir.clone();
@@ -7120,12 +6804,12 @@ impl Config {
             !base_was_given || config.options.keybinds_dir != previous_keybinds_dir;
 
         if let Some(kdl_keybinds) = kdl_config.get("keybinds") {
-            let selection = KeybindsSelection::from_kdl(&kdl_keybinds, &config.options)?;
+            let selection = KeybindsSelection::from_kdl(kdl_keybinds, &config.options)?;
             config.apply_keybinds_selection(keybinds_layer, selection);
             should_resolve_keybinds = true;
         }
         if let Some(kdl_mousebinds) = kdl_config.get("mousebinds") {
-            let changes = MousebindChanges::from_kdl(&kdl_mousebinds, &config.options)?;
+            let changes = MousebindChanges::from_kdl(kdl_mousebinds, &config.options)?;
             config
                 .keybinds_layers
                 .mouse_layer_mut(keybinds_layer)
@@ -7146,15 +6830,11 @@ impl Config {
             config.background_plugins = load_plugins;
         }
         if let Some(kdl_ui_config) = kdl_config.get("ui") {
-            config.ui = UiConfig::from_kdl_over(&kdl_ui_config, &config.ui)?;
+            config.ui = UiConfig::from_kdl_over(kdl_ui_config, &config.ui)?;
         }
         if let Some(env_config) = kdl_config.get("env") {
-            let config_env = EnvironmentVariables::from_kdl(&env_config)?;
+            let config_env = EnvironmentVariables::from_kdl(env_config)?;
             config.env = config.env.merge(config_env);
-        }
-        if let Some(web_client_config) = kdl_config.get("web_client") {
-            config.web_client =
-                WebClientConfig::from_kdl_over(&web_client_config, &config.web_client)?;
         }
         if let Some(context_menu_config) = kdl_config.get("context_menu") {
             config.context_menu = ContextMenuConfig::from_kdl(
@@ -7167,12 +6847,12 @@ impl Config {
             config.resolve_keybinds();
         }
         if let Some(window_config) = kdl_config.get("terminal") {
-            let config_window = TerminalConfig::from_kdl(&window_config)?;
+            let config_window = TerminalConfig::from_kdl(window_config)?;
             config.terminal = config.terminal.merge(config_window);
         }
         if let Some(session_suggestions_config) = kdl_config.get("session_suggestions") {
             let session_suggestions =
-                SessionSuggestionsConfig::from_kdl(&session_suggestions_config)?;
+                SessionSuggestionsConfig::from_kdl(session_suggestions_config)?;
             config.session_suggestions = config.session_suggestions.merge(session_suggestions);
         }
         for attention_config in kdl_config
@@ -7213,8 +6893,6 @@ impl Config {
         if let Some(env) = self.env.to_kdl() {
             document.nodes_mut().push(env);
         }
-
-        document.nodes_mut().push(self.web_client.to_kdl());
 
         if let Some(context_menu) = self.context_menu.to_kdl() {
             document.nodes_mut().push(context_menu);
@@ -7500,7 +7178,8 @@ impl ContextMenuAction {
                 ClickedTabAction::MoveToPosition(position),
             ));
         }
-        Action::try_from((kdl_action, config_options)).map(ContextMenuAction::Action)
+        Action::try_from((kdl_action, config_options))
+            .map(|action| ContextMenuAction::Action(Box::new(action)))
     }
     pub fn to_kdl(&self) -> Option<KdlNode> {
         match self {
@@ -7579,10 +7258,10 @@ impl PluginAliases {
                     kdl_get_string_property_or_child_value!(alias_definition, "location")
                 {
                     let configuration =
-                        KdlLayoutParser::parse_plugin_user_configuration(&alias_definition)?;
+                        KdlLayoutParser::parse_plugin_user_configuration(alias_definition)?;
                     let initial_cwd =
                         kdl_get_string_property_or_child_value!(alias_definition, "cwd")
-                            .map(|s| PathBuf::from(s));
+                            .map(PathBuf::from);
                     let run_plugin = RunPlugin::from_url(string_url)?
                         .with_configuration(configuration.inner().clone())
                         .with_initial_cwd(initial_cwd);
@@ -7634,7 +7313,7 @@ impl PluginAliases {
         if add_comments {
             plugins.set_leading(format!(
                 "\n{}\n{}\n",
-                "// Plugin aliases - can be used to change the implementation of Zellij",
+                "// Plugin aliases - can be used to change the implementation of Tessera",
                 "// changing these requires a restart to take effect",
             ));
         }
@@ -7698,8 +7377,8 @@ pub fn load_plugins_to_kdl(background_plugins: &[RunPluginOrAlias], add_comments
         load_plugins.set_leading(format!(
             "\n{}\n{}\n{}\n",
             "// Plugins to load in the background when a new session starts",
-            "// eg. \"file:/path/to/my-plugin.wasm\"",
-            "// eg. \"https://example.com/my-plugin.wasm\"",
+            "// eg. \"zellij:devtools\"",
+            "// eg. \"zellij:session-manager\"",
         ));
     }
     load_plugins
@@ -7713,11 +7392,11 @@ pub fn load_plugins_from_kdl(
         for plugin_block in kdl_load_plugins {
             let url_node = plugin_block.name();
             let string_url = url_node.value();
-            let configuration = KdlLayoutParser::parse_plugin_user_configuration(&plugin_block)?;
-            let cwd = kdl_get_string_property_or_child_value!(&plugin_block, "cwd")
-                .map(|s| PathBuf::from(s));
+            let configuration = KdlLayoutParser::parse_plugin_user_configuration(plugin_block)?;
+            let cwd =
+                kdl_get_string_property_or_child_value!(&plugin_block, "cwd").map(PathBuf::from);
             let run_plugin_or_alias = RunPluginOrAlias::from_url(
-                &string_url,
+                string_url,
                 &Some(configuration.inner().clone()),
                 None,
                 cwd.clone(),
@@ -7824,7 +7503,7 @@ impl UiConfig {
         kdl_ui_config: &KdlNode,
         base: &UiConfig,
     ) -> Result<UiConfig, ConfigError> {
-        let mut ui_config = base.clone();
+        let mut ui_config = *base;
         if let Some(pane_frames) = kdl_get_child!(kdl_ui_config, "pane_frames") {
             let base_frames = base.pane_frames;
             let rounded_corners =
@@ -8108,7 +7787,7 @@ impl Themes {
     }
 
     pub fn from_string(
-        raw_string: &String,
+        raw_string: &str,
         sourced_from_external_file: bool,
     ) -> Result<Self, ConfigError> {
         let kdl_config: KdlDocument = raw_string.parse()?;
@@ -8127,7 +7806,7 @@ impl Themes {
             .map_err(|e| ConfigError::IoPath(e, path_to_theme_file.clone()))?;
         let sourced_from_external_file = true;
         Themes::from_string(&kdl_config, sourced_from_external_file).map_err(|e| match e {
-            ConfigError::KdlError(kdl_error) => ConfigError::KdlError(
+            ConfigError::KdlError(kdl_error) => ConfigError::from(
                 kdl_error.add_src(path_to_theme_file.display().to_string(), kdl_config),
             ),
             e => e,
@@ -8294,7 +7973,7 @@ impl SessionInfo {
         let panes: PaneManifest = kdl_document
             .get("panes")
             .and_then(|p| p.children())
-            .map(|p| PaneManifest::decode_from_kdl(p))
+            .map(PaneManifest::decode_from_kdl)
             .ok_or("Failed to parse panes")?;
         let available_layouts: Vec<LayoutInfo> = kdl_document
             .get("available_layouts")
@@ -8323,17 +8002,6 @@ impl SessionInfo {
                     .collect()
             })
             .ok_or("Failed to parse available_layouts")?;
-        let web_client_count = kdl_document
-            .get("web_client_count")
-            .and_then(|n| n.entries().iter().next())
-            .and_then(|e| e.value().as_i64())
-            .map(|c| c as usize)
-            .unwrap_or(0);
-        let web_clients_allowed = kdl_document
-            .get("web_clients_allowed")
-            .and_then(|n| n.entries().iter().next())
-            .and_then(|e| e.value().as_bool())
-            .unwrap_or(false);
         let is_current_session = name == current_session_name;
         let mut tab_history = BTreeMap::new();
         if let Some(kdl_tab_history) = kdl_document.get("tab_history").and_then(|p| p.children()) {
@@ -8413,29 +8081,29 @@ impl SessionInfo {
             .and_then(|n| n.entries().iter().next())
             .and_then(|e| e.value().as_bool())
             .unwrap_or(false);
-        let web_sharing_disabled = kdl_document
-            .get("web_sharing_disabled")
-            .and_then(|n| n.entries().iter().next())
-            .and_then(|e| e.value().as_bool())
-            .unwrap_or(false);
         Ok(SessionInfo {
             name,
+            session_id: kdl_document
+                .get("session_id")
+                .and_then(|n| n.entries().first())
+                .and_then(|e| e.value().as_string())
+                .map(str::to_owned),
             tabs,
             panes,
             connected_clients,
             is_current_session,
             available_layouts,
-            web_client_count,
-            web_clients_allowed,
             plugins: Default::default(), // we do not serialize plugin information
             tab_history,
             pane_history,
             creation_time,
             attention_muted,
-            web_sharing_disabled,
         })
     }
-    pub fn to_string(&self) -> String {
+}
+
+impl std::fmt::Display for SessionInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut kdl_document = KdlDocument::new();
 
         let mut name = KdlNode::new("name");
@@ -8457,12 +8125,6 @@ impl SessionInfo {
         let mut panes = KdlNode::new("panes");
         panes.set_children(self.panes.encode_to_kdl());
 
-        let mut web_client_count = KdlNode::new("web_client_count");
-        web_client_count.push(self.web_client_count as i64);
-
-        let mut web_clients_allowed = KdlNode::new("web_clients_allowed");
-        web_clients_allowed.push(self.web_clients_allowed);
-
         let mut available_layouts = KdlNode::new("available_layouts");
         let mut available_layouts_children = KdlDocument::new();
         for layout_info in &self.available_layouts {
@@ -8472,7 +8134,7 @@ impl SessionInfo {
                 LayoutInfo::Url(url) => (url.clone(), "url"),
                 LayoutInfo::Stringified(_stringified) => ("stringified-layout".to_owned(), "N/A"),
             };
-            let mut layout_node = KdlNode::new(format!("{}", layout_name));
+            let mut layout_node = KdlNode::new(layout_name.to_string());
             let layout_source = KdlEntry::new_prop("source", layout_source);
             layout_node.entries_mut().push(layout_source);
             available_layouts_children.nodes_mut().push(layout_node);
@@ -8527,11 +8189,14 @@ impl SessionInfo {
         pane_history.set_children(pane_history_children);
 
         kdl_document.nodes_mut().push(name);
+        if let Some(id) = &self.session_id {
+            let mut node = KdlNode::new("session_id");
+            node.push(id.clone());
+            kdl_document.nodes_mut().push(node);
+        }
         kdl_document.nodes_mut().push(tabs);
         kdl_document.nodes_mut().push(panes);
         kdl_document.nodes_mut().push(connected_clients);
-        kdl_document.nodes_mut().push(web_clients_allowed);
-        kdl_document.nodes_mut().push(web_client_count);
         kdl_document.nodes_mut().push(available_layouts);
         kdl_document.nodes_mut().push(tab_history);
         kdl_document.nodes_mut().push(pane_history);
@@ -8545,14 +8210,9 @@ impl SessionInfo {
             attention_muted_node.push(true);
             kdl_document.nodes_mut().push(attention_muted_node);
         }
-        if self.web_sharing_disabled {
-            let mut web_sharing_disabled_node = KdlNode::new("web_sharing_disabled");
-            web_sharing_disabled_node.push(true);
-            kdl_document.nodes_mut().push(web_sharing_disabled_node);
-        }
 
-        kdl_document.fmt();
-        kdl_document.to_string()
+        KdlDocument::fmt(&mut kdl_document);
+        write!(f, "{kdl_document}")
     }
 }
 
@@ -8636,6 +8296,7 @@ impl TabInfo {
             optional_int_node!("selectable_floating_panes_count", usize).unwrap_or(0);
         let tab_id = optional_int_node!("tab_id", usize).unwrap_or(0);
         Ok(TabInfo {
+            focused_pane: None,
             position,
             name,
             active,
@@ -8750,8 +8411,7 @@ impl PaneManifest {
                 if let Some(pane_document) = node.children() {
                     if let Ok((tab_position, pane_info)) = PaneInfo::decode_from_kdl(pane_document)
                     {
-                        let panes_in_tab_position =
-                            panes.entry(tab_position).or_insert_with(Vec::new);
+                        let panes_in_tab_position = panes.entry(tab_position).or_default();
                         panes_in_tab_position.push(pane_info);
                     }
                 }
@@ -8979,18 +8639,18 @@ pub fn parse_plugin_user_configuration(
     if let Some(user_config) = kdl_children_nodes!(plugin_block) {
         for user_configuration_entry in user_config {
             let config_entry_name = kdl_name!(user_configuration_entry);
-            if KdlLayoutParser::is_a_reserved_plugin_property(&config_entry_name) {
+            if KdlLayoutParser::is_a_reserved_plugin_property(config_entry_name) {
                 continue;
             }
-            let config_entry_str_value = kdl_first_entry_as_string!(user_configuration_entry)
-                .map(|s| format!("{}", s.to_string()));
-            let config_entry_int_value = kdl_first_entry_as_i64!(user_configuration_entry)
-                .map(|s| format!("{}", s.to_string()));
-            let config_entry_bool_value = kdl_first_entry_as_bool!(user_configuration_entry)
-                .map(|s| format!("{}", s.to_string()));
+            let config_entry_str_value =
+                kdl_first_entry_as_string!(user_configuration_entry).map(|s| s.to_string());
+            let config_entry_int_value =
+                kdl_first_entry_as_i64!(user_configuration_entry).map(|s| format!("{}", s));
+            let config_entry_bool_value =
+                kdl_first_entry_as_bool!(user_configuration_entry).map(|s| format!("{}", s));
             let config_entry_children = user_configuration_entry
                 .children()
-                .map(|s| format!("{}", s.to_string().trim()));
+                .map(|s| s.to_string().trim().to_string());
             let config_entry_value = config_entry_str_value
                 .or(config_entry_int_value)
                 .or(config_entry_bool_value)
@@ -9090,8 +8750,10 @@ fn serialize_and_deserialize_session_info_with_data() {
     panes.insert(0, panes_list);
     let session_info = SessionInfo {
         name: "my session name".to_owned(),
+        session_id: None,
         tabs: vec![
             TabInfo {
+                focused_pane: None,
                 position: 0,
                 name: "tab 1".to_owned(),
                 active: true,
@@ -9115,6 +8777,7 @@ fn serialize_and_deserialize_session_info_with_data() {
                 attention: Default::default(),
             },
             TabInfo {
+                focused_pane: None,
                 position: 1,
                 name: "tab 2".to_owned(),
                 active: true,
@@ -9147,13 +8810,10 @@ fn serialize_and_deserialize_session_info_with_data() {
             LayoutInfo::File("layout3".to_owned(), LayoutMetadata::default()),
         ],
         plugins: Default::default(),
-        web_client_count: 2,
-        web_clients_allowed: true,
         tab_history: Default::default(),
         pane_history: Default::default(),
         creation_time: Duration::from_secs(300),
         attention_muted: Default::default(),
-        web_sharing_disabled: Default::default(),
     };
     let serialized = session_info.to_string();
     let deserealized = SessionInfo::from_string(&serialized, "not this session").unwrap();
@@ -10148,11 +9808,11 @@ fn plugins_to_string() {
 }
 
 #[test]
-fn plugins_to_string_with_file_and_web() {
+fn plugins_to_string_with_native_locations() {
     let fake_config = r##"
         plugins {
-            tab-bar location="https://foo.com/plugin.wasm"
-            filepicker location="file:/path/to/my/plugin.wasm" {
+            tab-bar location="zellij:bars"
+            filepicker location="zellij:strider" {
                 cwd "/"
             }
         }"##;
@@ -10340,8 +10000,8 @@ fn session_suggestions_to_string() {
             match "directory" "git_branch"
             match "project"
             then "alphabetical"
-            script "~/.config/zellij/rank.sh" timeout_ms=300 hide_unlisted=false
-            record "~/.config/zellij/record.sh"
+            script "~/.config/tessera/rank.sh" timeout_ms=300 hide_unlisted=false
+            record "~/.config/tessera/record.sh"
         }"##;
     let config = Config::from_kdl(fake_config, None).unwrap();
     let serialized = config.session_suggestions.to_kdl().unwrap();
@@ -10413,7 +10073,8 @@ fn context_menu_enabled_has_a_command_line_flag() {
         #[clap(flatten)]
         options: Options,
     }
-    let parsed = OptionsCli::try_parse_from(["zellij", "--context-menu-enabled", "false"]).unwrap();
+    let parsed =
+        OptionsCli::try_parse_from(["tessera", "--context-menu-enabled", "false"]).unwrap();
     assert_eq!(parsed.options.context_menu_enabled, Some(false));
 }
 
@@ -10510,48 +10171,6 @@ fn explicit_theme_hue_round_trips_through_kdl() {
 }
 
 #[test]
-fn dangerously_allow_web_serving_without_a_certificate_is_parsed_and_round_trips() {
-    for (fake_config, expected) in [
-        (
-            "dangerously_allow_web_serving_without_a_certificate true",
-            Some(true),
-        ),
-        (
-            "dangerously_allow_web_serving_without_a_certificate false",
-            Some(false),
-        ),
-        ("", None),
-    ] {
-        let document: KdlDocument = fake_config.parse().unwrap();
-        let deserialized = Options::from_kdl(&document).unwrap();
-        assert_eq!(
-            deserialized.dangerously_allow_web_serving_without_a_certificate, expected,
-            "parsed from {:?}",
-            fake_config
-        );
-        let mut serialized = Options::to_kdl(&deserialized, false);
-        let mut fake_document = KdlDocument::new();
-        fake_document.nodes_mut().append(&mut serialized);
-        let deserialized_from_serialized =
-            Options::from_kdl(&fake_document.to_string().parse::<KdlDocument>().unwrap()).unwrap();
-        assert_eq!(
-            deserialized_from_serialized.dangerously_allow_web_serving_without_a_certificate,
-            expected,
-            "round trip of {:?}",
-            fake_config
-        );
-    }
-}
-
-#[test]
-fn dangerously_allow_web_serving_without_a_certificate_rejects_non_bool() {
-    let document: KdlDocument = "dangerously_allow_web_serving_without_a_certificate \"yes\""
-        .parse()
-        .unwrap();
-    assert!(Options::from_kdl(&document).is_err());
-}
-
-#[test]
 fn config_options_to_string() {
     let fake_config = r##"
         simplified_ui true
@@ -10581,8 +10200,6 @@ fn config_options_to_string() {
         serialization_interval 1
         disable_session_metadata true
         support_kitty_keyboard_protocol false
-        web_server true
-        web_sharing "disabled"
     "##;
     let document: KdlDocument = fake_config.parse().unwrap();
     let deserialized = Options::from_kdl(&document).unwrap();
@@ -10628,8 +10245,6 @@ fn config_options_to_string_with_comments() {
         serialization_interval 1
         disable_session_metadata true
         support_kitty_keyboard_protocol false
-        web_server true
-        web_sharing "disabled"
     "##;
     let document: KdlDocument = fake_config.parse().unwrap();
     let deserialized = Options::from_kdl(&document).unwrap();
@@ -11487,8 +11102,11 @@ fn default_config_context_menu_round_trips_through_config_to_string() {
 
 #[test]
 fn config_merge_takes_non_empty_context_menu_sections_from_the_other_config() {
-    let mut config = Config::default();
-    config.context_menu = context_menu_base();
+    let mut config = Config {
+        context_menu: context_menu_base(),
+        ..Config::default()
+    };
+
     let mut other = Config::default();
     other.context_menu.bar = vec![ContextMenuEntry::item(
         "Clear",
@@ -11632,10 +11250,42 @@ fn the_default_config_offers_to_hide_and_show_bars_in_the_right_click_menu() {
     ));
     assert!(has_action(
         &config.context_menu.bar,
-        &ContextMenuAction::Action(Action::HideBars { bars: vec![] })
+        &ContextMenuAction::Action(Box::new(Action::HideBars { bars: vec![] }))
     ));
     assert!(has_action(
         &config.context_menu.common,
-        &ContextMenuAction::Action(Action::ShowBars)
+        &ContextMenuAction::Action(Box::new(Action::ShowBars))
     ));
 }
+
+#[test]
+fn window_title_hostname_config_parses_and_round_trips() {
+    for (source, expected) in [
+        ("window_title_hostname true", Some(true)),
+        ("window_title_hostname false", Some(false)),
+        ("", None),
+    ] {
+        let document: KdlDocument = source.parse().unwrap();
+        let options = Options::from_kdl(&document).unwrap();
+        assert_eq!(options.window_title_hostname, expected, "{source}");
+        let mut serialized = KdlDocument::new();
+        serialized.nodes_mut().extend(options.to_kdl(false));
+        assert_eq!(
+            Options::from_kdl(&serialized)
+                .unwrap()
+                .window_title_hostname,
+            expected
+        );
+    }
+}
+
+#[test]
+fn window_title_hostname_config_rejects_non_boolean_values() {
+    for source in ["window_title_hostname \"true\"", "window_title_hostname 1"] {
+        let document: KdlDocument = source.parse().unwrap();
+        assert!(Options::from_kdl(&document).is_err(), "{source}");
+    }
+}
+
+type BindBlockParser<'a, K, V> =
+    dyn Fn(&KdlNode, InputMode, &mut BindChanges<K, V>) -> Result<(), ConfigError> + 'a;

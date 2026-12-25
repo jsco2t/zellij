@@ -14,7 +14,7 @@ pub const ATTENTION_PATH: &str = "/attention";
 pub const ATTENTION_ACTION_PATH: &str = "/attention/action";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
-pub const CLIENT_KIND_HEADER: &str = "X-Zellij-Client";
+pub const CLIENT_KIND_HEADER: &str = "X-Tessera-Client";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trust {
@@ -91,7 +91,7 @@ impl RemoteError {
                 let lower = e.to_lowercase();
                 if lower.contains("refused") {
                     format!(
-                        "Nothing is listening at {}. Is `zellij web` running there, and on that port?",
+                        "Nothing is listening at {}. Is the external Tessera server running there, and on that port?",
                         place
                     )
                 } else if lower.contains("timed out") || lower.contains("timeout") {
@@ -135,7 +135,7 @@ impl RemoteError {
                 place
             ),
             RemoteError::Status(404) => {
-                format!("{} answered, but it does not look like a Zellij web server.", place)
+                format!("{} answered, but it does not look like a Tessera server.", place)
             },
             other => other.to_string(),
         }
@@ -180,16 +180,6 @@ pub fn fingerprint_of(der: &[u8]) -> String {
         .map(|byte| format!("{:02X}", byte))
         .collect::<Vec<_>>()
         .join(":")
-}
-
-pub fn fingerprint_of_pem_file(path: &std::path::Path) -> Result<String, String> {
-    let pem = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mut cursor = std::io::Cursor::new(pem);
-    let first = rustls_pemfile::certs(&mut cursor)
-        .next()
-        .ok_or_else(|| "No certificate found in the file".to_owned())?
-        .map_err(|e| e.to_string())?;
-    Ok(fingerprint_of(first.as_ref()))
 }
 
 pub fn normalize_fingerprint(fingerprint: &str) -> String {
@@ -420,7 +410,7 @@ impl Response {
                     None
                 }
             })
-            .last()
+            .next_back()
     }
 }
 
@@ -869,7 +859,7 @@ mod tests {
         let url = "https://127.0.0.1:8089";
         assert_eq!(
             RemoteError::Connect("Connection refused (os error 111)".to_owned()).explain(url),
-            "Nothing is listening at 127.0.0.1:8089. Is `zellij web` running there, and on that port?"
+            "Nothing is listening at 127.0.0.1:8089. Is the external Tessera server running there, and on that port?"
         );
         assert!(RemoteError::Connect("connection timed out".to_owned())
             .explain(url)

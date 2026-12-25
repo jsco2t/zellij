@@ -76,7 +76,7 @@ impl SessionLayoutMetadata {
                     clients_metadata.insert(
                         *focused_client,
                         ClientMetadata {
-                            pane_id: pane.id.clone(),
+                            pane_id: pane.id,
                             command: pane.run.clone(),
                         },
                     );
@@ -99,7 +99,7 @@ impl SessionLayoutMetadata {
                     clients_metadata.insert(
                         *focused_client,
                         ClientMetadata {
-                            pane_id: pane.id.clone(),
+                            pane_id: pane.id,
                             command: pane.run.clone(),
                         },
                     );
@@ -154,14 +154,14 @@ impl SessionLayoutMetadata {
         for tab in &self.tabs {
             for tiled_pane in &tab.tiled_panes {
                 match tiled_pane.run.as_ref() {
-                    Some(Run::Command(run_command)) => {
+                    Some(Run::Command(run_command))
                         if !Self::is_default_shell(
                             self.default_shell.as_ref(),
                             &run_command.command.display().to_string(),
                             &run_command.args,
-                        ) {
-                            return true;
-                        }
+                        ) =>
+                    {
+                        return true
                     },
                     Some(Run::EditFile(_, _, _)) => return true,
                     _ => {},
@@ -169,14 +169,14 @@ impl SessionLayoutMetadata {
             }
             for floating_pane in &tab.floating_panes {
                 match floating_pane.run.as_ref() {
-                    Some(Run::Command(run_command)) => {
+                    Some(Run::Command(run_command))
                         if !Self::is_default_shell(
                             self.default_shell.as_ref(),
                             &run_command.command.display().to_string(),
                             &run_command.args,
-                        ) {
-                            return true;
-                        }
+                        ) =>
+                    {
+                        return true
                     },
                     Some(Run::EditFile(_, _, _)) => return true,
                     _ => {},
@@ -207,7 +207,7 @@ impl SessionLayoutMetadata {
     fn is_default_shell(
         default_shell: Option<&PathBuf>,
         command_name: &String,
-        args: &Vec<String>,
+        args: &[String],
     ) -> bool {
         default_shell
             .as_ref()
@@ -299,7 +299,7 @@ impl SessionLayoutMetadata {
                     let mut command_line = command.iter();
                     if let Some(command_name) = command_line.next() {
                         let args: Vec<String> = command_line.map(|c| c.to_owned()).collect();
-                        if Self::is_default_shell(self.default_shell.as_ref(), &command_name, &args)
+                        if Self::is_default_shell(self.default_shell.as_ref(), command_name, &args)
                         {
                             pane_layout_metadata.run = None;
                         } else {
@@ -329,7 +329,7 @@ impl SessionLayoutMetadata {
                     *p = PathBuf::from(stripped)
                 }
             });
-            self.global_cwd = Some(PathBuf::from(common_path_between_cwds));
+            self.global_cwd = Some(common_path_between_cwds);
         }
         let mut update_cwd_in_pane_metadata = |pane_layout_metadata: &mut PaneLayoutMetadata| {
             if let PaneId::Terminal(id) = pane_layout_metadata.id {
@@ -431,17 +431,17 @@ impl SessionLayoutMetadata {
                     }
                 } else if is_helix(binary) {
                     if args.len() == 1 {
-                        args.first().and_then(|arg| {
+                        args.first().map(|arg| {
                             if let Some(colon_pos) = arg.rfind(':') {
                                 let file_part = &arg[..colon_pos];
                                 if let Some(line) = arg
                                     .get(colon_pos + 1..)
                                     .and_then(|s| s.parse::<usize>().ok())
                                 {
-                                    return Some((PathBuf::from(file_part), Some(line)));
+                                    return (PathBuf::from(file_part), Some(line));
                                 }
                             }
-                            Some((PathBuf::from(arg.as_str()), None))
+                            (PathBuf::from(arg.as_str()), None)
                         })
                     } else {
                         None
@@ -473,7 +473,7 @@ impl SessionLayoutMetadata {
     }
     pub fn update_plugin_aliases_in_default_layout(&mut self, plugin_aliases: &PluginAliases) {
         self.default_layout
-            .populate_plugin_aliases_in_layout(&plugin_aliases);
+            .populate_plugin_aliases_in_layout(plugin_aliases);
     }
     pub fn to_layout_metadata(&self) -> LayoutMetadata {
         // Get current timestamp for both creation and update time
@@ -493,30 +493,30 @@ impl SessionLayoutMetadata {
     }
 }
 
-impl Into<GlobalLayoutManifest> for SessionLayoutMetadata {
-    fn into(self) -> GlobalLayoutManifest {
+impl From<SessionLayoutMetadata> for GlobalLayoutManifest {
+    fn from(val: SessionLayoutMetadata) -> Self {
         GlobalLayoutManifest {
-            default_layout: self.default_layout,
-            default_shell: self.default_shell,
-            global_cwd: self.global_cwd,
-            tabs: self
+            default_layout: val.default_layout,
+            default_shell: val.default_shell,
+            global_cwd: val.global_cwd,
+            tabs: val
                 .tabs
                 .into_iter()
                 .map(|t| (t.name.clone().unwrap_or_default(), t.into()))
                 .collect(),
-            session_attention_muted: self.session_attention_muted,
+            session_attention_muted: val.session_attention_muted,
         }
     }
 }
 
-impl Into<TabLayoutManifest> for TabLayoutMetadata {
-    fn into(self) -> TabLayoutManifest {
+impl From<TabLayoutMetadata> for TabLayoutManifest {
+    fn from(val: TabLayoutMetadata) -> Self {
         TabLayoutManifest {
-            tiled_panes: self.tiled_panes.into_iter().map(|t| t.into()).collect(),
-            floating_panes: self.floating_panes.into_iter().map(|t| t.into()).collect(),
-            is_focused: self.is_focused,
-            hide_floating_panes: self.hide_floating_panes,
-            attention_muted: self.attention_muted,
+            tiled_panes: val.tiled_panes.into_iter().map(|t| t.into()).collect(),
+            floating_panes: val.floating_panes.into_iter().map(|t| t.into()).collect(),
+            is_focused: val.is_focused,
+            hide_floating_panes: val.hide_floating_panes,
+            attention_muted: val.attention_muted,
         }
     }
 }
@@ -542,22 +542,22 @@ impl TabLayoutMetadata {
     }
 }
 
-impl Into<PaneLayoutManifest> for PaneLayoutMetadata {
-    fn into(self) -> PaneLayoutManifest {
+impl From<PaneLayoutMetadata> for PaneLayoutManifest {
+    fn from(val: PaneLayoutMetadata) -> Self {
         PaneLayoutManifest {
-            geom: self.geom,
-            stack_orientation: self.stack_orientation,
-            run: self.run,
-            cwd: self.cwd,
-            is_borderless: self.is_borderless,
-            title: self.title,
-            is_focused: self.is_focused,
-            pane_contents: self.pane_contents,
-            default_fg: self.default_fg,
-            default_bg: self.default_bg,
-            border_style: self.border_style.none_if_empty(),
-            attention_muted: self.attention_muted,
-            ignore_output: self.ignore_output,
+            geom: val.geom,
+            stack_orientation: val.stack_orientation,
+            run: val.run,
+            cwd: val.cwd,
+            is_borderless: val.is_borderless,
+            title: val.title,
+            is_focused: val.is_focused,
+            pane_contents: val.pane_contents,
+            default_fg: val.default_fg,
+            default_bg: val.default_bg,
+            border_style: val.border_style.none_if_empty(),
+            attention_muted: val.attention_muted,
+            ignore_output: val.ignore_output,
         }
     }
 }
@@ -592,19 +592,18 @@ pub struct PaneLayoutMetadata {
 }
 
 impl PaneLayoutMetadata {
-    pub fn new(
-        id: PaneId,
-        geom: PaneGeom,
-        is_borderless: bool,
-        run: Option<Run>,
-        title: Option<String>,
-        is_focused: bool,
-        pane_contents: Option<String>,
-        focused_clients: Vec<ClientId>,
-        default_fg: Option<String>,
-        default_bg: Option<String>,
-        border_style: BorderStyleOverride,
-    ) -> Self {
+    pub fn new(id: PaneId, details: PaneLayoutDetails, focused_clients: Vec<ClientId>) -> Self {
+        let PaneLayoutDetails {
+            geom,
+            is_borderless,
+            run,
+            title,
+            is_focused,
+            pane_contents,
+            default_fg,
+            default_bg,
+            border_style,
+        } = details;
         PaneLayoutMetadata {
             id,
             geom,
@@ -695,7 +694,7 @@ impl ClientMetadata {
             },
             Some(Run::Plugin(..)) => {
                 let (plugin, _plugin_config) = extract_plugin_and_config(&self.command);
-                plugin.map(|p| format!("{}", p))
+                plugin.map(|p| p.to_string())
             },
             _ => None,
         };
@@ -717,9 +716,9 @@ impl ClientMetadata {
         for (client_id, client_metadata) in clients_metadata.iter() {
             lines.push(format!(
                 "{} {} {}",
-                format!("{0: <10}", client_id),
-                format!("{0: <14}", client_metadata.stringify_pane_id()),
-                format!(
+                format_args!("{0: <10}", client_id),
+                format_args!("{0: <14}", client_metadata.stringify_pane_id()),
+                format_args!(
                     "{0: <15}",
                     client_metadata.stringify_command(default_editor)
                 )
@@ -750,9 +749,20 @@ fn is_transient_tool(run: Option<&Run>) -> bool {
             | "zellij:session-manager"
             | "zellij:plugin-manager"
             | "zellij:configuration"
-            | "zellij:share"
             | "zellij:devtools"
     )
+}
+
+pub struct PaneLayoutDetails {
+    pub geom: PaneGeom,
+    pub is_borderless: bool,
+    pub run: Option<Run>,
+    pub title: Option<String>,
+    pub is_focused: bool,
+    pub pane_contents: Option<String>,
+    pub default_fg: Option<String>,
+    pub default_bg: Option<String>,
+    pub border_style: BorderStyleOverride,
 }
 
 #[cfg(test)]
@@ -794,23 +804,25 @@ mod tests {
             default_layout.populate_plugin_aliases_in_layout(&aliases);
             let devtools = PaneLayoutMetadata::new(
                 PaneId::Plugin(9),
-                PaneGeom::default(),
-                false,
-                Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                    location: devtools_location(),
-                    configuration: PluginUserConfiguration::default(),
-                    ..Default::default()
-                }))),
-                None,
-                false,
-                None,
+                crate::session_layout_metadata::PaneLayoutDetails {
+                    geom: PaneGeom::default(),
+                    is_borderless: false,
+                    run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
+                        location: devtools_location(),
+                        configuration: PluginUserConfiguration::default(),
+                        ..Default::default()
+                    }))),
+                    title: None,
+                    is_focused: false,
+                    pane_contents: None,
+                    default_fg: None,
+                    default_bg: None,
+                    border_style: Default::default(),
+                },
                 vec![],
-                None,
-                None,
-                Default::default(),
             );
             let mut meta = SessionLayoutMetadata::default();
-            meta.default_layout = Box::new(default_layout);
+            *meta.default_layout = default_layout;
             meta.default_shell = Some(PathBuf::from("bash"));
             meta.add_tab(
                 "tab1".to_string(),
@@ -835,16 +847,18 @@ mod tests {
         run_command.args = args.into_iter().map(|s| s.to_string()).collect();
         PaneLayoutMetadata::new(
             PaneId::Terminal(terminal_id),
-            PaneGeom::default(),
-            false,
-            Some(Run::Command(run_command)),
-            None,
-            false,
-            None,
+            crate::session_layout_metadata::PaneLayoutDetails {
+                geom: PaneGeom::default(),
+                is_borderless: false,
+                run: Some(Run::Command(run_command)),
+                title: None,
+                is_focused: false,
+                pane_contents: None,
+                default_fg: None,
+                default_bg: None,
+                border_style: Default::default(),
+            },
             vec![],
-            None,
-            None,
-            Default::default(),
         )
     }
 
@@ -855,22 +869,27 @@ mod tests {
     ) -> PaneLayoutMetadata {
         PaneLayoutMetadata::new(
             PaneId::Terminal(terminal_id),
-            PaneGeom::default(),
-            false,
-            Some(Run::EditFile(PathBuf::from(path), line_number, None)),
-            None,
-            false,
-            None,
+            crate::session_layout_metadata::PaneLayoutDetails {
+                geom: PaneGeom::default(),
+                is_borderless: false,
+                run: Some(Run::EditFile(PathBuf::from(path), line_number, None)),
+                title: None,
+                is_focused: false,
+                pane_contents: None,
+                default_fg: None,
+                default_bg: None,
+                border_style: Default::default(),
+            },
             vec![],
-            None,
-            None,
-            Default::default(),
         )
     }
 
     fn session_with_editor(editor: &str, panes: Vec<PaneLayoutMetadata>) -> SessionLayoutMetadata {
-        let mut meta = SessionLayoutMetadata::default();
-        meta.default_editor = Some(PathBuf::from(editor));
+        let mut meta = SessionLayoutMetadata {
+            default_editor: Some(PathBuf::from(editor)),
+            ..SessionLayoutMetadata::default()
+        };
+
         meta.add_tab("tab1".to_string(), true, false, panes, vec![]);
         meta
     }

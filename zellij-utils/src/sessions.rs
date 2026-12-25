@@ -155,7 +155,7 @@ pub fn get_sessions() -> Result<Vec<(String, Duration)>, io::ErrorKind> {
                     // try to get creation time, fall back to modification time on platforms where it's not supported (e.g., musl)
                     // for session creation time these are almost always identical (notable
                     // exceptions are session name changes)
-                    let ctime = std::fs::metadata(&file.path())
+                    let ctime = std::fs::metadata(file.path())
                         .ok()
                         .and_then(|f| f.created().ok().or_else(|| f.modified().ok()))
                         .and_then(|d| d.elapsed().ok())
@@ -297,7 +297,7 @@ fn assert_socket(name: &str) -> bool {
     match ipc_connect(path) {
         Ok(stream) => {
             // a wedged server accepts connections but never replies; without a
-            // read timeout `zellij ls` would block forever on recv below
+            // read timeout `tessera ls` would block forever on recv below
             {
                 use interprocess::local_socket::prelude::*;
                 let _ = stream.set_recv_timeout(Some(std::time::Duration::from_secs(5)));
@@ -388,9 +388,9 @@ pub fn print_sessions(
             }
             if no_formatting {
                 let suffix = if curr_session == *session_name {
-                    format!("(current)")
+                    "(current)".to_string()
                 } else if *is_dead {
-                    format!("(EXITED - attach to resurrect)")
+                    "(EXITED - attach to resurrect)".to_string()
                 } else {
                     String::new()
                 };
@@ -399,9 +399,9 @@ pub fn print_sessions(
             } else {
                 let formatted_session_name = format!("\u{1b}[32;1m{}\u{1b}[m", session_name);
                 let suffix = if curr_session == *session_name {
-                    format!("(current)")
+                    "(current)".to_string()
                 } else if *is_dead {
-                    format!("(\u{1b}[31;1mEXITED\u{1b}[m - attach to resurrect)")
+                    "(\u{1b}[31;1mEXITED\u{1b}[m - attach to resurrect)".to_string()
                 } else {
                     String::new()
                 };
@@ -513,21 +513,19 @@ pub fn list_sessions(no_formatting: bool, short: bool, reverse: bool) {
             let resurrectable_sessions = get_resurrectable_sessions();
             let mut all_sessions: HashMap<String, (Duration, bool)> = resurrectable_sessions
                 .iter()
-                .map(|(name, timestamp)| (name.clone(), (timestamp.clone(), true)))
+                .map(|(name, timestamp)| (name.clone(), (*timestamp, true)))
                 .collect();
             for (session_name, duration) in running_sessions {
                 all_sessions.insert(session_name.clone(), (duration, false));
             }
             if all_sessions.is_empty() {
-                eprintln!("No active zellij sessions found.");
+                eprintln!("No active tessera sessions found.");
                 1
             } else {
                 print_sessions(
                     all_sessions
                         .iter()
-                        .map(|(name, (timestamp, is_dead))| {
-                            (name.clone(), timestamp.clone(), *is_dead)
-                        })
+                        .map(|(name, (timestamp, is_dead))| (name.clone(), *timestamp, *is_dead))
                         .collect(),
                     no_formatting,
                     short,
@@ -608,11 +606,11 @@ pub fn resurrection_layout(session_name_to_resurrect: &str) -> Result<Option<Lay
                 layout_file_name.display(),
                 error_text
             );
-            return Err(format!(
+            Err(format!(
                 "Failed to parse resurrection layout file {}: {}.",
                 layout_file_name.display(),
                 error_text
-            ));
+            ))
         },
     }
 }
@@ -755,15 +753,17 @@ pub fn assert_session_ne(name: &str) {
 
 pub fn session_listing_error_message(kind: io::ErrorKind) -> String {
     format!(
-        "Failed to list existing Zellij sessions in the socket directory:\n  {}\n\n\
+        "Failed to list existing Tessera sessions in the socket directory:\n  {}\n\n\
          Reason: {}\n\n\
          This usually means the directory (or one of its parents) is not readable \
          by the current user - for example if $ZELLIJ_SOCKET_DIR or $XDG_RUNTIME_DIR \
          points to a directory you do not own.\n\
          To fix this, set a readable and writable socket directory, eg.:\n  \
-         ZELLIJ_SOCKET_DIR=/tmp/zellij-$USER zellij",
+         ZELLIJ_SOCKET_DIR=/tmp/{}-$USER {}",
         ZELLIJ_SOCK_DIR.display(),
-        io::Error::from(kind)
+        io::Error::from(kind),
+        crate::distribution::name(),
+        crate::distribution::name()
     )
 }
 
@@ -784,7 +784,7 @@ pub fn read_live_session_states(
                             .map(|file_type| is_ipc_socket(&file_type))
                             .unwrap_or(false)
                     {
-                        let creation_time = std::fs::metadata(&file.path())
+                        let creation_time = std::fs::metadata(file.path())
                             .ok()
                             .and_then(|f| f.created().ok().or_else(|| f.modified().ok()))
                             .and_then(|d| d.elapsed().ok())
@@ -819,8 +819,8 @@ pub fn read_live_session_states_default_dirs(
 ) -> BTreeMap<String, SessionInfo> {
     read_live_session_states(
         current_session_name,
-        &*ZELLIJ_SOCK_DIR,
-        &*ZELLIJ_SESSION_INFO_CACHE_DIR,
+        &ZELLIJ_SOCK_DIR,
+        &ZELLIJ_SESSION_INFO_CACHE_DIR,
     )
 }
 
@@ -840,15 +840,9 @@ pub fn generate_unique_session_name() -> Option<String> {
         },
     };
 
-    let name = get_name_generator()
+    get_name_generator()
         .take(1000)
-        .find(|name| !sessions.contains(name) && !dead_sessions.contains(name));
-
-    if let Some(name) = name {
-        return Some(name);
-    } else {
-        return None;
-    }
+        .find(|name| !sessions.contains(name) && !dead_sessions.contains(name))
 }
 
 /// Create a new random name generator
@@ -860,7 +854,7 @@ pub fn generate_unique_session_name() -> Option<String> {
 /// and offensive combinations. Care should be taken when adding or removing to either list due to the birthday paradox/
 /// hash collisions, e.g. with 4096 unique names, the likelihood of a collision in 10 session names is 1%.
 pub fn get_name_generator() -> impl Iterator<Item = String> {
-    names::Generator::new(&ADJECTIVES, &NOUNS, names::Name::Plain)
+    names::Generator::new(ADJECTIVES, NOUNS, names::Name::Plain)
 }
 
 /// Generates a random human-readable name using curated adjectives and nouns.
@@ -869,7 +863,7 @@ pub fn generate_random_name() -> String {
     get_name_generator().next().unwrap()
 }
 
-const ADJECTIVES: &[&'static str] = &[
+const ADJECTIVES: &[&str] = &[
     "adamant",
     "adept",
     "adventurous",
@@ -937,7 +931,7 @@ const ADJECTIVES: &[&'static str] = &[
     "zippy",
 ];
 
-const NOUNS: &[&'static str] = &[
+const NOUNS: &[&str] = &[
     "aardvark",
     "accordion",
     "apple",

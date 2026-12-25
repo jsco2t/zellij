@@ -24,11 +24,11 @@ pub fn zellij_setup_check_full(_help: &ModeInfo) -> LinePart {
 
     strings!(&[
         PaintStyle::new().paint(" Tip: "),
-        PaintStyle::new().paint("Having issues with Zellij? Try running "),
+        PaintStyle::new().paint("Having issues with Tessera? Try running "),
         PaintStyle::new()
             .fg(orange_color)
             .bold()
-            .paint("zellij setup --check"),
+            .paint("tessera setup --check"),
     ])
 }
 
@@ -41,7 +41,7 @@ pub fn zellij_setup_check_medium(_help: &ModeInfo) -> LinePart {
         PaintStyle::new()
             .fg(orange_color)
             .bold()
-            .paint("zellij setup --check"),
+            .paint("tessera setup --check"),
         PaintStyle::new().paint(" to find issues"),
     ])
 }
@@ -54,7 +54,7 @@ pub fn zellij_setup_check_short(_help: &ModeInfo) -> LinePart {
         PaintStyle::new()
             .fg(orange_color)
             .bold()
-            .paint("zellij setup --check"),
+            .paint("tessera setup --check"),
         PaintStyle::new().paint(" to find issues"),
     ])
 }

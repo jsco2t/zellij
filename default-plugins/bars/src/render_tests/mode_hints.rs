@@ -5,6 +5,7 @@ use zellij_tile::prelude::*;
 
 #[test]
 fn mode_hints_in_every_mode() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, preset) in [
         (Theme::Rgb, Preset::Default),

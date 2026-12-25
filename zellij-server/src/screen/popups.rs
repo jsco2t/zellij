@@ -11,8 +11,8 @@ const PREVIEW_SCROLLBACK_LINES: usize = 300;
 use std::time::Instant;
 use zellij_utils::data::{
     ClickedPaneAction, ContextMenuAction, ContextMenuContext, ContextMenuEntry, ContextMenuKind,
-    ContextMenuTarget, Event, InputMode, KeybindsVec, OutsideClick, PipePopupPlacement,
-    PopupCorner, PopupOptions,
+    ContextMenuTarget, Event, InputMode, KeybindsVec, PipePopupPlacement, PopupCorner,
+    PopupOptions,
 };
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::actions::Action;
@@ -131,21 +131,120 @@ pub fn entries_available_here(
         .into_iter()
         .filter(|entry| match entry {
             ContextMenuEntry::Separator => true,
-            ContextMenuEntry::Item { actions, .. } => actions.iter().all(|action| match action {
-                ContextMenuAction::ClickedPane(ClickedPaneAction::PasteFromClipboard)
-                | ContextMenuAction::Action(Action::PasteFromClipboardByPaneId { .. }) => can_paste,
-                ContextMenuAction::Action(Action::OpenSessionInTerminal) => can_open_window,
-                ContextMenuAction::ClickedPane(ClickedPaneAction::ToggleStackListOrientation)
-                | ContextMenuAction::Action(Action::ToggleStackListOrientationByPaneId {
-                    ..
-                }) => on_stack_titles,
-                _ => true,
-            }),
+            ContextMenuEntry::Item { actions, .. } => {
+                actions
+                    .iter()
+                    .all(|action| match (action, action.as_action()) {
+                        (
+                            ContextMenuAction::ClickedPane(ClickedPaneAction::PasteFromClipboard),
+                            _,
+                        )
+                        | (_, Some(Action::PasteFromClipboardByPaneId { .. })) => can_paste,
+                        (_, Some(Action::OpenSessionInTerminal)) => can_open_window,
+                        (
+                            ContextMenuAction::ClickedPane(
+                                ClickedPaneAction::ToggleStackListOrientation,
+                            ),
+                            _,
+                        )
+                        | (_, Some(Action::ToggleStackListOrientationByPaneId { .. })) => {
+                            on_stack_titles
+                        },
+                        (_, _) => true,
+                    })
+            },
         })
         .collect()
 }
 
+pub fn is_contextual_help(run: &RunPluginOrAlias) -> bool {
+    run.get_run_plugin()
+        .map(|plugin| {
+            plugin.location.display() == "zellij:bars"
+                && plugin.configuration.inner().get("role").map(String::as_str)
+                    == Some("contextual-help")
+        })
+        .unwrap_or(false)
+}
+
 impl Screen {
+    pub(crate) fn contextual_help_actions(
+        &self,
+        popup_id: u32,
+        client_id: ClientId,
+        binding: &zellij_utils::data::ContextualHelpBinding,
+    ) -> Option<(Vec<Action>, InputMode)> {
+        let (current_mode, base_mode) = self.current_mode_for_client(client_id);
+        if current_mode != binding.mode {
+            return None;
+        }
+        let tab = self.get_active_tab(client_id).ok()?;
+        if !tab
+            .popup_plugin_ids_for_client(client_id)
+            .contains(&popup_id)
+        {
+            return None;
+        }
+        let pane = tab.popup_pane(popup_id)?;
+        let run = pane.invoked_with().as_ref()?.get_run_plugin()?;
+        if run.location.display() != "zellij:bars"
+            || run.configuration.inner().get("role").map(String::as_str) != Some("contextual-help")
+        {
+            return None;
+        }
+        if !self.contextual_help_origin_matches(
+            &RunPluginOrAlias::RunPlugin(run),
+            client_id,
+            tab.id,
+        ) {
+            return None;
+        }
+        self.client_keybinds
+            .get(&client_id)
+            .unwrap_or(&self.default_keybinds)
+            .iter()
+            .find(|(mode, _)| *mode == binding.mode)?
+            .1
+            .iter()
+            .find(|(key, actions)| {
+                *key == binding.key && *actions == binding.actions && !actions.is_empty()
+            })
+            .map(|(_, actions)| {
+                (
+                    actions.clone(),
+                    base_mode.unwrap_or_else(|| self.base_input_mode()),
+                )
+            })
+    }
+
+    fn contextual_help_origin_matches(
+        &self,
+        run: &RunPluginOrAlias,
+        client_id: ClientId,
+        tab_id: usize,
+    ) -> bool {
+        if !is_contextual_help(run) {
+            return true;
+        }
+        let Some(plugin) = run.get_run_plugin() else {
+            return false;
+        };
+        let configuration = plugin.configuration.inner();
+        let mode = configuration
+            .get("origin_mode")
+            .and_then(|mode| mode.parse::<InputMode>().ok());
+        let owner = configuration
+            .get("owner_client")
+            .and_then(|client| client.parse::<ClientId>().ok());
+        let position = configuration
+            .get("origin_tab")
+            .and_then(|tab| tab.parse::<usize>().ok());
+        owner == Some(client_id)
+            && mode == Some(self.current_mode_for_client(client_id).0)
+            && self.active_tab_ids.get(&client_id) == Some(&tab_id)
+            && self.tabs.get(&tab_id).map(|tab| tab.position) == position
+    }
+
     pub fn update_context_menu_enabled(&mut self, context_menu_enabled: bool) {
         self.context_menu_enabled = context_menu_enabled;
         for tab in self.tabs.values_mut() {
@@ -354,6 +453,25 @@ impl Screen {
             .get_mut(&old_tab_id)
             .map(|tab| tab.take_info_popups(client_id))
             .unwrap_or_default();
+        let (contextual, info_popups): (Vec<_>, Vec<_>) =
+            info_popups.into_iter().partition(|popup| {
+                popup
+                    .pane
+                    .invoked_with()
+                    .as_ref()
+                    .and_then(|run| run.get_run_plugin())
+                    .map(|plugin| is_contextual_help(&RunPluginOrAlias::RunPlugin(plugin)))
+                    .unwrap_or(false)
+            });
+        let contextual_ids: Vec<_> = contextual
+            .iter()
+            .filter_map(|popup| match popup.pane.pid() {
+                PaneId::Plugin(id) => Some(id),
+                PaneId::Terminal(_) => None,
+            })
+            .collect();
+        self.unload_popups(&contextual_ids);
+        closed_plugin_ids.extend(contextual_ids);
         if let Some(tab) = self.tabs.get_mut(&new_tab_id) {
             tab.adopt_popups(client_id, info_popups);
         } else {
@@ -622,11 +740,15 @@ impl Screen {
         self.request_popup(
             client_id,
             run_plugin_or_alias,
-            PopupPlacement::At(anchor),
+            crate::tab::PopupGeometry {
+                placement: PopupPlacement::At(anchor),
+                size: zellij_utils::pane_size::Size {
+                    cols: width,
+                    rows: height,
+                },
+            },
             PopupBehavior::menu(),
             anchor_pane,
-            width,
-            height,
             vec![
                 Event::ModeUpdate(mode_info),
                 Event::ContextMenu(context.clone(), entries.clone()),
@@ -640,12 +762,15 @@ impl Screen {
         requesting_plugin_id: u32,
         client_id: ClientId,
         run_plugin_or_alias: RunPluginOrAlias,
-        line: usize,
-        column: usize,
-        width: usize,
-        height: usize,
+        viewport: zellij_utils::pane_size::Viewport,
         options: PopupOptions,
     ) {
+        let zellij_utils::pane_size::Viewport {
+            y: line,
+            x: column,
+            cols: width,
+            rows: height,
+        } = viewport;
         let (line, column) =
             self.plugin_relative_to_screen(requesting_plugin_id, client_id, line, column);
         let placement = match options.corner {
@@ -665,11 +790,15 @@ impl Screen {
         self.request_popup(
             client_id,
             run_plugin_or_alias,
-            placement,
+            crate::tab::PopupGeometry {
+                placement,
+                size: zellij_utils::pane_size::Size {
+                    cols: width,
+                    rows: height,
+                },
+            },
             behavior,
             None,
-            width,
-            height,
             vec![],
         );
     }
@@ -677,13 +806,16 @@ impl Screen {
         &mut self,
         client_id: ClientId,
         run_plugin_or_alias: RunPluginOrAlias,
-        placement: PopupPlacement,
+        geometry: crate::tab::PopupGeometry,
         behavior: PopupBehavior,
         anchor_pane: Option<PaneId>,
-        width: usize,
-        height: usize,
         initial_events: Vec<Event>,
     ) {
+        let crate::tab::PopupGeometry { placement, size } = geometry;
+        let zellij_utils::pane_size::Size {
+            cols: width,
+            rows: height,
+        } = size;
         if behavior.menu {
             self.close_menu_popups_for_client(client_id);
         }
@@ -759,10 +891,14 @@ impl Screen {
         run_plugin_or_alias: RunPluginOrAlias,
         caller_pane_id: Option<PaneId>,
         placement: PipePopupPlacement,
-        focused: bool,
-        capture_all_keys: bool,
-        outside_click: OutsideClick,
+        behavior: crate::tab::PopupBehavior,
     ) {
+        let crate::tab::PopupBehavior {
+            focused,
+            capture_all_keys,
+            outside_click,
+            ..
+        } = behavior;
         let Some((client_id, tab_id, pane_in_tab)) = self.pipe_popup_owner(caller_pane_id) else {
             let _ = self
                 .bus
@@ -776,14 +912,19 @@ impl Screen {
         self.load_answer_popup(
             PopupRequest::Cli(pipe_id),
             run_plugin_or_alias,
-            client_id,
-            tab_id,
-            pane_in_tab,
-            caller_pane_id,
+            crate::screen::popups::PopupCaller {
+                client_id,
+                tab_id,
+                pane_in_tab,
+                caller_pane_id,
+            },
             placement,
-            focused,
-            capture_all_keys,
-            outside_click,
+            crate::tab::PopupBehavior {
+                focused,
+                capture_all_keys,
+                outside_click,
+                menu: false,
+            },
         );
     }
     pub fn open_prompt_popup(
@@ -793,10 +934,14 @@ impl Screen {
         caller_pane_id: Option<PaneId>,
         run_plugin_or_alias: RunPluginOrAlias,
         placement: Option<PromptPlacement>,
-        focused: bool,
-        capture_all_keys: bool,
-        outside_click: OutsideClick,
+        behavior: crate::tab::PopupBehavior,
     ) {
+        let crate::tab::PopupBehavior {
+            focused,
+            capture_all_keys,
+            outside_click,
+            ..
+        } = behavior;
         let tab_id = match self.active_tab_ids.get(&owner_client_id) {
             Some(tab_id) if self.tabs.contains_key(tab_id) => *tab_id,
             _ => {
@@ -842,29 +987,41 @@ impl Screen {
         self.load_answer_popup(
             PopupRequest::Prompt(caller),
             run_plugin_or_alias,
-            owner_client_id,
-            tab_id,
-            placement_pane,
-            caller_pane_id,
+            crate::screen::popups::PopupCaller {
+                client_id: owner_client_id,
+                tab_id,
+                pane_in_tab: placement_pane,
+                caller_pane_id,
+            },
             pipe_placement,
-            focused,
-            capture_all_keys,
-            outside_click,
+            crate::tab::PopupBehavior {
+                focused,
+                capture_all_keys,
+                outside_click,
+                menu: false,
+            },
         );
     }
     fn load_answer_popup(
         &mut self,
         popup_request: PopupRequest,
         run_plugin_or_alias: RunPluginOrAlias,
-        client_id: ClientId,
-        tab_id: usize,
-        pane_in_tab: Option<PaneId>,
-        caller_pane_id: Option<PaneId>,
+        caller: PopupCaller,
         placement: PipePopupPlacement,
-        focused: bool,
-        capture_all_keys: bool,
-        outside_click: OutsideClick,
+        behavior: crate::tab::PopupBehavior,
     ) {
+        let PopupCaller {
+            client_id,
+            tab_id,
+            pane_in_tab,
+            caller_pane_id,
+        } = caller;
+        let crate::tab::PopupBehavior {
+            focused,
+            capture_all_keys,
+            outside_click,
+            ..
+        } = behavior;
         let Some(tab) = self.tabs.get(&tab_id) else {
             return;
         };
@@ -977,16 +1134,24 @@ impl Screen {
     pub fn add_popup(
         &mut self,
         plugin_id: u32,
-        client_id: ClientId,
-        tab_id: usize,
+        target: PopupTarget,
         run_plugin_or_alias: RunPluginOrAlias,
-        placement: PopupPlacement,
+        geometry: crate::tab::PopupGeometry,
         behavior: PopupBehavior,
-        width: usize,
-        height: usize,
-        anchor_pane: Option<PaneId>,
     ) -> Result<()> {
-        if !self.accept_mode_hints_popup(&run_plugin_or_alias, client_id) {
+        let PopupTarget {
+            client_id,
+            tab_id,
+            anchor_pane,
+        } = target;
+        let crate::tab::PopupGeometry { placement, size } = geometry;
+        let zellij_utils::pane_size::Size {
+            cols: width,
+            rows: height,
+        } = size;
+        if !self.contextual_help_origin_matches(&run_plugin_or_alias, client_id, tab_id)
+            || !self.accept_mode_hints_popup(&run_plugin_or_alias, client_id)
+        {
             let _ = self
                 .bus
                 .senders
@@ -1023,10 +1188,14 @@ impl Screen {
                 let replaced = tab.open_popup(
                     client_id,
                     plugin_id,
-                    placement,
+                    crate::tab::PopupGeometry {
+                        placement,
+                        size: zellij_utils::pane_size::Size {
+                            cols: width,
+                            rows: height,
+                        },
+                    },
                     behavior,
-                    width,
-                    height,
                     invoked_with,
                     title,
                 )?;
@@ -1163,11 +1332,15 @@ impl Screen {
         self.request_popup(
             client_id,
             run_plugin_or_alias,
-            PopupPlacement::Corner(PopupCorner::TopRight),
+            crate::tab::PopupGeometry {
+                placement: PopupPlacement::Corner(PopupCorner::TopRight),
+                size: zellij_utils::pane_size::Size {
+                    cols: SESSION_CARD_COLS,
+                    rows: SESSION_CARD_ROWS,
+                },
+            },
             PopupBehavior::info(),
             None,
-            SESSION_CARD_COLS,
-            SESSION_CARD_ROWS,
             vec![Event::ModeUpdate(mode_info)],
         );
     }
@@ -1493,6 +1666,19 @@ impl Screen {
     }
 }
 
+pub struct PopupTarget {
+    pub client_id: ClientId,
+    pub tab_id: usize,
+    pub anchor_pane: Option<PaneId>,
+}
+
+pub struct PopupCaller {
+    pub client_id: ClientId,
+    pub tab_id: usize,
+    pub pane_in_tab: Option<PaneId>,
+    pub caller_pane_id: Option<PaneId>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1543,7 +1729,7 @@ mod tests {
                 )],
             ),
             ContextMenuEntry::item(
-                "Open in a Zellij terminal",
+                "Open in a Tessera terminal",
                 vec![Action::OpenSessionInTerminal.into()],
             ),
             ContextMenuEntry::item("Detach", vec![Action::Detach.into()]),
@@ -1562,7 +1748,7 @@ mod tests {
             labels(entries_available_here(entries, true, true, false)),
             vec![
                 "Paste".to_owned(),
-                "Open in a Zellij terminal".to_owned(),
+                "Open in a Tessera terminal".to_owned(),
                 "Detach".to_owned()
             ]
         );

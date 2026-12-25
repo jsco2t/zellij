@@ -11,7 +11,6 @@ use crate::{
 use clap::builder::styling::{AnsiColor, Color, Style, Styles};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
-use std::net::IpAddr;
 use std::path::PathBuf;
 use url::Url;
 
@@ -52,7 +51,7 @@ fn validate_session(name: &str) -> Result<String, String> {
 #[derive(Parser, Default, Debug, Clone, Serialize, Deserialize)]
 #[clap(
     version,
-    name = "zellij",
+    name = "tessera",
     about = "A terminal workspace with batteries included",
     styles = CLI_STYLES,
     args_override_self = true
@@ -62,7 +61,7 @@ pub struct CliArgs {
     #[clap(long, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
     pub max_panes: Option<usize>,
 
-    /// Change where zellij looks for plugins
+    /// Change where tessera looks for plugins
     #[clap(long, value_parser, overrides_with = "data_dir")]
     pub data_dir: Option<PathBuf>,
 
@@ -91,11 +90,11 @@ pub struct CliArgs {
     #[clap(short, long, value_parser, overrides_with = "new_session_with_layout")]
     pub new_session_with_layout: Option<PathBuf>,
 
-    /// Change where zellij looks for the configuration file
+    /// Change where tessera looks for the configuration file
     #[clap(short, long, overrides_with = "config", env = ZELLIJ_CONFIG_FILE_ENV, value_parser)]
     pub config: Option<PathBuf>,
 
-    /// Change where zellij looks for the configuration directory
+    /// Change where tessera looks for the configuration directory
     #[clap(long, overrides_with = "config_dir", env = ZELLIJ_CONFIG_DIR_ENV, value_parser)]
     pub config_dir: Option<PathBuf>,
 
@@ -116,7 +115,7 @@ impl CliArgs {
         }
         false
     }
-    /// The clap command, named after the running distribution rather than after Zellij
+    /// The clap command, named after the running distribution rather than after Tessera
     pub fn command_for_distribution() -> clap::Command {
         use clap::CommandFactory;
         let distribution = crate::distribution::distribution();
@@ -129,7 +128,7 @@ impl CliArgs {
             static VERSION_STRING: std::sync::OnceLock<String> = std::sync::OnceLock::new();
             let version = VERSION_STRING.get_or_init(|| {
                 format!(
-                    "{} (zellij {})",
+                    "{} (tessera {})",
                     distribution.version,
                     crate::consts::VERSION
                 )
@@ -149,52 +148,48 @@ impl CliArgs {
 
 #[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
 pub enum Command {
-    /// Change the behaviour of zellij
+    /// Change the behaviour of tessera
     #[clap(name = "options", value_parser)]
-    Options(Options),
+    Options(Box<Options>),
 
-    /// Setup zellij and check its configuration
+    /// Setup tessera and check its configuration
     #[clap(name = "setup", value_parser)]
     Setup(Setup),
-
-    /// Run a web server to serve terminal sessions
-    #[clap(name = "web", value_parser)]
-    Web(WebCli),
 
     /// Send actions to a specific session
     #[clap(visible_alias = "ac")]
     #[clap(subcommand)]
     Action(Box<CliAction>),
 
-    /// Explore existing zellij sessions
+    /// Explore existing tessera sessions
     #[clap(flatten)]
     Sessions(Sessions),
 
     /// Subscribe to pane render updates (viewport and scrollback)
     #[clap(override_usage(
-        "zellij [--session <OTHER SESSION NAME>] subscribe [OPTIONS] --pane-id..."
+        "tessera [--session <OTHER SESSION NAME>] subscribe [OPTIONS] --pane-id..."
     ))]
     Subscribe(SubscribeCli),
 
     #[clap(
         about = "Stream structured session events (pane, tab, focus, mode, client and session changes) as JSON lines",
-        override_usage("zellij [--session <OTHER SESSION NAME>] events [OPTIONS]")
+        override_usage("tessera [--session <OTHER SESSION NAME>] events [OPTIONS]")
     )]
     Events(EventsCli),
 
     #[clap(
-        about = "Show a UI element to the person at the terminal and print their answer (e.g. zellij prompt confirm \"Deploy?\")",
+        about = "Show a UI element to the person at the terminal and print their answer (e.g. tessera prompt confirm \"Deploy?\")",
         long_about = "Show a UI element to the person at the terminal and print their answer.\n\nExit codes: 0 answered, 1 cancelled or closed, 2 error, 124 timed out without a default."
     )]
     #[clap(arg_required_else_help = true)]
     Prompt(PromptCli),
-    /// Open a session in the Zellij terminal, without another terminal emulator
+    /// Open a session in the Tessera terminal, without another terminal emulator
     #[clap(name = "terminal")]
     Terminal(TerminalArgs),
 
     #[clap(
         name = "remote",
-        about = "Manage the remote Zellij servers whose sessions and inbox appear in the session manager"
+        about = "Manage the remote Tessera servers whose sessions and inbox appear in the session manager"
     )]
     #[clap(subcommand)]
     Remote(RemoteCli),
@@ -202,7 +197,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
 pub enum RemoteCli {
-    #[clap(about = "Add a remote server (started with `zellij web`) and log in to it")]
+    #[clap(about = "Add an external Tessera server and log in to it")]
     Add {
         #[clap(help = "Address of the server, e.g. https://box.lan:8082")]
         url: String,
@@ -210,7 +205,7 @@ pub enum RemoteCli {
         name: Option<String>,
         #[clap(
             long,
-            help = "Login token created on the server with `zellij web --create-token`"
+            help = "Login token provided by the external server administrator"
         )]
         token: Option<String>,
         #[clap(long, value_parser, help = "Trust certificates signed by this CA file")]
@@ -303,7 +298,7 @@ pub struct PromptAnswerArgs {
 
     #[clap(
         long,
-        help = "Send every key to the prompt, including the ones bound to Zellij actions (e.g. --capture-all-keys)"
+        help = "Send every key to the prompt, including the ones bound to Tessera actions (e.g. --capture-all-keys)"
     )]
     pub capture_all_keys: bool,
 
@@ -342,10 +337,10 @@ impl PromptCli {
 #[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
 pub enum PromptElementCli {
     #[clap(
-        about = "Ask a yes/no question; the exit code is the answer (e.g. zellij prompt confirm \"Force push?\" --yes Push --no Cancel)",
-        after_help = "Examples:\n  zellij prompt confirm \"Force push?\"
-  zellij prompt confirm \"Force push?\" --yes Push --no Cancel && git push --force
-  zellij prompt confirm \"Deploy?\" --title Production --timeout 10s --default no"
+        about = "Ask a yes/no question; the exit code is the answer (e.g. tessera prompt confirm \"Force push?\" --yes Push --no Cancel)",
+        after_help = "Examples:\n  tessera prompt confirm \"Force push?\"
+  tessera prompt confirm \"Force push?\" --yes Push --no Cancel && git push --force
+  tessera prompt confirm \"Deploy?\" --title Production --timeout 10s --default no"
     )]
     Confirm {
         #[clap(help = "The question (e.g. \"Force push?\")")]
@@ -358,13 +353,13 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Choose one or more items from the arguments or from stdin, one per line (e.g. git branch | zellij prompt choose)",
-        after_help = "Examples:\n  git branch --format='%(refname:short)' | zellij prompt choose
-  zellij prompt choose main develop feature/login --title Branch
-  zellij prompt choose --multi --selected b a b c d
-  printf 'main\\tMain branch\\ndev\\tDevelopment\\n' | zellij prompt choose --labels
-  zellij prompt choose --item \"rm=Delete file\" --item \"mv=Rename file\"
-  ls | zellij prompt choose --json"
+        about = "Choose one or more items from the arguments or from stdin, one per line (e.g. git branch | tessera prompt choose)",
+        after_help = "Examples:\n  git branch --format='%(refname:short)' | tessera prompt choose
+  tessera prompt choose main develop feature/login --title Branch
+  tessera prompt choose --multi --selected b a b c d
+  printf 'main\\tMain branch\\ndev\\tDevelopment\\n' | tessera prompt choose --labels
+  tessera prompt choose --item \"rm=Delete file\" --item \"mv=Rename file\"
+  ls | tessera prompt choose --json"
     )]
     Choose {
         #[clap(help = "The items; read from stdin when none are given (e.g. main dev)")]
@@ -377,18 +372,18 @@ pub enum PromptElementCli {
         item: Vec<String>,
         #[clap(
             long,
-            help = "Allow ticking several items (e.g. zellij prompt choose --multi a b c)"
+            help = "Allow ticking several items (e.g. tessera prompt choose --multi a b c)"
         )]
         multi: bool,
         #[clap(
             long,
-            help = "Each stdin line is value<TAB>label (e.g. printf 'main\\tMain branch\\n' | zellij prompt choose --labels)"
+            help = "Each stdin line is value<TAB>label (e.g. printf 'main\\tMain branch\\n' | tessera prompt choose --labels)"
         )]
         labels: bool,
         #[clap(
             short = '0',
             long = "null",
-            help = "Input and output are NUL-separated (e.g. find . -print0 | zellij prompt choose -0)"
+            help = "Input and output are NUL-separated (e.g. find . -print0 | tessera prompt choose -0)"
         )]
         null: bool,
         #[clap(
@@ -401,10 +396,10 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Ask for a line of text (e.g. zellij prompt input \"Commit message\" --required)",
-        after_help = "Examples:\n  zellij prompt input \"Commit message\" --placeholder \"what changed\" --required
-  zellij prompt input Branch --validate '^[a-z-]+$' --default my-branch
-  zellij prompt input Name --timeout 10s --default anonymous"
+        about = "Ask for a line of text (e.g. tessera prompt input \"Commit message\" --required)",
+        after_help = "Examples:\n  tessera prompt input \"Commit message\" --placeholder \"what changed\" --required
+  tessera prompt input Branch --validate '^[a-z-]+$' --default my-branch
+  tessera prompt input Name --timeout 10s --default anonymous"
     )]
     Input {
         #[clap(help = "The label (e.g. \"Commit message\")")]
@@ -426,9 +421,9 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Ask for a whole number (e.g. zellij prompt number Port --min 1 --max 65535 --default 8080)",
-        after_help = "Examples:\n  zellij prompt number Port --min 1 --max 65535 --default 8080
-  zellij prompt number Workers --min 1 --max 64 --step 4 --default 8"
+        about = "Ask for a whole number (e.g. tessera prompt number Port --min 1 --max 65535 --default 8080)",
+        after_help = "Examples:\n  tessera prompt number Port --min 1 --max 65535 --default 8080
+  tessera prompt number Workers --min 1 --max 64 --step 4 --default 8"
     )]
     Number {
         #[clap(help = "The label (e.g. Port)")]
@@ -451,9 +446,9 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Ask for on or off; prints true or false (e.g. zellij prompt toggle \"Enable CI\" --default on)",
-        after_help = "Examples:\n  zellij prompt toggle \"Enable CI\" --default on
-  zellij prompt toggle Verbose --json"
+        about = "Ask for on or off; prints true or false (e.g. tessera prompt toggle \"Enable CI\" --default on)",
+        after_help = "Examples:\n  tessera prompt toggle \"Enable CI\" --default on
+  tessera prompt toggle Verbose --json"
     )]
     Toggle {
         #[clap(help = "The label (e.g. \"Enable CI\")")]
@@ -462,9 +457,9 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Choose one value from a dropdown (e.g. zellij prompt select License MIT Apache-2.0)",
-        after_help = "Examples:\n  zellij prompt select License MIT Apache-2.0 GPL-3.0
-  zellij prompt select License MIT Apache-2.0 --default Apache-2.0"
+        about = "Choose one value from a dropdown (e.g. tessera prompt select License MIT Apache-2.0)",
+        after_help = "Examples:\n  tessera prompt select License MIT Apache-2.0 GPL-3.0
+  tessera prompt select License MIT Apache-2.0 --default Apache-2.0"
     )]
     Select {
         #[clap(help = "The label (e.g. License)")]
@@ -475,9 +470,9 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Show a menu and print the chosen item (e.g. zellij prompt menu Open Rename Delete)",
-        after_help = "Examples:\n  zellij prompt menu Open Rename Delete
-  zellij prompt menu --item \"o=Open\" --item \"r=Rename\" --item \"d=Delete\" --at-mouse\n  zellij prompt menu Copy Paste --at-cursor\n  zellij prompt menu Open Close --at-center"
+        about = "Show a menu and print the chosen item (e.g. tessera prompt menu Open Rename Delete)",
+        after_help = "Examples:\n  tessera prompt menu Open Rename Delete
+  tessera prompt menu --item \"o=Open\" --item \"r=Rename\" --item \"d=Delete\" --at-mouse\n  tessera prompt menu Copy Paste --at-cursor\n  tessera prompt menu Open Close --at-center"
     )]
     Menu {
         #[clap(help = "The menu items (e.g. Open Rename Delete)")]
@@ -492,9 +487,9 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Show several fields described in JSON and print one JSON object (e.g. zellij prompt form --spec form.json)",
-        after_help = "Examples:\n  echo '{\"title\":\"New project\",\"fields\":[{\"id\":\"name\",\"type\":\"input\",\"label\":\"Name\",\"required\":true},{\"id\":\"ci\",\"type\":\"toggle\",\"label\":\"Use CI\",\"default\":true}]}' | zellij prompt form
-  zellij prompt form --spec form.json"
+        about = "Show several fields described in JSON and print one JSON object (e.g. tessera prompt form --spec form.json)",
+        after_help = "Examples:\n  echo '{\"title\":\"New project\",\"fields\":[{\"id\":\"name\",\"type\":\"input\",\"label\":\"Name\",\"required\":true},{\"id\":\"ci\",\"type\":\"toggle\",\"label\":\"Use CI\",\"default\":true}]}' | tessera prompt form
+  tessera prompt form --spec form.json"
     )]
     Form {
         #[clap(
@@ -506,12 +501,12 @@ pub enum PromptElementCli {
         answer: PromptAnswerArgs,
     },
     #[clap(
-        about = "Show a notice that does not take the keyboard and return at once with exit 0 (e.g. zellij prompt notify \"Build finished\" --timeout 5s)",
-        after_help = "Examples:\n  zellij prompt notify \"Build finished\"
-  make && zellij prompt notify \"Build finished\" --title make --timeout 5s
-  zellij prompt notify \"Tests failed\" --at bottom-left
-  zellij prompt notify \"Saved\" --no-tab-name --timeout 3s
-  zellij prompt notify \"Saved\" --no-pane-name --no-tab-name"
+        about = "Show a notice that does not take the keyboard and return at once with exit 0 (e.g. tessera prompt notify \"Build finished\" --timeout 5s)",
+        after_help = "Examples:\n  tessera prompt notify \"Build finished\"
+  make && tessera prompt notify \"Build finished\" --title make --timeout 5s
+  tessera prompt notify \"Tests failed\" --at bottom-left
+  tessera prompt notify \"Saved\" --no-tab-name --timeout 3s
+  tessera prompt notify \"Saved\" --no-pane-name --no-tab-name"
     )]
     Notify {
         #[clap(help = "The text to show; long text is wrapped (e.g. \"Build finished\")")]
@@ -568,7 +563,7 @@ pub fn prompt_element_help(element: &str, color: bool) -> String {
     use clap::CommandFactory;
     let mut command = PromptCli::command()
         .name("prompt")
-        .bin_name("zellij prompt")
+        .bin_name("tessera prompt")
         .styles(CLI_STYLES);
     command.build();
     let help = match command.find_subcommand_mut(element) {
@@ -596,7 +591,7 @@ pub struct AttachArgs {
     #[clap(long, value_parser)]
     pub index: Option<usize>,
 
-    /// Change the behaviour of zellij
+    /// Change the behaviour of tessera
     #[clap(subcommand, name = "options")]
     pub options: Option<Box<SessionCommand>>,
 
@@ -699,7 +694,7 @@ pub struct TerminalArgs {
     #[clap(
         long,
         value_name = "PATH",
-        help = "Use this folder for session sockets instead of the default, so this window, its desktop app and its sessions are separate from every other Zellij (same as setting ZELLIJ_SOCKET_DIR)"
+        help = "Use this folder for session sockets instead of the default, so this window, its desktop app and its sessions are separate from every other Tessera (same as setting ZELLIJ_SOCKET_DIR)"
     )]
     pub socket_dir: Option<PathBuf>,
 
@@ -861,113 +856,9 @@ pub struct EventsCli {
     pub no_initial_state: bool,
 }
 
-#[derive(Debug, Clone, Args, Serialize, Deserialize)]
-pub struct WebCli {
-    /// Start the server (default unless other arguments are specified)
-    #[clap(long, value_parser, display_order = 1)]
-    pub start: bool,
-
-    /// Stop the server
-    #[clap(long, value_parser, exclusive(true), display_order = 2)]
-    pub stop: bool,
-
-    /// Get the server status
-    #[clap(long, value_parser, conflicts_with("start"), display_order = 3)]
-    pub status: bool,
-
-    /// Timeout in seconds for the status check (default: 30)
-    #[clap(long, value_parser, requires = "status", display_order = 4)]
-    pub timeout: Option<u64>,
-
-    /// Run the server in the background
-    #[clap(
-        short,
-        long,
-        value_parser,
-        conflicts_with_all(&["stop", "status", "create_token", "revoke_token", "revoke_all_tokens"]),
-        display_order = 5
-    )]
-    pub daemonize: bool,
-    /// Timeout in seconds waiting for the server to start (default: 10).
-    /// Only used on Windows where the daemonized server is polled via TCP.
-    /// On Unix, startup signaling uses pipes and this option is ignored.
-    #[clap(long, value_parser, display_order = 6)]
-    pub server_startup_timeout: Option<u64>,
-    /// Create a login token for the web interface, will only be displayed once and cannot later be
-    /// retrieved. Returns the token name and the token.
-    #[clap(long, value_parser, exclusive(true), display_order = 7)]
-    pub create_token: bool,
-    /// Optional name for the token
-    #[clap(long, value_parser, value_name = "TOKEN_NAME", display_order = 8)]
-    pub token_name: Option<String>,
-    /// Create a read-only login token (can only attach to existing sessions as watcher)
-    #[clap(long, value_parser, exclusive(true), display_order = 9)]
-    pub create_read_only_token: bool,
-    /// Revoke a login token by its name
-    #[clap(
-        long,
-        value_parser,
-        exclusive(true),
-        value_name = "TOKEN NAME",
-        display_order = 10
-    )]
-    pub revoke_token: Option<String>,
-    /// Revoke all login tokens
-    #[clap(long, value_parser, exclusive(true), display_order = 11)]
-    pub revoke_all_tokens: bool,
-    /// List token names and their creation dates (cannot show actual tokens)
-    #[clap(long, value_parser, exclusive(true), display_order = 12)]
-    pub list_tokens: bool,
-    /// The ip address to listen on locally for connections (defaults to 127.0.0.1)
-    #[clap(
-        long,
-        value_parser,
-        conflicts_with_all(&["stop", "create_token", "revoke_token", "revoke_all_tokens"]),
-        display_order = 13
-    )]
-    pub ip: Option<IpAddr>,
-    /// The port to listen on locally for connections (defaults to 8082)
-    #[clap(
-        long,
-        value_parser,
-        conflicts_with_all(&["stop", "create_token", "revoke_token", "revoke_all_tokens"]),
-        display_order = 14
-    )]
-    pub port: Option<u16>,
-    /// The path to the SSL certificate (required if not listening on 127.0.0.1)
-    #[clap(
-        long,
-        value_parser,
-        conflicts_with_all(&["stop", "status", "create_token", "revoke_token", "revoke_all_tokens"]),
-        display_order = 15
-    )]
-    pub cert: Option<PathBuf>,
-    /// The path to the SSL key (required if not listening on 127.0.0.1)
-    #[clap(
-        long,
-        value_parser,
-        conflicts_with_all(&["stop", "status", "create_token", "revoke_token", "revoke_all_tokens"]),
-        display_order = 16
-    )]
-    pub key: Option<PathBuf>,
-}
-
-impl WebCli {
-    pub fn get_start(&self) -> bool {
-        self.start
-            || !(self.stop
-                || self.status
-                || self.create_token
-                || self.create_read_only_token
-                || self.revoke_token.is_some()
-                || self.revoke_all_tokens
-                || self.list_tokens)
-    }
-}
-
 #[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
 pub enum SessionCommand {
-    /// Change the behaviour of zellij
+    /// Change the behaviour of tessera
     #[clap(name = "options")]
     Options(Options),
 }
@@ -1171,7 +1062,7 @@ pub enum Sessions {
     /// Returns: Created pane ID (format: plugin_<id>)
     #[clap(visible_alias = "p")]
     Plugin {
-        /// Plugin URL, can either start with http(s), file: or zellij:
+        /// Native component location (eg. zellij:session-manager)
         #[clap(last(true), required(true))]
         url: String,
 
@@ -1191,8 +1082,8 @@ pub enum Sessions {
         #[clap(long, requires("in_place"))]
         close_replaced_pane: bool,
 
-        /// Skip the memory and HD cache and force recompile of the plugin (good for development)
-        #[clap(short, long)]
+        /// Ignored compatibility flag.
+        #[clap(short, long, hide = true)]
         skip_plugin_cache: bool,
         /// The x coordinates if the pane is floating as a bare integer (eg. 1) or percent (eg. 10%)
         #[clap(short, long, requires("floating"))]
@@ -1295,21 +1186,19 @@ pub enum Sessions {
     },
     /// Send data to one or more plugins, launch them if they are not running.
     #[clap(override_usage(
-r#"
-zellij pipe [OPTIONS] [--] <PAYLOAD>
+        r#"
+tessera pipe [OPTIONS] [--] <PAYLOAD>
 
-* Send data to a specific plugin:
+* Open Strider's file picker and print the selected path to STDOUT:
 
-zellij pipe --plugin file:/path/to/my/plugin.wasm --name my_pipe_name -- my_arbitrary_data
+tessera pipe --plugin zellij:strider --name filepicker -- ""
 
 * To all running plugins (that are listening):
 
-zellij pipe --name my_pipe_name -- my_arbitrary_data
+tessera pipe --name my_pipe_name -- my_arbitrary_data
 
-* Pipe data into this command's STDIN and get output from the plugin on this command's STDOUT
-
-tail -f /tmp/my-live-logfile | zellij pipe --name logs --plugin https://example.com/my-plugin.wasm | wc -l
-"#))]
+"#
+    ))]
     Pipe {
         /// The name of the pipe
         #[clap(short, long, value_parser, display_order(1))]
@@ -1321,7 +1210,7 @@ tail -f /tmp/my-live-logfile | zellij pipe --name logs --plugin https://example.
         /// The args of the pipe
         args: Option<PluginUserConfiguration>, // TODO: we might want to not re-use
         // PluginUserConfiguration
-        /// The plugin url (eg. file:/tmp/my-plugin.wasm) to direct this pipe to, if not specified,
+        /// The native component location (eg. zellij:strider) to direct this pipe to, if not specified,
         /// will be sent to all plugins, if specified and is not running, the plugin will be launched
         #[clap(short, long, value_parser, display_order(3))]
         plugin: Option<String>,
@@ -1612,7 +1501,7 @@ pub enum CliAction {
         notify: bool,
         #[clap(long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
-        #[clap(long, value_parser)]
+        #[clap(long, value_parser, hide = true)]
         skip_plugin_cache: bool,
         /// The x coordinates if the pane is floating as a bare integer (eg. 1) or percent (eg. 10%)
         #[clap(short, long, requires("floating"))]
@@ -1690,7 +1579,7 @@ pub enum CliAction {
         #[clap(long, value_parser)]
         border_style: Option<String>,
     },
-    /// Open the specified file in a new zellij pane with your default EDITOR
+    /// Open the specified file in a new tessera pane with your default EDITOR
     /// Returns: Created pane ID (format: terminal_<id>)
     Edit {
         file: PathBuf,
@@ -2029,7 +1918,7 @@ pub enum CliAction {
         url: String,
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
-        #[clap(short, long, value_parser)]
+        #[clap(short, long, value_parser, hide = true)]
         skip_plugin_cache: bool,
         /// Target a specific tab by ID
         #[clap(long, value_parser, conflicts_with("in_place"))]
@@ -2047,7 +1936,7 @@ pub enum CliAction {
         url: Url,
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
-        #[clap(short, long, value_parser)]
+        #[clap(short, long, value_parser, hide = true)]
         skip_plugin_cache: bool,
         #[clap(
             long,
@@ -2063,21 +1952,19 @@ pub enum CliAction {
     },
     /// Send data to one or more plugins, launch them if they are not running.
     #[clap(override_usage(
-r#"
-zellij action pipe [OPTIONS] [--] <PAYLOAD>
+        r#"
+tessera action pipe [OPTIONS] [--] <PAYLOAD>
 
-* Send data to a specific plugin:
+* Open Strider's file picker and print the selected path to STDOUT:
 
-zellij action pipe --plugin file:/path/to/my/plugin.wasm --name my_pipe_name -- my_arbitrary_data
+tessera action pipe --plugin zellij:strider --name filepicker -- ""
 
 * To all running plugins (that are listening):
 
-zellij action pipe --name my_pipe_name -- my_arbitrary_data
+tessera action pipe --name my_pipe_name -- my_arbitrary_data
 
-* Pipe data into this command's STDIN and get output from the plugin on this command's STDOUT
-
-tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://example.com/my-plugin.wasm | wc -l
-"#))]
+"#
+    ))]
     Pipe {
         /// The name of the pipe
         #[clap(short, long, value_parser, display_order(1))]
@@ -2089,7 +1976,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         /// The args of the pipe
         args: Option<PluginUserConfiguration>, // TODO: we might want to not re-use
         // PluginUserConfiguration
-        /// The plugin url (eg. file:/tmp/my-plugin.wasm) to direct this pipe to, if not specified,
+        /// The native component location (eg. zellij:strider) to direct this pipe to, if not specified,
         /// will be sent to all plugins, if specified and is not running, the plugin will be launched
         #[clap(short, long, value_parser, display_order(3))]
         plugin: Option<String>,
@@ -2100,8 +1987,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         /// Launch a new plugin even if one is already running
         #[clap(short('l'), long, display_order(5))]
         force_launch_plugin: bool,
-        /// If launching a new plugin, skip cache and force-compile the plugin
-        #[clap(short('s'), long, display_order(6))]
+        /// Ignored compatibility flag.
+        #[clap(short('s'), long, display_order(6), hide = true)]
         skip_plugin_cache: bool,
         /// If launching a plugin, should it be floating or not, defaults to floating
         #[clap(short('f'), long, value_parser, display_order(7))]
@@ -2143,7 +2030,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
             display_order(13),
             requires("popup"),
             conflicts_with("popup_no_focus"),
-            help = "Send every key to the --popup, including the ones bound to Zellij actions (e.g. --popup center --popup-capture-all-keys)"
+            help = "Send every key to the --popup, including the ones bound to Tessera actions (e.g. --popup center --popup-capture-all-keys)"
         )]
         popup_capture_all_keys: bool,
         #[clap(
@@ -2334,7 +2221,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// plugin_1) or bare integers in which case they'll be considered terminals (eg. 1 is
     /// the equivalent of terminal_1)
     ///
-    /// Example: zellij action stack-panes -- terminal_1 plugin_2 3
+    /// Example: tessera action stack-panes -- terminal_1 plugin_2 3
     StackPanes {
         #[clap(last(true), required(true))]
         pane_ids: Vec<String>,
@@ -2397,7 +2284,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     SetLightTheme,
     /// Toggle between dark and light themes (used configured `theme_dark` and `theme_light`)
     ToggleTheme,
-    #[clap(about = "Close the information popups (such as `zellij prompt notify`) shown to you")]
+    #[clap(about = "Close the information popups (such as `tessera prompt notify`) shown to you")]
     DismissInfoPopups,
     #[clap(about = "Open the right-click menu for the focused pane, at that pane's position")]
     OpenContextMenu,
@@ -2481,9 +2368,20 @@ mod tests {
     }
 
     fn try_parse(args: &[&str]) -> Result<CliArgs, clap::Error> {
-        let mut full_args = vec!["zellij".to_owned()];
+        let mut full_args = vec!["tessera".to_owned()];
         full_args.extend(args.iter().map(|arg| arg.to_string()));
         on_large_stack(move || CliArgs::try_parse_from(full_args))
+    }
+
+    #[test]
+    fn hosted_browser_command_is_unavailable_but_remote_clients_are_supported() {
+        assert!(try_parse(&["web", "--start"]).is_err());
+        assert!(try_parse(&["web", "--create-token"]).is_err());
+        assert!(matches!(
+            try_parse(&["remote", "list"]).unwrap().command,
+            Some(Command::Remote(RemoteCli::List))
+        ));
+        assert!(try_parse(&["attach", "https://example.com/session"]).is_ok());
     }
 
     fn parse_subscribe(args: &[&str]) -> SubscribeCli {
@@ -2546,7 +2444,7 @@ mod tests {
             command
                 .find_subcommand_mut("action")
                 .and_then(|action| action.find_subcommand_mut("dump-diagnostics"))
-                .expect("zellij action dump-diagnostics")
+                .expect("tessera action dump-diagnostics")
                 .render_long_help()
                 .to_string()
         });

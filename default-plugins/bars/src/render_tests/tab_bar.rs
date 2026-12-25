@@ -22,6 +22,7 @@ fn looks() -> Vec<(String, Theme, bool)> {
 
 #[test]
 fn tab_bar_tabs_in_every_state() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (look, theme, simplified_ui) in looks() {
         for active in [0, 3] {
@@ -42,6 +43,7 @@ fn tab_bar_tabs_in_every_state() {
 
 #[test]
 fn tab_bar_active_tab_decorations() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (look, theme, simplified_ui) in looks() {
         for (index, tabs) in busy_active_tab_states().into_iter().enumerate() {
@@ -59,6 +61,7 @@ fn tab_bar_active_tab_decorations() {
 
 #[test]
 fn tab_bar_dimmed_sessions() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (look, theme, simplified_ui) in looks() {
         for (dimmed, ascended) in [(true, false), (false, true)] {
@@ -86,6 +89,7 @@ fn tab_bar_dimmed_sessions() {
 
 #[test]
 fn tab_bar_width_sweep_with_many_tabs() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (active, simplified_ui) in [(0, false), (5, false), (9, false), (5, true)] {
         let scene = Scene::default().with(|s| {
@@ -103,6 +107,7 @@ fn tab_bar_width_sweep_with_many_tabs() {
 
 #[test]
 fn tab_bar_with_more_tabs_than_can_be_counted() {
+    let _host = crate::test_host::bind();
     let scene = Scene::default().with(|s| s.tabs = numbered_tabs(20003, 10001));
     let mut bar = Bar::tab_bar(scene);
     assert_snapshot!(bar.screen(1, 80));
@@ -110,6 +115,7 @@ fn tab_bar_with_more_tabs_than_can_be_counted() {
 
 #[test]
 fn tab_bar_session_names_and_breadcrumbs() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     let cases: Vec<(&str, Scene)> = vec![
         ("named session", Scene::default()),
@@ -213,6 +219,7 @@ fn hint_variants() -> BTreeMap<usize, StyledText> {
 
 #[test]
 fn tab_bar_scroll_indicator_and_hints() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for theme in [Theme::Rgb, Theme::EightBit] {
         for dimmed in [false, true] {
@@ -276,6 +283,7 @@ fn attention(remote_problems: Vec<String>) -> GlobalAttention {
 
 #[test]
 fn tab_bar_session_indicator() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for simplified_ui in [false, true] {
         let scene = Scene::default().with(|s| s.simplified_ui = simplified_ui);
@@ -312,6 +320,7 @@ fn tab_bar_session_indicator() {
 
 #[test]
 fn tab_bar_hover_and_drag() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (look, theme, simplified_ui) in looks() {
         let scene = Scene::default().with(|s| {
@@ -337,6 +346,7 @@ fn tab_bar_hover_and_drag() {
 
 #[test]
 fn tab_bar_without_mode_info_or_tabs_draws_nothing() {
+    let _host = crate::test_host::bind();
     let mut bar = Bar::new(
         &[("role", "tab-bar")],
         Scene::default().with(|s| s.tabs = vec![]),

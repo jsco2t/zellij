@@ -83,7 +83,7 @@ fn a_background_command_from_a_focused_plugin_pane_has_no_terminal_pane_id() {
     zellij.send_stdin(&keys::ctrl('o'));
     zellij.send_stdin(&keys::key('a'));
     zellij.wait_until("about plugin shown", |grid_snapshot| {
-        grid_snapshot.contains("About Zellij")
+        grid_snapshot.contains("About Tessera")
     });
 
     zellij.send_stdin(&keys::alt('y'));

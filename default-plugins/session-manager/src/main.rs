@@ -7,7 +7,10 @@ mod panel;
 mod remote;
 mod resurrectable_sessions;
 mod session_list;
-mod session_tree;
+extern crate self as session_manager;
+pub mod attention;
+pub mod browser;
+pub mod session_tree;
 mod single_screen;
 mod timers;
 mod ui;
@@ -39,24 +42,21 @@ use panel::{render_preview, render_session_tree, Panel, PanelSize, NO_OTHER_SESS
 use resurrectable_sessions::ResurrectableSessions;
 use session_list::SessionList;
 
-#[derive(Clone, Debug, Copy, PartialEq)]
+#[derive(Clone, Debug, Copy, PartialEq, Default)]
 enum ActiveScreen {
     NewSession,
+    #[default]
     AttachToSession,
     ResurrectSession,
     SingleScreen,
-}
-
-impl Default for ActiveScreen {
-    fn default() -> Self {
-        ActiveScreen::AttachToSession
-    }
 }
 
 #[derive(Default)]
 pub(crate) struct State {
     app_quit: bool,
     app_panel_initial_view: Option<String>,
+    // An explicit sidebar Inbox request remains available even with attention disabled.
+    explicit_inbox: bool,
     app_panel_auto_pending: bool,
     app_panel_view_shown: bool,
     app_panel_cols: usize,
@@ -76,9 +76,11 @@ pub(crate) struct State {
     pub(crate) pending_delete_exited: bool,
     pub(crate) pending_session_stop: Option<String>,
     request_ids: Vec<String>,
-    is_web_client: bool,
     current_session_last_saved_time: Option<u64>,
     is_visible: bool,
+    animation_gate: session_manager::attention::AnimationGate,
+    animation_only: bool,
+    rendered_dimensions: (usize, usize),
     pub(crate) panel: Panel,
     current_panes: PaneManifest,
     last_tab_count: Option<usize>,
@@ -125,12 +127,10 @@ fn reminder_context(mode_info: &ModeInfo) -> desktop_integration::ReminderContex
             .map(|value| value != "false")
             .unwrap_or(true)
     };
-    let web_client = mode_info.is_web_client.unwrap_or(false);
     desktop_integration::ReminderContext {
         show_startup_tips: enabled(SettingKey::ShowStartupTips),
         show_release_notes: enabled(SettingKey::ShowReleaseNotes),
-        inside_desktop_terminal: mode_info.remote_client.is_none() && !web_client,
-        web_client,
+        inside_desktop_terminal: mode_info.remote_client.is_none(),
     }
 }
 
@@ -226,13 +226,7 @@ impl ZellijPlugin for State {
                         .and_then(|v| v.parse::<u64>().ok());
                 },
                 Some("manager_focused") => {
-                    self.panel.popup_focused = true;
-                    self.panel.is_popup = false;
-                    self.panel.size = Some(PanelSize::Manager);
-                    self.panel.needs_initial_layout = false;
-                    self.inbox.tab = BrowserTab::Sessions;
-                    self.inbox.tab_chosen = true;
-                    self.inbox.select_newest_on_arrival = true;
+                    self.initialize_focused_manager(&configuration);
                 },
                 _ => {
                     self.panel.size = Some(PanelSize::Manager);
@@ -267,6 +261,8 @@ impl ZellijPlugin for State {
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
+        self.animation_only = false;
+        self.panel.animation_only = false;
         app_panel::begin_event();
         if pipe_message.name == app_panel::VIEW_PIPE {
             if !app_panel::is_enabled() {
@@ -285,6 +281,8 @@ impl ZellijPlugin for State {
         should_render
     }
     fn update(&mut self, event: Event) -> bool {
+        self.animation_only = false;
+        self.panel.animation_only = false;
         app_panel::begin_event();
         let user_input = is_user_choice(&event);
         let attention = matches!(event, Event::GlobalAttentionUpdate(_));
@@ -292,6 +290,10 @@ impl ZellijPlugin for State {
             self.inbox.select_newest_on_arrival = false;
         }
         let mut should_render = self.handle_event(event);
+        if self.animation_only {
+            self.keep_ages_fresh();
+            return should_render;
+        }
         should_render |= self.settle_app_panel_view(user_input, attention);
         should_render |= self.settle_inbox_hold();
         self.keep_ages_fresh();
@@ -324,12 +326,61 @@ impl State {
             .collect();
         self.inbox.forget_closed_panes_here(&open_panes)
     }
+    fn visible_tree_working(&self) -> bool {
+        if self.remote.is_open()
+            || !matches!(self.panel.size, Some(PanelSize::Manager) | None)
+            || (self.panel.is_popup && self.panel.needs_initial_layout)
+            || self.app_quit
+            || self.pending_remote_window.is_some()
+            || self.show_all_keys
+            || self.active_screen != ActiveScreen::SingleScreen
+            || self.single_screen_state.mode != SingleScreenMode::SearchAndSelect
+            || self.renaming_session_name.is_some()
+            || self.show_kill_all_sessions_warning
+            || self.pending_delete_exited
+            || self.pending_session_stop.is_some()
+            || self.no_other_sessions()
+        {
+            return false;
+        }
+        let (rows, cols) = self.rendered_dimensions;
+        let list_cols = if self.panel.size == Some(PanelSize::Manager) && cols >= 60 {
+            Self::sessions_list_cols(cols)
+        } else {
+            cols
+        };
+        let top = if self.is_welcome_screen && self.panel.size.is_some() {
+            wrap_words(WELCOME_TEXT, list_cols.clamp(10, 90)).len() + 2
+        } else if self.panel.size == Some(PanelSize::Manager) && self.shows_browser_tabs() {
+            1
+        } else {
+            0
+        };
+        self.panel.visible_tree_working(
+            &self.single_screen_state.render_cache,
+            !self.single_screen_state.search_term.is_empty(),
+            self.single_screen_state.selected_index,
+            rows.saturating_sub(top)
+                .saturating_sub(3 + self.footer_rows_for(cols)),
+        )
+    }
     fn keep_ages_fresh(&mut self) {
         if self.is_visible && self.shows_ages() {
             self.inbox.arm_clock(inbox::now_ms());
         }
-        if self.is_visible && self.inbox_is_shown() {
-            self.inbox.arm_spinner();
+        let tree_working = if self.animation_only {
+            self.panel.tree_drawn && self.panel.tree_paint.has_working()
+        } else {
+            self.visible_tree_working()
+        };
+        let active = self.is_visible
+            && ((self.inbox_is_shown() && self.inbox.has_working_items())
+                || (!self.inbox_is_shown() && tree_working));
+        if let Some(request) = self.animation_gate.arm(inbox::now_ms(), active) {
+            timers::start(
+                timers::TimerOwner::Animation(request.ticket),
+                request.seconds,
+            );
         }
     }
     fn handle_pipe(&mut self, pipe_message: PipeMessage) -> bool {
@@ -339,24 +390,23 @@ impl State {
             }
         }
         if pipe_message.name == "filepicker_result" {
-            match (pipe_message.payload, pipe_message.args.get("request_id")) {
-                (Some(payload), Some(request_id)) => {
-                    match self.request_ids.iter().position(|p| p == request_id) {
-                        Some(request_id_position) => {
-                            self.request_ids.remove(request_id_position);
-                            let new_session_folder = std::path::PathBuf::from(payload);
-                            if !self.is_multi_screen {
-                                self.single_screen_state.new_session_folder =
-                                    Some(new_session_folder.clone());
-                            }
-                            self.new_session_info.new_session_folder = Some(new_session_folder);
-                        },
-                        None => {
-                            eprintln!("request id not found");
-                        },
-                    }
-                },
-                _ => {},
+            if let (Some(payload), Some(request_id)) =
+                (pipe_message.payload, pipe_message.args.get("request_id"))
+            {
+                match self.request_ids.iter().position(|p| p == request_id) {
+                    Some(request_id_position) => {
+                        self.request_ids.remove(request_id_position);
+                        let new_session_folder = std::path::PathBuf::from(payload);
+                        if !self.is_multi_screen {
+                            self.single_screen_state.new_session_folder =
+                                Some(new_session_folder.clone());
+                        }
+                        self.new_session_info.new_session_folder = Some(new_session_folder);
+                    },
+                    None => {
+                        zellij_tile::component_eprintln!("request id not found");
+                    },
+                }
             }
             true
         } else {
@@ -364,24 +414,27 @@ impl State {
         }
     }
     fn handle_event(&mut self, event: Event) -> bool {
+        if let Event::SessionUpdate(sessions, _) = &event {
+            self.panel.browser.replace_sessions(sessions.clone());
+        }
         let mut should_render = false;
         match event {
             Event::Timer(_) => match timers::fired() {
+                Some(timers::TimerOwner::Animation(ticket)) => {
+                    self.animation_only =
+                        self.animation_gate.fired(ticket, inbox::now_ms()) && self.is_visible;
+                    self.panel.animation_only = self.animation_only;
+                    return self.animation_only;
+                },
                 Some(timers::TimerOwner::Clock) => {
                     self.inbox.clock_armed = false;
                     return self.is_visible && self.shows_ages();
                 },
-                Some(timers::TimerOwner::Spinner) => {
-                    self.inbox.spinner_armed = false;
-                    return self.is_visible && self.inbox_is_shown();
-                },
                 None => return self.remote.handle_timer(),
             },
-            Event::BeforeClose => {
-                if self.panel.size.is_some() {
-                    self.panel.size = None;
-                    self.panel.report_size();
-                }
+            Event::BeforeClose if self.panel.size.is_some() => {
+                self.panel.size = None;
+                self.panel.report_size();
             },
             Event::Visible(is_visible) => {
                 let was_visible = self.is_visible;
@@ -409,7 +462,7 @@ impl State {
                 if let desktop_integration::Response::Done(state) =
                     desktop_integration::Response::from_json(&payload)
                 {
-                    self.desktop_offer.state = Some(state);
+                    self.desktop_offer.state = Some(*state);
                 }
             },
             Event::ModeUpdate(mode_info) => {
@@ -423,13 +476,9 @@ impl State {
                 }
                 self.colors = Colors::new(mode_info.style.colors);
                 self.simplified_ui = mode_info.capabilities.arrow_fonts;
+                self.panel.simplified_markers = !mode_info.capabilities.arrow_fonts;
                 self.inbox.shortcut = inbox::inbox_shortcut(&mode_info);
-                let was_web_client = self.is_web_client;
-                self.is_web_client = mode_info.is_web_client.unwrap_or(false);
                 self.remote_client = mode_info.remote_client.clone();
-                if was_web_client != self.is_web_client && self.is_welcome_screen {
-                    self.panel.request_suggestions();
-                }
                 should_render = true;
             },
             Event::Key(key) => {
@@ -497,6 +546,7 @@ impl State {
                 }
             },
             Event::GlobalAttentionUpdate(global) => {
+                self.panel.attention_index.update(&global);
                 badge_colors::set(&global.badge_colors);
                 self.panel.attention = Some(global.clone());
                 should_render = self.inbox.update_global(global);
@@ -505,7 +555,7 @@ impl State {
                         close_self();
                         return false;
                     }
-                    if self.inbox.tab == BrowserTab::Inbox {
+                    if self.inbox.tab == BrowserTab::Inbox && !self.explicit_inbox {
                         self.switch_browser_tab(BrowserTab::Sessions);
                         should_render = true;
                     }
@@ -527,7 +577,6 @@ impl State {
                 should_render = self.remote.paste(&text);
             },
             Event::RemoteConnectionsUpdate(connections) => {
-                self.panel.shared_sessions = connections.shared_sessions.clone();
                 should_render = self.remote.update(connections);
                 if should_render && self.panel.size != Some(PanelSize::Card) {
                     self.apply_suggestions_to_list();
@@ -551,10 +600,8 @@ impl State {
                 }
                 should_render = true;
             },
-            Event::SessionCountsUpdate(_) => {
-                if self.panel.is_open() {
-                    self.panel.request_suggestions();
-                }
+            Event::SessionCountsUpdate(_) if self.panel.is_open() => {
+                self.panel.request_suggestions();
             },
             Event::TerminalCommandSubmitted => {
                 self.panel.command_submitted = true;
@@ -564,6 +611,7 @@ impl State {
                 }
             },
             Event::SessionPreview(preview) => {
+                self.panel.browser.set_preview(&preview);
                 let known = self
                     .panel
                     .tree
@@ -638,7 +686,37 @@ impl State {
         should_render
     }
 
+    fn initialize_focused_manager(&mut self, configuration: &BTreeMap<String, String>) {
+        self.panel.popup_focused = true;
+        self.panel.is_popup = false;
+        self.panel.size = Some(PanelSize::Manager);
+        self.panel.needs_initial_layout = false;
+        self.explicit_inbox =
+            configuration.get("initial_view").map(String::as_str) == Some("inbox");
+        self.inbox.tab = if self.explicit_inbox {
+            BrowserTab::Inbox
+        } else {
+            BrowserTab::Sessions
+        };
+        self.inbox.tab_chosen = true;
+        self.inbox.select_newest_on_arrival = true;
+    }
+
     fn render_plugin(&mut self, rows: usize, cols: usize) {
+        if self.animation_only && self.rendered_dimensions == (rows, cols) {
+            self.render_plugin_body(rows, cols);
+            if app_panel::is_enabled() {
+                app_panel::render_close_button(cols);
+            }
+            return;
+        }
+        self.animation_only = false;
+        self.panel.animation_only = false;
+        self.panel.tree_drawn = false;
+        self.rendered_dimensions = (rows, cols);
+        self.last_cols = cols;
+        // Refresh age timers before drawing the next frame.
+        self.keep_ages_fresh();
         self.inbox.live_view_drawn = false;
         self.inbox.live_layout = None;
         self.inbox.sessions_target = None;
@@ -682,22 +760,22 @@ impl State {
     }
 
     fn inbox_browser_will_render(&self) -> bool {
-        !(self.panel.is_popup && self.panel.needs_initial_layout)
-            && !self.app_quit
-            && self.pending_remote_window.is_none()
-            && !self.show_all_keys
+        !(self.app_quit
+            || self.pending_remote_window.is_some()
+            || self.show_all_keys
+            || self.panel.is_popup && self.panel.needs_initial_layout)
             && self.panel.size == Some(PanelSize::Manager)
             && self.shows_browser_tabs()
             && self.inbox.tab == BrowserTab::Inbox
     }
 
     fn sessions_preview_will_render(&self, cols: usize) -> bool {
-        !(self.panel.is_popup && self.panel.needs_initial_layout)
-            && !self.app_quit
-            && self.pending_remote_window.is_none()
-            && !self.show_all_keys
-            && self.panel.size == Some(PanelSize::Manager)
-            && !self.is_welcome_screen
+        !(self.app_quit
+            || self.pending_remote_window.is_some()
+            || self.show_all_keys
+            || self.panel.size != Some(PanelSize::Manager)
+            || self.is_welcome_screen
+            || self.panel.is_popup && self.panel.needs_initial_layout)
             && self.inbox.tab == BrowserTab::Sessions
             && !self.no_other_sessions()
             && self.single_screen_state.mode != SingleScreenMode::SelectingLayout
@@ -804,7 +882,9 @@ impl State {
             self.inbox
                 .render_tabs_with(sessions, &remote_entry, 0, 0, cols);
             if self.inbox.tab == BrowserTab::Inbox {
-                self.refresh_inbox_window_help();
+                if !self.animation_only {
+                    self.refresh_inbox_window_help();
+                }
                 let simplified_ui = self.simplified_ui;
                 self.inbox
                     .render_browser(0, 1, cols, rows.saturating_sub(1), simplified_ui);
@@ -1040,7 +1120,7 @@ impl State {
             },
             ActiveScreen::AttachToSession => {
                 if let Some(new_session_name) = self.renaming_session_name.as_ref() {
-                    render_renaming_session_screen(&new_session_name, height, width, x, y + 2);
+                    render_renaming_session_screen(new_session_name, height, width, x, y + 2);
                 } else if self.show_kill_all_sessions_warning {
                     self.render_kill_all_sessions_warning(height, width, x, y);
                 } else {
@@ -1052,7 +1132,12 @@ impl State {
                         self.sessions
                             .render(room_for_list, width.saturating_sub(7), self.colors); // 7 for various ui
                     for (i, line) in list.iter().enumerate() {
-                        print!("\u{1b}[{};{}H{}", y + i + 5, x, line.render());
+                        zellij_tile::component_print!(
+                            "\u{1b}[{};{}H{}",
+                            y + i + 5,
+                            x,
+                            line.render()
+                        );
                     }
                 }
             },
@@ -1117,10 +1202,12 @@ impl State {
                                     &self.single_screen_state.render_cache,
                                     !self.single_screen_state.search_term.is_empty(),
                                     self.single_screen_state.selected_index,
-                                    max_table_rows,
-                                    content_width,
-                                    x_centered,
-                                    y_offset + 2,
+                                    crate::panel::TreeViewport {
+                                        rows: max_table_rows,
+                                        cols: content_width,
+                                        x: x_centered,
+                                        y: y_offset + 2,
+                                    },
                                 );
                             }
                         }
@@ -1132,7 +1219,7 @@ impl State {
                             &self.single_screen_state.search_term
                         };
                         let esc = self.colors.shortcuts("<ESC>");
-                        println!(
+                        zellij_tile::component_println!(
                             "\u{1b}[m\u{1b}[{};{}H{}: {} ({} to go back)",
                             y + 1,
                             x + 1,
@@ -1164,7 +1251,7 @@ impl State {
                         };
                         print_text_with_coordinates(layout_indication_line, x, y + 2, None, None);
 
-                        println!();
+                        zellij_tile::component_println!();
 
                         let max_layout_rows = height.saturating_sub(8);
                         let mut table = Table::new();
@@ -1187,7 +1274,7 @@ impl State {
                                     .color_range(0, layout_name_len + 1..)
                                     .color_indices(3, indices)
                             } else {
-                                Text::from(format!("{}", layout_name))
+                                Text::from(layout_name.to_string())
                                     .color_range(1, ..)
                                     .color_indices(3, indices)
                             };
@@ -1195,9 +1282,9 @@ impl State {
                                 layout_cell = layout_cell.selected();
                             }
                             let arrow_cell = if is_selected {
-                                Text::from(format!("<↓↑>")).selected().color_range(3, ..)
+                                Text::from("<↓↑>".to_string()).selected().color_range(3, ..)
                             } else {
-                                Text::from(format!("    ")).color_range(3, ..)
+                                Text::from("    ".to_string()).color_range(3, ..)
                             };
                             table = table.add_styled_row(vec![arrow_cell, layout_cell]);
                         }
@@ -1214,7 +1301,7 @@ impl State {
             },
         }
         if let Some(error) = self.error.as_ref() {
-            render_error(&error, height, width, x, y);
+            render_error(error, height, width, x, y);
         } else if self.active_screen == ActiveScreen::AttachToSession
             || self.active_screen == ActiveScreen::SingleScreen
         {
@@ -1505,7 +1592,7 @@ impl State {
                         let was_searching = self.sessions.is_searching;
                         let prev_search_idx = self.sessions.selected_search_index;
                         let prev_top_idx = self.sessions.selected_index.0;
-                        match kill_sessions(&[selected_session_name.clone()]) {
+                        match kill_sessions(std::slice::from_ref(&selected_session_name)) {
                             Ok(()) => {
                                 self.sessions
                                     .session_ui_infos
@@ -1536,10 +1623,10 @@ impl State {
                     }
                     should_render = true;
                 },
-                BareKey::Char('x') if key.has_only_modifiers(&[KeyModifier::Alt]) => {
-                    if !app_panel::is_enabled() {
-                        disconnect_other_clients()
-                    }
+                BareKey::Char('x')
+                    if key.has_only_modifiers(&[KeyModifier::Alt]) && !app_panel::is_enabled() =>
+                {
+                    disconnect_other_clients()
                 },
                 BareKey::Char('c') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
                     if !self.search_term.is_empty() {
@@ -1565,12 +1652,12 @@ impl State {
                         close_self();
                     }
                 },
-                BareKey::Char('a') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
-                    if !self.is_welcome_screen {
-                        // we don't want to save welcome screen sessions
-                        if let Err(e) = save_session() {
-                            self.show_error(&format!("Couldn't save session: {}", e));
-                        }
+                BareKey::Char('a')
+                    if key.has_modifiers(&[KeyModifier::Ctrl]) && !self.is_welcome_screen =>
+                {
+                    // we don't want to save welcome screen sessions
+                    if let Err(e) = save_session() {
+                        self.show_error(&format!("Couldn't save session: {}", e));
                     }
                 },
                 _ => {},
@@ -1622,10 +1709,8 @@ impl State {
                     .show_delete_all_sessions_warning();
                 should_render = true;
             },
-            BareKey::Esc if key.has_no_modifiers() => {
-                if !self.is_welcome_screen {
-                    close_self();
-                }
+            BareKey::Esc if key.has_no_modifiers() && !self.is_welcome_screen => {
+                close_self();
             },
             _ => {},
         }
@@ -1803,10 +1888,6 @@ impl State {
                 self.renaming_session_name = Some(String::new());
                 should_render = true;
             },
-            BareKey::Char('s') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
-                self.toggle_selected_sharing();
-                should_render = true;
-            },
             BareKey::Char('l') if key.has_only_modifiers(&[KeyModifier::Ctrl]) => {
                 self.single_screen_state.selected_index = None;
                 self.single_screen_state.transition_to_layout_selection();
@@ -1853,11 +1934,13 @@ impl State {
                 }
                 should_render = true;
             },
-            BareKey::Char('a') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
-                if !self.is_welcome_screen && !app_panel::is_enabled() {
-                    if let Err(e) = save_session() {
-                        self.show_error(&format!("Couldn't save session: {}", e));
-                    }
+            BareKey::Char('a')
+                if key.has_modifiers(&[KeyModifier::Ctrl])
+                    && !self.is_welcome_screen
+                    && !app_panel::is_enabled() =>
+            {
+                if let Err(e) = save_session() {
+                    self.show_error(&format!("Couldn't save session: {}", e));
                 }
             },
             BareKey::Char('c') if key.has_modifiers(&[KeyModifier::Ctrl]) => {
@@ -1954,19 +2037,13 @@ impl State {
             ActiveScreen::NewSession => {
                 if self.new_session_info.name().len() >= 108 {
                     // this is due to socket path limitations
-                    // TODO: get this from Zellij (for reference: this is part of the interprocess
+                    // TODO: get this from Tessera (for reference: this is part of the interprocess
                     // package, we should get if from there if possible because it's configurable
                     // through the package)
                     self.show_error("Session name must be shorter than 108 bytes");
                     return;
                 } else if self.new_session_info.name().contains('/') {
                     self.show_error("Session name cannot contain '/'");
-                    return;
-                } else if self
-                    .sessions
-                    .has_forbidden_session(self.new_session_info.name())
-                {
-                    self.show_error("This session exists and web clients cannot attach to it.");
                     return;
                 }
                 self.new_session_info.handle_selection(&self.session_name);
@@ -1979,12 +2056,12 @@ impl State {
                     } else if self.session_name.as_ref() == Some(renaming_session_name) {
                         // noop - we're already called that!
                         return; // so that we don't hide self
-                    } else if self.sessions.has_session(&renaming_session_name) {
+                    } else if self.sessions.has_session(renaming_session_name) {
                         self.show_error("A session by this name already exists.");
                         return; // so that we don't hide self
                     } else if self
                         .resurrectable_sessions
-                        .has_session(&renaming_session_name)
+                        .has_session(renaming_session_name)
                     {
                         self.show_error("A resurrectable session by this name already exists.");
                         return; // s that we don't hide self
@@ -1993,8 +2070,8 @@ impl State {
                             self.show_error("Session names cannot contain '/'");
                             return;
                         }
-                        self.update_current_session_name_in_ui(&renaming_session_name);
-                        rename_session(&renaming_session_name);
+                        self.update_current_session_name_in_ui(renaming_session_name);
+                        rename_session(renaming_session_name);
                         return; // s that we don't hide self
                     }
                 }
@@ -2060,12 +2137,12 @@ impl State {
                         return;
                     } else if self.session_name.as_ref() == Some(renaming_session_name) {
                         return;
-                    } else if self.sessions.has_session(&renaming_session_name) {
+                    } else if self.sessions.has_session(renaming_session_name) {
                         self.show_error("A session by this name already exists.");
                         return;
                     } else if self
                         .resurrectable_sessions
-                        .has_session(&renaming_session_name)
+                        .has_session(renaming_session_name)
                     {
                         self.show_error("A resurrectable session by this name already exists.");
                         return;
@@ -2074,8 +2151,8 @@ impl State {
                             self.show_error("Session names cannot contain '/'");
                             return;
                         }
-                        self.update_current_session_name_in_ui(&renaming_session_name);
-                        rename_session(&renaming_session_name);
+                        self.update_current_session_name_in_ui(renaming_session_name);
+                        rename_session(renaming_session_name);
                         return;
                     }
                 }
@@ -2130,12 +2207,6 @@ impl State {
                                 self.show_error("Session name cannot contain '/'");
                                 return;
                             }
-                            if self.sessions.has_forbidden_session(&typed_name) {
-                                self.show_error(
-                                    "This session exists and web clients cannot attach to it.",
-                                );
-                                return;
-                            }
 
                             // Check exact match against active sessions
                             if self.sessions.has_session(&typed_name) {
@@ -2177,8 +2248,7 @@ impl State {
                         let layout = self.single_screen_state.layout_list.selected_layout_info();
                         let cwd = self.single_screen_state.new_session_folder.clone();
 
-                        let switched_session =
-                            new_session_name != self.session_name.as_ref().map(|s| s.as_str());
+                        let switched_session = new_session_name != self.session_name.as_deref();
                         if switched_session {
                             match layout {
                                 Some(layout_info) => {
@@ -2277,7 +2347,7 @@ impl State {
     fn update_current_session_name_in_ui(&mut self, new_name: &str) {
         if let Some(old_session_name) = self.session_name.as_ref() {
             self.sessions
-                .update_session_name(&old_session_name, new_name);
+                .update_session_name(old_session_name, new_name);
         }
         self.set_session_name(new_name);
     }
@@ -2304,27 +2374,11 @@ impl State {
         let session_ui_infos: Vec<SessionUiInfo> = session_infos
             .iter()
             .filter_map(|s| {
-                if self.is_web_client && s.web_sharing_disabled {
-                    None
-                } else if self.is_welcome_screen && s.is_current_session {
+                if self.is_welcome_screen && s.is_current_session {
                     // do not display current session if we're the welcome screen
-                    // because:
-                    // 1. attaching to the welcome screen from the welcome screen is not a thing
-                    // 2. it can cause issues on the web (since we're disconnecting and
-                    //    reconnecting to a session we just closed by disconnecting...)
                     None
                 } else {
                     Some(SessionUiInfo::from_session_info(s))
-                }
-            })
-            .collect();
-        let forbidden_sessions: Vec<SessionUiInfo> = session_infos
-            .iter()
-            .filter_map(|s| {
-                if self.is_web_client && s.web_sharing_disabled {
-                    Some(SessionUiInfo::from_session_info(s))
-                } else {
-                    None
                 }
             })
             .collect();
@@ -2338,8 +2392,7 @@ impl State {
         if let Some(current_session_name) = current_session_name {
             self.session_name = Some(current_session_name);
         }
-        self.sessions
-            .set_sessions(session_ui_infos, forbidden_sessions);
+        self.sessions.set_sessions(session_ui_infos);
     }
     fn main_menu_size(&self, rows: usize, cols: usize) -> (usize, usize, usize, usize) {
         let y = self.top_offset;
@@ -2353,7 +2406,7 @@ impl State {
                 let change_folder_shortcut = self.colors.shortcuts("<Ctrl f>");
                 let reset_folder_shortcut = self.colors.shortcuts("<Ctrl c>");
                 if max_cols >= folder_prompt.len() + new_session_folder_str.len() + 30 {
-                    print!(
+                    zellij_tile::component_print!(
                         "\u{1b}[m\u{1b}[{};{}H{} {} ({} to change, {} to reset)",
                         y + 1,
                         x + 1,
@@ -2364,7 +2417,7 @@ impl State {
                         reset_folder_shortcut,
                     );
                 } else {
-                    print!(
+                    zellij_tile::component_print!(
                         "\u{1b}[m\u{1b}[{};{}H{} {} ({}/{})",
                         y + 1,
                         x + 1,
@@ -2379,7 +2432,7 @@ impl State {
             None => {
                 let folder_prompt = "New session folder:";
                 let change_folder_shortcut = self.colors.shortcuts("<Ctrl f>");
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{};{}H{} ({} to set)",
                     y + 1,
                     x + 1,
@@ -2392,7 +2445,7 @@ impl State {
     fn delete_session_target(&mut self, target: DeleteTarget) {
         let previous_index = self.single_screen_state.selected_index;
         let outcome: Result<(), String> = match &target {
-            DeleteTarget::Active(name) => kill_sessions(&[name.clone()]).map(|()| {
+            DeleteTarget::Active(name) => kill_sessions(std::slice::from_ref(name)).map(|()| {
                 self.sessions.session_ui_infos.retain(|s| s.name != *name);
             }),
             DeleteTarget::Resurrectable(name) => delete_dead_session(name).map(|()| {
@@ -2545,12 +2598,12 @@ fn remote_window_warning_lines(remote: &str, leave: bool) -> Vec<String> {
     let mut lines = vec![
         format!("You are connected {}.", remote),
         String::new(),
-        "The window opens on the desktop of the machine running Zellij.".to_owned(),
+        "The window opens on the desktop of the machine running Tessera.".to_owned(),
         "If you are typing on another machine, you will not see it.".to_owned(),
     ];
     if leave {
         lines.push(String::new());
-        lines.push("Detaching here also ends this connection to Zellij:".to_owned());
+        lines.push("Detaching here also ends this connection to Tessera:".to_owned());
         lines.push("you will be left with nothing on your screen.".to_owned());
     }
     lines.push(String::new());
@@ -2972,7 +3025,6 @@ impl State {
         }
         match self.remote_client.as_deref() {
             None => "then close this window",
-            Some(remote) if remote.starts_with("through the web") => "then detach this browser",
             Some(_) => "then detach this terminal",
         }
     }
@@ -3013,7 +3065,7 @@ impl State {
             ));
         }
         if has_window_hints && self.remote_client.is_some() {
-            hints.push(help::hint("(!)", "windows open on the Zellij machine"));
+            hints.push(help::hint("(!)", "windows open on the Tessera machine"));
         }
         hints
     }
@@ -3026,7 +3078,7 @@ impl State {
             ));
         }
         if self.remote_client.is_some() {
-            hints.push(help::hint("(!)", "windows open on the Zellij machine"));
+            hints.push(help::hint("(!)", "windows open on the Tessera machine"));
         }
         hints
     }
@@ -3065,13 +3117,9 @@ impl State {
         hints.push(hint("<←→>", "show tabs and panes"));
         hints.push(hint("<Ctrl l>", "new session with a layout"));
         hints.push(hint(
-            "<Ctrl s>",
-            "share this session with read-only logins, or stop",
-        ));
-        hints.push(hint(
             remote::MANAGE_KEY,
             match self.remote.servers_needing_attention() {
-                0 => "remote machines: connect to another machine, or share this one".to_owned(),
+                0 => "remote machines: connect to another machine".to_owned(),
                 count => format!("remote machines ({} need attention)", count),
             },
         ));
@@ -3217,7 +3265,7 @@ impl State {
         hints.push(hint("<TAB>", "switch to sessions"));
         hints.push(hint(
             remote::MANAGE_KEY,
-            "remote machines: connect to another machine, or share this one",
+            "remote machines: connect to another machine",
         ));
         hints.push(hint("<?>", "this list"));
         hints
@@ -3227,22 +3275,6 @@ impl State {
             self.inbox_hints(true)
         } else {
             self.sessions_hints(true)
-        }
-    }
-    fn toggle_selected_sharing(&mut self) {
-        match self.selected_session() {
-            Some((name, true, _)) if !self.panel.remote_sessions.contains_key(&name) => {
-                let shared = self.panel.shared_sessions.get(&name) == Some(&true);
-                remote_connections(zellij_tile::prelude::remote::RemoteCommand::SetSharing {
-                    session: name,
-                    share: !shared,
-                });
-            },
-            Some((name, true, _)) if self.panel.remote_sessions.contains_key(&name) => {
-                self.show_error("This session runs on another machine; share it there.");
-            },
-            Some(_) => self.show_error("Only running sessions can be shared."),
-            None => {},
         }
     }
     fn open_session(&self, name: &str, is_running: bool) {
@@ -3334,9 +3366,8 @@ impl State {
     fn handle_panel_pipe(&mut self, pipe_message: &PipeMessage) -> Option<bool> {
         match pipe_message.name.as_str() {
             "expand" => {
-                match self.panel.size {
-                    Some(PanelSize::Card) => self.open_browser(None),
-                    _ => {},
+                if let Some(PanelSize::Card) = self.panel.size {
+                    self.open_browser(None)
                 }
                 Some(true)
             },
@@ -3364,6 +3395,13 @@ impl State {
         let Some(suggestions) = self.panel.suggestions.as_ref() else {
             return;
         };
+        self.panel
+            .browser
+            .set_suggestions(suggestions.suggestions.clone());
+        let normalized =
+            self.panel
+                .browser
+                .sessions_for(self.session_name.as_deref(), None, None, None);
         let mut running = vec![];
         let mut resumable = vec![];
         let previous = self.inbox.previous_session();
@@ -3416,39 +3454,12 @@ impl State {
         }
         for suggestion in &suggestions.suggestions {
             if suggestion.is_running {
-                let tab_count = suggestion.tabs.len();
-                let pane_count = suggestion
-                    .tabs
-                    .iter()
-                    .flat_map(|t| t.panes.iter())
-                    .filter(|p| !p.is_plugin)
-                    .count();
-                let connected_users = suggestion.connected_clients;
-                let tabs = (0..tab_count)
-                    .map(|position| crate::ui::TabUiInfo {
-                        name: format!("Tab #{}", position + 1),
-                        panes: if position == 0 {
-                            (0..pane_count)
-                                .map(|pane_id| crate::ui::PaneUiInfo {
-                                    name: String::new(),
-                                    exit_code: None,
-                                    pane_id: pane_id as u32,
-                                    is_plugin: false,
-                                })
-                                .collect()
-                        } else {
-                            vec![]
-                        },
-                        position,
-                    })
-                    .collect();
-                running.push(SessionUiInfo {
-                    name: suggestion.name.clone(),
-                    tabs,
-                    connected_users,
-                    is_current_session: false,
-                    creation_time: std::time::Duration::from_secs(suggestion.created_secs_ago),
-                });
+                if let Some(session) = normalized.iter().find(|s| s.name == suggestion.name) {
+                    let mut row = SessionUiInfo::from_session_info(session);
+                    row.creation_time = std::time::Duration::from_secs(suggestion.created_secs_ago);
+                    row.is_current_session = false;
+                    running.push(row);
+                }
             } else {
                 resumable.push((
                     suggestion.name.clone(),
@@ -3456,11 +3467,9 @@ impl State {
                 ));
             }
         }
-        for suggestion in &suggestions.suggestions {
-            if suggestion.is_running && !suggestion.tabs.is_empty() {
-                self.panel
-                    .tree
-                    .set_children_from_tabs(&suggestion.name, &suggestion.tabs);
+        for session in &normalized {
+            if !session.tabs.is_empty() {
+                self.panel.tree.set_children_from_session(session);
             }
         }
         let insert_at = ordered_names
@@ -3526,7 +3535,7 @@ impl State {
         self.panel.remote_sessions = remote_sessions;
         self.panel.current_session = current;
         self.single_screen_state.ordered_names = Some(ordered_names);
-        self.sessions.set_sessions(running, vec![]);
+        self.sessions.set_sessions(running);
         self.resurrectable_sessions.update(resumable);
         self.single_screen_state.update_search_term(
             &self.sessions.session_ui_infos,
@@ -3849,7 +3858,7 @@ impl State {
         else {
             return false;
         };
-        let (tab, pane) = match row.node {
+        let (_tab, pane) = match row.node {
             TreeNode::Exited => {
                 self.panel.tree.toggle(&row);
                 self.panel.tree.follow = true;
@@ -3863,16 +3872,18 @@ impl State {
         if !is_running {
             return false;
         }
-        let pane_id = pane.and_then(|pane| {
-            self.panel
-                .tree
-                .children
-                .get(&row.session)
-                .and_then(|tabs| tabs.get(tab))
-                .and_then(|t| t.panes.get(pane))
-                .map(|p| (p.id, p.is_plugin))
-        });
-        self.open_session_at(&row.session, true, Some(tab), pane_id);
+        let Some(target) = self.panel.tree.activation_target(&row.session, row.node) else {
+            return false;
+        };
+        let pane_id = if pane.is_some() {
+            target.pane_id.map(|id| match id {
+                PaneId::Terminal(id) => (id, false),
+                PaneId::Plugin(id) => (id, true),
+            })
+        } else {
+            None
+        };
+        self.open_session_at(&row.session, true, Some(target.tab_position), pane_id);
         if self.is_welcome_screen {
             quit_zellij();
             return true;
@@ -3926,7 +3937,7 @@ impl State {
         }
     }
     fn shows_browser_tabs(&self) -> bool {
-        !self.is_welcome_screen && !self.attention_disabled()
+        !self.is_welcome_screen && (self.explicit_inbox || !self.attention_disabled())
     }
     fn attention_disabled(&self) -> bool {
         self.inbox
@@ -4012,7 +4023,7 @@ impl State {
 
     fn set_app_panel_title(&self, view: &str) {
         if let Some(plugin_id) = self.panel.own_plugin_id {
-            rename_plugin_pane(plugin_id, &app_panel::title(view));
+            rename_plugin_pane(plugin_id, app_panel::title(view));
         }
     }
 
@@ -4529,8 +4540,11 @@ mod live_view_state_tests {
     }
 
     fn browser() -> State {
-        let mut state = State::default();
-        state.is_visible = true;
+        let mut state = State {
+            is_visible: true,
+            ..State::default()
+        };
+
         state.panel.size = Some(PanelSize::Manager);
         let session = |name: &str, id: u32| {
             let mut attention = SessionAttention::default();
@@ -4557,8 +4571,68 @@ mod live_view_state_tests {
         state
     }
 
+    fn explicit_manager() -> State {
+        let mut state = State {
+            is_visible: true,
+            ..State::default()
+        };
+
+        state.initialize_focused_manager(&[("initial_view".into(), "inbox".into())].into());
+        state
+    }
+
+    #[test]
+    fn sidebar_inbox_opens_empty_before_and_after_attention_arrives() {
+        let _host = crate::test_host::bind();
+        let mut state = explicit_manager();
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.update(Event::GlobalAttentionUpdate(nothing_is_left()));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.render_plugin(16, 88);
+    }
+
+    #[test]
+    fn sidebar_inbox_remains_visible_when_attention_is_disabled() {
+        let _host = crate::test_host::bind();
+        let mut state = explicit_manager();
+        state.update(Event::GlobalAttentionUpdate(with_attention_off(
+            nothing_is_left(),
+        )));
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        assert!(state.inbox_browser_will_render());
+        state.render_plugin(16, 88);
+    }
+
+    #[test]
+    fn sidebar_inbox_selects_items_but_does_not_override_later_user_choice() {
+        let _host = crate::test_host::bind();
+        let mut state = explicit_manager();
+        assert_eq!(state.inbox.tab, BrowserTab::Inbox);
+        state.update(Event::GlobalAttentionUpdate(only_web_is_left()));
+        assert!(state.inbox.is_selected(&key_of("web", 2)));
+        state.switch_browser_tab(BrowserTab::Sessions);
+        state.update(Event::GlobalAttentionUpdate(nothing_is_left()));
+        state.update(Event::GlobalAttentionUpdate(only_web_is_left()));
+        assert_eq!(state.inbox.tab, BrowserTab::Sessions);
+    }
+
+    #[test]
+    fn ordinary_focused_manager_still_starts_on_sessions() {
+        let mut state = State::default();
+        state.initialize_focused_manager(&BTreeMap::new());
+        assert_eq!(state.inbox.tab, BrowserTab::Sessions);
+        assert!(state.inbox.select_newest_on_arrival);
+        state.update(Event::GlobalAttentionUpdate(with_attention_off(
+            nothing_is_left(),
+        )));
+        assert!(!state.shows_browser_tabs());
+    }
+
     #[test]
     fn the_all_keys_list_clears_the_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.show_all_keys = true;
         state.render_plugin(16, 88);
@@ -4570,6 +4644,7 @@ mod live_view_state_tests {
 
     #[test]
     fn the_remote_window_warning_clears_the_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.remote_client = Some("from a terminal".to_owned());
         state.pending_remote_window = Some(PendingWindow {
@@ -4583,6 +4658,7 @@ mod live_view_state_tests {
 
     #[test]
     fn the_quit_question_clears_the_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.app_quit = true;
         state.render_plugin(16, 88);
@@ -4591,6 +4667,7 @@ mod live_view_state_tests {
 
     #[test]
     fn the_sessions_view_without_a_selected_session_clears_the_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.switch_browser_tab(BrowserTab::Sessions);
         state.render_plugin(16, 88);
@@ -4599,6 +4676,7 @@ mod live_view_state_tests {
 
     #[test]
     fn hiding_the_plugin_clears_the_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.update(Event::Visible(false));
         assert_eq!(state.inbox.live_view_sent, None);
@@ -4640,6 +4718,7 @@ mod live_view_state_tests {
 
     #[test]
     fn an_item_read_in_the_inbox_stays_across_a_tab_switch_until_the_browser_closes() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let api = key_of("api", 1);
         state.inbox.update_global(only_web_is_left());
@@ -4658,6 +4737,7 @@ mod live_view_state_tests {
 
     #[test]
     fn a_repeated_auto_view_keeps_the_inbox_and_the_item_just_read() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let api = key_of("api", 1);
         state.show_app_panel_view(Some("auto"));
@@ -4682,6 +4762,7 @@ mod live_view_state_tests {
 
     #[test]
     fn an_inbox_asked_for_by_name_opens_even_when_empty() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.inbox.update_global(nothing_is_left());
         state.update(Event::Visible(false));
@@ -4699,6 +4780,7 @@ mod live_view_state_tests {
 
     #[test]
     fn the_first_item_to_reach_an_empty_inbox_is_selected() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.inbox.update_global(nothing_is_left());
         state.update(Event::Visible(false));
@@ -4715,6 +4797,7 @@ mod live_view_state_tests {
 
     #[test]
     fn turning_attention_off_shows_only_the_sessions() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         assert!(state.inbox_is_shown());
         let global = with_attention_off(only_web_is_left());
@@ -4731,6 +4814,7 @@ mod live_view_state_tests {
 
     #[test]
     fn turning_attention_back_on_brings_the_inbox_back() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.update(Event::GlobalAttentionUpdate(with_attention_off(
             only_web_is_left(),
@@ -4743,6 +4827,7 @@ mod live_view_state_tests {
 
     #[test]
     fn a_narrow_browser_lists_the_items_without_a_live_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         state.render_plugin(16, 50);
         assert_eq!(state.inbox.live_view_sent, None);
@@ -4755,6 +4840,7 @@ mod live_view_state_tests {
 
     #[test]
     fn enter_goes_to_the_pane_and_alt_enter_types_into_the_view() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         assert!(state.handle_inbox_key(alt_enter()));
         assert_eq!(
@@ -4781,6 +4867,7 @@ mod live_view_state_tests {
 
     #[test]
     fn g_and_right_do_nothing_in_the_inbox() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         for bare_key in [BareKey::Char('g'), BareKey::Right] {
             assert!(!state.handle_inbox_key(KeyWithModifier::new(bare_key)));
@@ -4791,6 +4878,7 @@ mod live_view_state_tests {
 
     #[test]
     fn the_inbox_key_line_and_all_keys_list_name_enter_and_alt_enter() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let hints = state.inbox_hints(true);
         let keys: Vec<&str> = hints.iter().map(|hint| hint.key.as_str()).collect();
@@ -4845,6 +4933,7 @@ mod live_view_state_tests {
 
     #[test]
     fn a_click_on_the_selected_row_that_ends_typing_neither_types_nor_goes_there() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let api = key_of("api", 1);
         assert!(state.inbox.is_selected(&api));
@@ -4873,6 +4962,7 @@ mod live_view_state_tests {
 
     #[test]
     fn a_click_on_the_selected_row_after_a_release_the_plugin_never_saw_goes_there() {
+        let _host = crate::test_host::bind();
         for unseen in [
             LiveViewRelease::ClickOutside,
             LiveViewRelease::FocusLost,
@@ -4895,6 +4985,7 @@ mod live_view_state_tests {
 
     #[test]
     fn clicking_a_row_selects_it_and_clicking_it_again_goes_there() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let web = key_of("web", 2);
         let (line, column) = row_of(&state, &web);
@@ -4915,6 +5006,7 @@ mod live_view_state_tests {
 
     #[test]
     fn a_hover_on_an_inbox_row_only_marks_it() {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let web = key_of("web", 2);
         let selected = state.inbox.selection.clone();
@@ -4929,6 +5021,7 @@ mod live_view_state_tests {
     #[test]
     fn while_typing_a_click_on_a_row_selects_it_without_starting_typing_and_the_wheel_does_nothing()
     {
+        let _host = crate::test_host::bind();
         let mut state = browser();
         let (api, web) = (key_of("api", 1), key_of("web", 2));
         let (api_line, api_column) = row_of(&state, &api);
@@ -4986,9 +5079,12 @@ mod sessions_live_view_tests {
     }
 
     fn sessions_browser() -> State {
-        let mut state = State::default();
-        state.active_screen = ActiveScreen::SingleScreen;
-        state.is_visible = true;
+        let mut state = State {
+            active_screen: ActiveScreen::SingleScreen,
+            is_visible: true,
+            ..State::default()
+        };
+
         state.panel.size = Some(PanelSize::Manager);
         state.inbox.tab = BrowserTab::Sessions;
         state.inbox.tab_chosen = true;
@@ -5065,6 +5161,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn a_session_tab_or_pane_row_shows_its_pane_live_and_plugins_or_exited_sessions_do_not() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         assert_eq!(shown(&state), api(2), "the focused pane of the active tab");
         assert!(state.sessions_live_layout.is_some());
@@ -5118,6 +5215,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn the_sessions_view_is_cleared_whenever_its_preview_is_not_drawn() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         assert_eq!(shown(&state), api(2));
         state.show_all_keys = true;
@@ -5153,6 +5251,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn switching_between_the_inbox_and_the_sessions_moves_the_same_view() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let mut attention = SessionAttention::default();
         let item = AttentionItem {
@@ -5216,6 +5315,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn a_click_on_the_view_types_into_its_pane_and_while_typing_rows_only_select() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let layout = state.sessions_live_layout.expect("the view is drawn");
         assert_eq!(state.inbox.live_view_hint_text(), inbox::TYPE_INTO_IT_HINT);
@@ -5276,6 +5376,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn clicking_a_row_selects_it_and_clicking_it_again_attaches() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         state.tree_select(1);
         state.render_plugin(ROWS, COLS);
@@ -5302,6 +5403,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn a_hover_only_marks_the_row_and_leaves_the_selection_and_preview_alone() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         state.tree_select(1);
         state.render_plugin(ROWS, COLS);
@@ -5329,6 +5431,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn a_click_on_a_row_selected_with_the_keys_opens_it() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         state.tree_move(1);
         state.tree_move(-1);
@@ -5341,6 +5444,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn a_click_on_the_row_selected_when_the_panel_opens_opens_it() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let (api_line, api_column) = tree_row_target(&state, 0);
         assert_eq!(state.tree_cursor(), Some(0));
@@ -5350,6 +5454,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn the_recent_heading_cannot_be_selected_or_clicked() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let heading = state
             .panel
@@ -5373,6 +5478,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn alt_enter_types_into_the_shown_pane_and_enter_still_attaches() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let alt_enter = KeyWithModifier::new(BareKey::Enter).with_alt_modifier();
         assert_eq!(state.handle_manager_key(&alt_enter), Some(true));
@@ -5395,6 +5501,7 @@ mod sessions_live_view_tests {
     #[test]
     fn the_all_keys_list_says_how_to_type_into_the_view_and_shift_keys_scroll_only_saved_previews()
     {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         let hints = state.sessions_hints(true);
         assert!(hints
@@ -5449,6 +5556,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn the_current_session_is_listed_and_its_preview_does_not_resize_its_panes() {
+        let _host = crate::test_host::bind();
         let (mut state, index) = with_current_session();
         let sessions: Vec<String> = state
             .panel
@@ -5472,6 +5580,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn opening_the_current_session_closes_the_browser_and_it_cannot_be_stopped_from_here() {
+        let _host = crate::test_host::bind();
         let (mut state, index) = with_current_session();
         select(&mut state, index);
         state.handle_key(KeyWithModifier::new(BareKey::Delete));
@@ -5484,6 +5593,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn shift_delete_asks_before_deleting_every_exited_session() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         assert_eq!(state.exited_session_count(), 1);
         let shift_delete = KeyWithModifier::new(BareKey::Delete).with_shift_modifier();
@@ -5517,6 +5627,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn the_welcome_screen_fetches_a_preview_for_a_running_session_with_known_tabs() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         assert_eq!(
             state.selected_session(),
@@ -5537,6 +5648,7 @@ mod sessions_live_view_tests {
 
     #[test]
     fn the_current_session_is_not_listed_on_the_welcome_screen() {
+        let _host = crate::test_host::bind();
         let mut state = sessions_browser();
         state.is_welcome_screen = true;
         state.set_session_name("here");
@@ -5548,3 +5660,30 @@ mod sessions_live_view_tests {
             .any(|row| row.session == "here"));
     }
 }
+
+#[cfg(test)]
+mod animation_routing_tests {
+    use super::*;
+    #[test]
+    fn pipe_events_leave_animation_only_mode_before_changing_the_view() {
+        let mut state = State {
+            animation_only: true,
+            ..State::default()
+        };
+
+        state.panel.animation_only = true;
+        state.pipe(PipeMessage {
+            source: PipeSource::Keybind,
+            name: "unrelated".into(),
+            payload: None,
+            args: Default::default(),
+            is_private: true,
+        });
+        assert!(!state.animation_only);
+        assert!(!state.panel.animation_only);
+    }
+}
+
+#[cfg(test)]
+#[path = "../../native_test_host.rs"]
+mod test_host;

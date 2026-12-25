@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use zellij_tile::prelude::actions::Action;
 
 thread_local! {
-    static HOVERED: RefCell<Option<Vec<Action>>> = RefCell::new(None);
+    static HOVERED: RefCell<Option<Vec<Action>>> = const { RefCell::new(None) };
 }
 
 pub fn with_hovered<T>(hovered: Option<Vec<Action>>, render: impl FnOnce() -> T) -> T {

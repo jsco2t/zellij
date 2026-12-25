@@ -75,9 +75,9 @@ mod tests {
         assert_eq!(
             identity_of(&Distribution::zellij()),
             Identity {
-                app_id: "dev.zellij.Zellij",
-                name: "zellij",
-                display_name: "Zellij",
+                app_id: "org.tessera.Tessera",
+                name: "tessera",
+                display_name: "Tessera",
             }
         );
     }
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn the_windows_app_id_is_the_name_marked_as_the_window() {
-        assert_eq!(windows_app_id("zellij"), "zellij.terminal");
+        assert_eq!(windows_app_id("tessera"), "tessera.terminal");
         assert_eq!(windows_app_id("acme"), "acme.terminal");
     }
 

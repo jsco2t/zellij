@@ -1,43 +1,44 @@
-//! Zellij distributions.
+//! Tessera distributions.
 //!
-//! A distribution is a build of Zellij that bundles its own plugins, configuration and layouts
-//! into the executable. Bundled plugins are indistinguishable from Zellij's own builtin plugins:
-//! they are referenced as `zellij:<name>`, loaded from memory rather than from disk, and are not
+//! A distribution is a build of Tessera that bundles its own plugins, configuration and layouts
+//! into the executable. Bundled plugins are indistinguishable from Tessera's own builtin plugins:
+//! they are referenced as `zellij:<name>`, constructed through Rust factories, and are not
 //! subject to the plugin permission system.
 //!
-//! Stock Zellij is itself expressed as a distribution (see [`Distribution::zellij`]), so there is
-//! only ever one code path.
+//! Stock Tessera is itself expressed as a distribution (see [`Distribution::tessera`]), so there is
+//! only ever one native component path.
 //!
-//! Distributions are declared at compile time by depending on the `zellij` crate and calling
-//! `zellij::run` with a [`Distribution`] instead of using the `zellij` binary directly.
+//! Distributions are declared at compile time by depending on the `tessera` crate and calling
+//! `zellij::run` with a [`Distribution`] instead of using the `tessera` binary directly.
 
 use std::sync::OnceLock;
 
-/// A plugin bundled into the executable.
-///
-/// `bytes` is `None` when the build does not embed plugin assets (the
-/// `disable_automatic_asset_installation` feature), in which case the plugin is looked up in the
-/// plugin directory on disk instead.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A statically linked component bundled into the executable.
+/// Stock names are resolved by the server registry; custom components provide a descriptor.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DistributionPlugin {
     pub name: &'static str,
-    pub bytes: Option<&'static [u8]>,
+    pub descriptor: Option<crate::components::ComponentDescriptor>,
 }
+impl Eq for DistributionPlugin {}
 
 impl DistributionPlugin {
-    pub fn new(name: &'static str, bytes: &'static [u8]) -> Self {
-        DistributionPlugin {
+    pub fn new(name: &'static str, descriptor: crate::components::ComponentDescriptor) -> Self {
+        Self {
             name,
-            bytes: Some(bytes),
+            descriptor: Some(descriptor),
         }
     }
-    pub fn from_plugin_dir(name: &'static str) -> Self {
-        DistributionPlugin { name, bytes: None }
+    pub fn builtin(name: &'static str) -> Self {
+        Self {
+            name,
+            descriptor: None,
+        }
     }
 }
 
 /// A layout bundled into the executable, addressable by name wherever a builtin layout name is
-/// accepted (`--layout`, `default_layout`, `zellij setup --dump-layout`).
+/// accepted (`--layout`, `default_layout`, `tessera setup --dump-layout`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistributionLayout {
     pub name: &'static str,
@@ -77,18 +78,18 @@ pub struct Distribution {
     /// it: `~/.config/<name>`, `/etc/<name>`, `<prefix>/share/<name>`, the temporary directory,
     /// the log file, and the command name shown in help output.
     pub name: &'static str,
-    /// Human-readable name, shown in `zellij setup --check`. Defaults to `name`.
+    /// Human-readable name, shown in `tessera setup --check`. Defaults to `name`.
     pub display_name: &'static str,
     pub app_id: &'static str,
     pub version: &'static str,
     /// `(qualifier, organization, application)` for the platform-specific config, cache, data and
     /// runtime directories. Defaults to `("", "", name)`.
     pub project_dirs: Option<(&'static str, &'static str, &'static str)>,
-    /// Plugins this distribution adds on top of Zellij's builtins
+    /// Plugins this distribution adds on top of Tessera's builtins
     pub plugins: Vec<DistributionPlugin>,
-    /// Zellij builtins this distribution drops
+    /// Tessera builtins this distribution drops
     pub removed_builtin_plugins: Vec<&'static str>,
-    /// Layered between Zellij's default configuration and the user's `config.kdl`
+    /// Layered between Tessera's default configuration and the user's `config.kdl`
     pub config: Option<&'static str>,
     pub layouts: Vec<DistributionLayout>,
     pub keybind_presets: Vec<DistributionKeybindPreset>,
@@ -131,23 +132,27 @@ impl Distribution {
         self.project_dirs = Some((qualifier, organization, application));
         self
     }
-    pub fn with_plugin(mut self, name: &'static str, bytes: &'static [u8]) -> Self {
-        self.plugins.push(DistributionPlugin::new(name, bytes));
+    pub fn with_plugin(
+        mut self,
+        name: &'static str,
+        descriptor: crate::components::ComponentDescriptor,
+    ) -> Self {
+        self.plugins.push(DistributionPlugin::new(name, descriptor));
         self
     }
-    /// Drop one of Zellij's builtin plugins. `zellij:<name>` then stops resolving, and anything
+    /// Drop one of Tessera's builtin plugins. `zellij:<name>` then stops resolving, and anything
     /// still referring to it (a keybinding, an alias, a layout) fails to load with an error in
     /// that pane. Combine with [`Self::with_plugin`] under the same name to replace it, and
     /// remember to point the corresponding alias in the bundled configuration somewhere valid.
     ///
-    /// This does not make the executable smaller: the bytes of every Zellij builtin are linked in
+    /// This does not make the executable smaller: the implementations of every Tessera builtin are linked in
     /// regardless.
     pub fn without_plugin(mut self, name: &'static str) -> Self {
         self.removed_builtin_plugins.push(name);
         self
     }
-    /// Drop every one of Zellij's builtin plugins, leaving only the ones this distribution
-    /// bundles itself. Zellij's default configuration refers to several of them, so a
+    /// Drop every one of Tessera's builtin plugins, leaving only the ones this distribution
+    /// bundles itself. Tessera's default configuration refers to several of them, so a
     /// distribution doing this almost certainly wants to supply its own configuration and layouts.
     pub fn without_builtin_plugins(mut self) -> Self {
         self.removed_builtin_plugins
@@ -166,15 +171,14 @@ impl Distribution {
         self.keybind_presets.push(preset);
         self
     }
-    /// Stock Zellij, with its own builtin plugins and no bundled configuration or layouts.
+    /// Stock Tessera, with its own builtin plugins and no bundled configuration or layouts.
     ///
-    /// Its `project_dirs` are pinned to Zellij's historical values: changing them would move
-    /// every existing installation's configuration and cache.
-    pub fn zellij() -> Self {
+    /// Tessera uses a distinct namespace so upstream configuration and sessions stay separate.
+    pub fn tessera() -> Self {
         Distribution {
-            name: "zellij",
-            display_name: "Zellij",
-            app_id: ZELLIJ_APP_ID,
+            name: "tessera",
+            display_name: "Tessera",
+            app_id: TESSERA_APP_ID,
             version: crate::consts::VERSION,
             project_dirs: None,
             plugins: zellij_builtin_plugins(),
@@ -184,6 +188,10 @@ impl Distribution {
             keybind_presets: vec![],
             is_stock_zellij: true,
         }
+    }
+    /// Compatibility constructor for code written before the Tessera rename.
+    pub fn zellij() -> Self {
+        Self::tessera()
     }
     pub fn is_stock_zellij(&self) -> bool {
         self.is_stock_zellij
@@ -195,9 +203,9 @@ impl Distribution {
         }
         if self.is_stock_zellij {
             if cfg!(windows) {
-                return ("", "", "Zellij");
+                return ("", "", "Tessera");
             }
-            return ("org", "Zellij Contributors", "Zellij");
+            return ("org", "tessera", "Tessera");
         }
         ("", "", self.name)
     }
@@ -214,7 +222,9 @@ impl Distribution {
     }
 }
 
-pub const ZELLIJ_APP_ID: &str = "dev.zellij.Zellij";
+pub const TESSERA_APP_ID: &str = "org.tessera.Tessera";
+/// Compatibility identifier for downstream Rust code.
+pub const ZELLIJ_APP_ID: &str = TESSERA_APP_ID;
 
 pub const ZELLIJ_BUILTIN_PLUGIN_NAMES: &[&str] = &[
     "bars",
@@ -223,7 +233,6 @@ pub const ZELLIJ_BUILTIN_PLUGIN_NAMES: &[&str] = &[
     "configuration",
     "plugin-manager",
     "about",
-    "share",
     "multiple-select",
     "layout-manager",
     "prompt",
@@ -231,64 +240,10 @@ pub const ZELLIJ_BUILTIN_PLUGIN_NAMES: &[&str] = &[
     "devtools",
 ];
 
-// Plugins are taken from:
-//
-// - `zellij-utils/assets/plugins`: When building in release mode OR when the
-//   `plugins_from_target` feature IS NOT set
-// - `zellij-utils/../target/wasm32-wasip1/debug`: When building in debug mode AND the
-//   `plugins_from_target` feature IS set
-#[cfg(all(
-    not(target_family = "wasm"),
-    not(feature = "disable_automatic_asset_installation")
-))]
-fn zellij_builtin_plugins() -> Vec<DistributionPlugin> {
-    macro_rules! builtin_plugin {
-        ($name:literal) => {
-            DistributionPlugin::new(
-                $name,
-                #[cfg(any(not(feature = "plugins_from_target"), not(debug_assertions)))]
-                include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/assets/plugins/",
-                    $name,
-                    ".wasm"
-                )),
-                #[cfg(all(feature = "plugins_from_target", debug_assertions))]
-                include_bytes!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../target/wasm32-wasip1/debug/",
-                    $name,
-                    ".wasm"
-                )),
-            )
-        };
-    }
-    vec![
-        builtin_plugin!("bars"),
-        builtin_plugin!("strider"),
-        builtin_plugin!("session-manager"),
-        builtin_plugin!("configuration"),
-        builtin_plugin!("plugin-manager"),
-        builtin_plugin!("about"),
-        builtin_plugin!("share"),
-        builtin_plugin!("multiple-select"),
-        builtin_plugin!("layout-manager"),
-        builtin_plugin!("prompt"),
-        builtin_plugin!("context-menu"),
-        builtin_plugin!("devtools"),
-    ]
-}
-
-// When the `disable_automatic_asset_installation` feature is set, no plugins are embedded at all.
-// Builtin plugins must then be provided in the plugin directory.
-#[cfg(any(
-    target_family = "wasm",
-    feature = "disable_automatic_asset_installation"
-))]
 fn zellij_builtin_plugins() -> Vec<DistributionPlugin> {
     ZELLIJ_BUILTIN_PLUGIN_NAMES
         .iter()
-        .map(|name| DistributionPlugin::from_plugin_dir(name))
+        .map(|name| DistributionPlugin::builtin(name))
         .collect()
 }
 
@@ -321,7 +276,7 @@ impl std::fmt::Display for DistributionError {
             ),
             DistributionError::PluginNameCollidesWithBuiltin(name) => write!(
                 f,
-                "Plugin name '{}' collides with a Zellij builtin plugin. To replace it, call \
+                "Plugin name '{}' collides with a Tessera builtin plugin. To replace it, call \
                  without_plugin(\"{}\") as well. To leave the builtin alone and use a different \
                  implementation, give your plugin its own name and point the '{}' alias at it in \
                  the 'plugins' block of the bundled configuration.",
@@ -329,7 +284,7 @@ impl std::fmt::Display for DistributionError {
             ),
             DistributionError::UnknownBuiltinPlugin(name) => write!(
                 f,
-                "'{}' is not a Zellij builtin plugin, so it cannot be removed. The builtins are: \
+                "'{}' is not a Tessera builtin plugin, so it cannot be removed. The builtins are: \
                  {}",
                 name,
                 ZELLIJ_BUILTIN_PLUGIN_NAMES.join(", ")
@@ -353,7 +308,7 @@ impl std::fmt::Display for DistributionError {
 
 impl std::error::Error for DistributionError {}
 
-/// Install a distribution for this process. Zellij's own builtin plugins are always included in
+/// Install a distribution for this process. Tessera's own builtin plugins are always included in
 /// addition to the distribution's own.
 ///
 /// Must be called before anything reads the distribution, and may only be called once.
@@ -427,9 +382,9 @@ fn is_usable_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-/// The distribution this process is running, defaulting to stock Zellij
+/// The distribution this process is running, defaulting to stock Tessera
 pub fn distribution() -> &'static Distribution {
-    DISTRIBUTION.get_or_init(Distribution::zellij)
+    DISTRIBUTION.get_or_init(Distribution::tessera)
 }
 
 /// Whether the given name refers to a plugin bundled into this executable, and may therefore be
@@ -438,9 +393,12 @@ pub fn is_builtin_plugin_name(name: &str) -> bool {
     distribution().plugin(name).is_some()
 }
 
-/// The bytes of a bundled plugin, if this build embeds them
-pub fn builtin_plugin_bytes(name: &str) -> Option<&'static [u8]> {
-    distribution().plugin(name).and_then(|plugin| plugin.bytes)
+/// An override factory supplied by the distribution, if the name is registered.
+/// Stock implementations are resolved by the server's native registry.
+pub fn builtin_component_descriptor(name: &str) -> Option<crate::components::ComponentDescriptor> {
+    distribution()
+        .plugin(name)
+        .and_then(|plugin| plugin.descriptor)
 }
 
 pub fn builtin_plugin_names() -> Vec<&'static str> {
@@ -451,16 +409,7 @@ pub fn builtin_plugin_names() -> Vec<&'static str> {
         .collect()
 }
 
-/// Every bundled plugin whose bytes are embedded in this executable
-pub fn embedded_plugins() -> Vec<(&'static str, &'static [u8])> {
-    distribution()
-        .plugins
-        .iter()
-        .filter_map(|plugin| plugin.bytes.map(|bytes| (plugin.name, bytes)))
-        .collect()
-}
-
-/// The configuration bundled by this distribution, layered between Zellij's defaults and the
+/// The configuration bundled by this distribution, layered between Tessera's defaults and the
 /// user's own configuration
 pub fn bundled_config() -> Option<&'static str> {
     distribution().config
@@ -479,7 +428,7 @@ pub fn builtin_keybind_presets() -> &'static [DistributionKeybindPreset] {
     &distribution().keybind_presets
 }
 
-/// The plugins this distribution supplies itself, including any replacing a Zellij builtin
+/// The plugins this distribution supplies itself, including any replacing a Tessera builtin
 pub fn own_plugin_names() -> Vec<&'static str> {
     let distribution = distribution();
     distribution
@@ -493,7 +442,7 @@ pub fn own_plugin_names() -> Vec<&'static str> {
         .collect()
 }
 
-/// The Zellij builtin plugins this distribution dropped and did not replace
+/// The Tessera builtin plugins this distribution dropped and did not replace
 pub fn removed_builtin_plugin_names() -> Vec<&'static str> {
     let distribution = distribution();
     distribution
@@ -533,15 +482,11 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(feature = "disable_automatic_asset_installation"))]
-    fn zellij_builtin_plugins_are_embedded() {
-        for plugin in Distribution::zellij().plugins {
-            assert!(
-                plugin.bytes.map(|b| !b.is_empty()).unwrap_or(false),
-                "builtin plugin '{}' has no embedded bytes",
-                plugin.name
-            );
-        }
+    fn stock_plugins_are_resolved_by_the_native_registry() {
+        assert!(Distribution::zellij()
+            .plugins
+            .iter()
+            .all(|plugin| plugin.descriptor.is_none()));
     }
 
     #[test]
@@ -551,11 +496,28 @@ mod tests {
         assert!(!is_builtin_plugin_name(""));
     }
 
+    struct TestComponent;
+    impl crate::components::Component for TestComponent {
+        fn call(&mut self, _: crate::components::Callback) -> crate::data::RenderResponse {
+            crate::data::RenderResponse::Nothing
+        }
+    }
+    fn factory() -> Box<dyn crate::components::Component> {
+        Box::new(TestComponent)
+    }
+    fn descriptor() -> crate::components::ComponentDescriptor {
+        crate::components::ComponentDescriptor {
+            factory,
+            shared: false,
+            workers: &[],
+        }
+    }
+
     fn fake_builtins() -> Vec<DistributionPlugin> {
         vec![
-            DistributionPlugin::new("tab-bar", b"tab-bar bytes"),
-            DistributionPlugin::new("status-bar", b"status-bar bytes"),
-            DistributionPlugin::new("strider", b"strider bytes"),
+            DistributionPlugin::builtin("tab-bar"),
+            DistributionPlugin::builtin("status-bar"),
+            DistributionPlugin::builtin("strider"),
         ]
     }
 
@@ -571,7 +533,7 @@ mod tests {
 
     #[test]
     fn a_distribution_adds_its_plugins_to_the_builtins() {
-        let distribution = Distribution::new("test", "0.0.0").with_plugin("sidebar", b"sidebar");
+        let distribution = Distribution::new("test", "0.0.0").with_plugin("sidebar", descriptor());
         assert_eq!(
             resolved_names(&distribution),
             vec!["sidebar", "status-bar", "strider", "tab-bar"]
@@ -590,7 +552,7 @@ mod tests {
             .without_plugin("tab-bar")
             .without_plugin("status-bar")
             .without_plugin("strider")
-            .with_plugin("only-mine", b"mine");
+            .with_plugin("only-mine", descriptor());
         assert_eq!(resolved_names(&distribution), vec!["only-mine"]);
     }
 
@@ -606,14 +568,14 @@ mod tests {
     fn a_removed_builtin_may_be_replaced_under_the_same_name() {
         let distribution = Distribution::new("test", "0.0.0")
             .without_plugin("tab-bar")
-            .with_plugin("tab-bar", b"replacement");
+            .with_plugin("tab-bar", descriptor());
         let resolved =
             resolve_plugins(fake_builtins(), &distribution).expect("distribution should be valid");
         let tab_bar = resolved
             .iter()
             .find(|plugin| plugin.name == "tab-bar")
             .expect("tab-bar should still be present");
-        assert_eq!(tab_bar.bytes, Some(b"replacement".as_slice()));
+        assert!(tab_bar.descriptor.is_some());
         assert_eq!(
             resolved.iter().filter(|p| p.name == "tab-bar").count(),
             1,
@@ -624,17 +586,17 @@ mod tests {
     #[test]
     fn removal_order_does_not_matter() {
         let after = Distribution::new("test", "0.0.0")
-            .with_plugin("tab-bar", b"replacement")
+            .with_plugin("tab-bar", descriptor())
             .without_plugin("tab-bar");
         let before = Distribution::new("test", "0.0.0")
             .without_plugin("tab-bar")
-            .with_plugin("tab-bar", b"replacement");
+            .with_plugin("tab-bar", descriptor());
         assert_eq!(resolved_names(&after), resolved_names(&before));
     }
 
     #[test]
     fn distribution_plugin_may_not_shadow_a_builtin() {
-        let distribution = Distribution::new("test", "0.0.0").with_plugin("tab-bar", b"mine");
+        let distribution = Distribution::new("test", "0.0.0").with_plugin("tab-bar", descriptor());
         assert_eq!(
             resolve_plugins(fake_builtins(), &distribution),
             Err(DistributionError::PluginNameCollidesWithBuiltin(
@@ -646,8 +608,8 @@ mod tests {
     #[test]
     fn a_distribution_may_not_declare_the_same_plugin_twice() {
         let distribution = Distribution::new("test", "0.0.0")
-            .with_plugin("sidebar", b"one")
-            .with_plugin("sidebar", b"two");
+            .with_plugin("sidebar", descriptor())
+            .with_plugin("sidebar", descriptor());
         assert_eq!(
             resolve_plugins(fake_builtins(), &distribution),
             Err(DistributionError::DuplicatePluginName("sidebar".to_owned()))
@@ -706,16 +668,13 @@ mod tests {
     #[test]
     fn stock_zellij_keeps_its_historical_paths() {
         let zellij = Distribution::zellij();
-        assert_eq!(zellij.name, "zellij");
-        assert_eq!(zellij.display_name, "Zellij");
-        assert_eq!(zellij.app_id, "dev.zellij.Zellij");
+        assert_eq!(zellij.name, "tessera");
+        assert_eq!(zellij.display_name, "Tessera");
+        assert_eq!(zellij.app_id, "org.tessera.Tessera");
         if cfg!(windows) {
-            assert_eq!(zellij.project_dirs(), ("", "", "Zellij"));
+            assert_eq!(zellij.project_dirs(), ("", "", "Tessera"));
         } else {
-            assert_eq!(
-                zellij.project_dirs(),
-                ("org", "Zellij Contributors", "Zellij")
-            );
+            assert_eq!(zellij.project_dirs(), ("org", "tessera", "Tessera"));
         }
     }
 

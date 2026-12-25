@@ -1,20 +1,11 @@
 [package]
+repository.workspace = true
 name = "zellij-tile"
 version.workspace = true
 authors = ["Brooks J Rady <b.j.rady@gmail.com>"]
 edition.workspace = true
-description = "A small client-side library for writing Zellij plugins"
+description = "Native component interfaces and UI widgets for Tessera"
 license.workspace = true
 
 [dependencies]
-prost = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-strum = { workspace = true }
-strum_macros = { workspace = true }
-unicode-width = { workspace = true }
 zellij-utils = { workspace = true }
-
-[features]
-disable_automatic_asset_installation = ["zellij-utils/disable_automatic_asset_installation"]
-regenerate_protobuf = ["zellij-utils/regenerate_protobuf"]

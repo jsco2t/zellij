@@ -308,7 +308,7 @@ fn linked_exactly(
         .all(|cell| anchor_of(cell) == Some(previous))
         && cells
             .get(kept)
-            .map_or(true, |cell| anchor_of(cell) != Some(previous))
+            .is_none_or(|cell| anchor_of(cell) != Some(previous))
 }
 
 fn clear_stale_link(

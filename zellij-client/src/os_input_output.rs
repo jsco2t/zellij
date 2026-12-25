@@ -47,6 +47,12 @@ pub struct AsyncStdinReader {
     buffer: Vec<u8>,
 }
 
+impl Default for AsyncStdinReader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AsyncStdinReader {
     pub fn new() -> Self {
         Self {
@@ -140,7 +146,7 @@ impl std::fmt::Debug for ClientOsInputOutput {
 pub(crate) const STDIN_EOF: &str = "EOF";
 
 /// The `ClientOsApi` trait represents an abstract interface to the features of an operating system that
-/// Zellij client requires.
+/// Tessera client requires.
 pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
     /// Returns the size of the terminal.
     fn get_terminal_size(&self) -> Size;
@@ -196,7 +202,7 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
     fn load_palette(&self) -> Palette;
     fn enable_mouse(&self) -> Result<()>;
     fn disable_mouse(&self) -> Result<()>;
-    /// Restore console input mode to its pre-Zellij state.
+    /// Restore console input mode to its pre-Tessera state.
     ///
     /// On Windows this clears ENABLE_MOUSE_INPUT and ENABLE_VIRTUAL_TERMINAL_INPUT
     /// that crossterm's disable_raw_mode() leaves behind. No-op on other platforms.

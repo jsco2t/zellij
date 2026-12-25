@@ -19,7 +19,7 @@ const KEYS_PAGE: (usize, usize) = (2, 0);
 const MOUSE_BINDINGS_PAGE: (usize, usize) = (3, 10);
 const MENU_PAGE: (usize, usize) = (3, 9);
 const THEMES_PAGE: (usize, usize) = (1, 4);
-const PLUGINS_PAGE: (usize, usize) = (11, 0);
+const PLUGINS_PAGE: (usize, usize) = (10, 0);
 
 fn open_settings(zellij: &TestSession) {
     zellij.send_stdin(&keys::ctrl('o'));
@@ -612,7 +612,7 @@ fn menu_columns_line_up_and_rows_show_the_hover() {
     );
     assert_eq!(
         column_of_text(&grid_snapshot, "New pane", "NewPane"),
-        column_of_text(&grid_snapshot, "New floating pane", "NewFloatin")
+        column_of_text(&grid_snapshot, "New floating pane", "NewFloati…")
     );
     assert!(
         column_of_text(&grid_snapshot, "New pane", "NewPane")

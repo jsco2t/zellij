@@ -266,8 +266,9 @@ impl Writer {
     }
 
     pub(super) fn align(&mut self, to: usize) {
-        while self.bytes.len() % to != 0 {
-            self.bytes.push(0);
+        let remainder = self.bytes.len() % to;
+        if remainder != 0 {
+            self.bytes.extend(std::iter::repeat_n(0, to - remainder));
         }
     }
 

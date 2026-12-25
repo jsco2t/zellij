@@ -32,7 +32,7 @@ fn wait_for_indicator(zellij: &TestSession, what: &str, text: &str) {
         grid_snapshot
             .lines()
             .first()
-            .map_or(false, |line| line.contains(text))
+            .is_some_and(|line| line.contains(text))
     });
 }
 
@@ -114,7 +114,7 @@ fn help_has_blank_rows_around_it(grid_snapshot: &GridSnapshot) -> bool {
         lines
             .get(*row)
             .and_then(|line| inside_frame(line))
-            .map_or(false, |inside| inside.trim().is_empty())
+            .is_some_and(|inside| inside.trim().is_empty())
     })
 }
 
@@ -369,7 +369,7 @@ fn more_markers_count_the_notifications_out_of_view_and_follow_scrolling() {
     }
     let bottom = zellij.wait_until("at the bottom the upper marker shows", |grid_snapshot| {
         more_marker(grid_snapshot, "↑").is_some()
-            && more_marker(grid_snapshot, "↓").map_or(true, |below| below < below_at_top)
+            && more_marker(grid_snapshot, "↓").is_none_or(|below| below < below_at_top)
     });
     assert!(more_marker(&bottom, "↑").unwrap() >= 1, "{}", bottom.text);
     zellij.quit();

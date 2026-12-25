@@ -11,11 +11,11 @@ fn last_line_contains(grid_snapshot: &GridSnapshot, needle: &str) -> bool {
     grid_snapshot
         .lines()
         .last()
-        .map_or(false, |last_line| last_line.contains(needle))
+        .is_some_and(|last_line| last_line.contains(needle))
 }
 
 fn modal_visible(grid_snapshot: &GridSnapshot) -> bool {
-    grid_snapshot.contains("Nested Zellij session detected")
+    grid_snapshot.contains("Nested Tessera session detected")
 }
 
 fn grid_contains_line_starting_with(grid_snapshot: &GridSnapshot, prefix: &str) -> bool {

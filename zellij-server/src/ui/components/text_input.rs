@@ -24,7 +24,7 @@ pub fn text_input(
     } else {
         None
     };
-    let label = decode_styled(fields.get(0));
+    let label = decode_styled(fields.first());
     let text = fields.get(1).map(|f| decode_text(f)).unwrap_or_default();
     let error = fields.get(2).map(|f| decode_text(f)).unwrap_or_default();
     let suffix = fields.get(3).map(|f| decode_text(f)).unwrap_or_default();
@@ -108,16 +108,17 @@ fn render_text_area(
         }
         used_width += cluster_width;
         let char_count = cluster.chars().count();
-        if cursor.map_or(false, |cursor| {
-            cursor >= index && cursor < index + char_count
-        }) {
+        if cursor.is_some_and(|cursor| cursor >= index && cursor < index + char_count) {
             output.push_str(&paint(reversed(value_styles), cluster));
             cursor_drawn = true;
         } else {
             output.push_str(&paint(text_styles, cluster));
         }
     }
-    if let Some(_) = cursor.filter(|_| !cursor_drawn && used_width < width) {
+    if cursor
+        .filter(|_| !cursor_drawn && used_width < width)
+        .is_some()
+    {
         output.push_str(&paint(reversed(value_styles), " "));
         used_width += 1;
     }

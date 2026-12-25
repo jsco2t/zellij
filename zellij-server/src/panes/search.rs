@@ -9,7 +9,7 @@ use zellij_utils::input::actions::SearchDirection;
 use zellij_utils::position::Position;
 
 fn is_word_boundary(x: &Option<char>) -> bool {
-    x.map_or(true, |c| !c.is_alphanumeric() && c != '_')
+    x.is_none_or(|c| !c.is_alphanumeric() && c != '_')
 }
 
 struct HaystackCell {
@@ -576,7 +576,7 @@ impl Grid {
         // If not, scroll back again, until we find something
         let mut found_something = match dir {
             SearchDirection::Up => self.search_results.selections.last().is_some(),
-            SearchDirection::Down => self.search_results.selections.first().is_some(),
+            SearchDirection::Down => !self.search_results.selections.is_empty(),
         };
 
         // We didn't find anything at the opposing end of the scrollbuffer, so we scroll back until we find something

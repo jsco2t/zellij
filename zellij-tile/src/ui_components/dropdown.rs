@@ -241,7 +241,7 @@ impl Dropdown {
         widget_dcs("dropdown", x, y, Some(width), Some(1), &state, &fields)
     }
     pub fn render(&mut self, x: usize, y: usize, width: usize) {
-        print!("{}", self.serialize(x, y, width));
+        crate::component_print!("{}", self.serialize(x, y, width));
     }
     pub fn serialize_overlay(&mut self, rows: usize, cols: usize) -> String {
         let area = match (self.open, self.area) {
@@ -277,7 +277,7 @@ impl Dropdown {
         serialized
     }
     pub fn render_overlay(&mut self, rows: usize, cols: usize) {
-        print!("{}", self.serialize_overlay(rows, cols));
+        crate::component_print!("{}", self.serialize_overlay(rows, cols));
     }
 }
 

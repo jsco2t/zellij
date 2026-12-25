@@ -451,11 +451,7 @@ pub fn action_text(action: &Action) -> String {
         Some(node) => bare_node(node).to_string().trim().to_owned(),
         None => {
             let debug = format!("{:?}", action);
-            debug
-                .split(|c: char| c == ' ' || c == '{' || c == '(')
-                .next()
-                .unwrap_or("")
-                .to_owned()
+            debug.split([' ', '{', '(']).next().unwrap_or("").to_owned()
         },
     }
 }
@@ -551,12 +547,12 @@ pub fn copy_config_file_themes(target: &mut Themes, source: &Themes) {
     target.retain(|_, theme| theme.sourced_from_external_file);
     for name in removed {
         if let Some(built_in) = built_in_themes().get_theme(&name) {
-            target.insert(name, built_in.clone());
+            target.insert(name, *built_in);
         }
     }
     for (name, theme) in source.inner() {
         if !theme.sourced_from_external_file {
-            target.insert(name.clone(), theme.clone());
+            target.insert(name.clone(), *theme);
         }
     }
 }
@@ -644,7 +640,7 @@ pub fn is_usable_theme_file_name(name: &str) -> bool {
 }
 
 fn check_theme_text(text: &str, name: &str, path: &Path) -> Result<(), String> {
-    let themes = Themes::from_string(&text.to_owned(), true)
+    let themes = Themes::from_string(text, true)
         .map_err(|e| format!("Could not write a valid theme to {}: {}", path.display(), e))?;
     if themes.get_theme(name).is_none() {
         return Err(format!(
@@ -907,7 +903,7 @@ fn statement_keys(block: &KdlDocument) -> Vec<KeyWithModifier> {
         .nodes()
         .iter()
         .filter(|node| matches!(node.name().value(), "bind" | "unbind"))
-        .flat_map(|node| string_arguments(node))
+        .flat_map(string_arguments)
         .filter_map(|text| KeyWithModifier::from_str(&text).ok())
         .collect()
 }

@@ -16,14 +16,11 @@ use crate::{
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
         InputMode as ProtoInputMode, KeyMsg, KillSessionMsg, KittyGraphicsSupportMsg,
         KittyZlibSupportMsg, LayoutMetadata as ProtoLayoutMetadata, LogErrorMsg, LogMsg,
-        MobileActivePaneMsg, MobilePaneMsg, MobileRenderPrefsMsg, MobileSessionMsg, MobileSizeMsg,
-        MobileStateMsg, MobileTabMsg, NestedSessionFrameFromHostMsg,
-        PaneMetadata as ProtoPaneMetadata, PaneRenderUpdateMsg, PasteFromClipboardMsg,
-        PeerAttentionChangedMsg, QueryTerminalSizeMsg, RenamedSessionMsg, RenderFrameAckMsg,
-        RenderFrameMsg, RenderMsg, RequestSessionAttentionMsg, RequestSessionListMsg,
+        NestedSessionFrameFromHostMsg, PaneMetadata as ProtoPaneMetadata, PaneRenderUpdateMsg,
+        PasteFromClipboardMsg, PeerAttentionChangedMsg, QueryTerminalSizeMsg, RenamedSessionMsg,
+        RenderFrameAckMsg, RenderFrameMsg, RenderMsg, RequestSessionAttentionMsg,
         RequestSessionPreviewMsg, ServerPaneMirrorMsg, ServerToClientMsg as ProtoServerToClientMsg,
-        SessionAttentionMsg, SessionEventMsg, SessionPreviewMsg, SetMobileRenderPreferencesMsg,
-        SetSoftKeyboardMsg, SetWebSharingMsg, SixelSupportMsg, SoftKeyboardVisibilityChangedMsg,
+        SessionAttentionMsg, SessionEventMsg, SessionPreviewMsg, SixelSupportMsg,
         StructuredRenderSupportMsg, SubscribeToEventsMsg, SubscribeToPaneRendersMsg,
         SubscribedPaneClosedMsg, SwitchSessionMsg, TabMetadata as ProtoTabMetadata,
         TerminalPixelDimensionsMsg, TerminalResizeMsg, TerminalSettingsMsg, UnblockCliPipeInputMsg,
@@ -33,9 +30,8 @@ use crate::{
     errors::prelude::*,
     input::terminal::TerminalSettings,
     ipc::{
-        ClientToServerMsg, ColorRegister, ExitReason, MobileActivePanePayload, MobilePanePayload,
-        MobileRenderPrefsPayload, MobileSessionPayload, MobileSizePayload, MobileStatePayload,
-        MobileTabPayload, PaneReference, PixelDimensions, ServerToClientMsg,
+        ClientToServerMsg, ColorRegister, ExitReason, PaneReference, PixelDimensions,
+        ServerToClientMsg,
     },
     session_events::{CliEventFilter, CliEventType},
 };
@@ -48,7 +44,7 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
         let message = match msg {
             ClientToServerMsg::DetachSession { client_ids } => {
                 client_to_server_msg::Message::DetachSession(DetachSessionMsg {
-                    client_ids: client_ids.into_iter().map(|id| id as u32).collect(),
+                    client_ids: client_ids.into_iter().collect(),
                 })
             },
             ClientToServerMsg::TerminalPixelDimensions { pixel_dimensions } => {
@@ -72,31 +68,25 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                     new_size: Some(new_size.into()),
                 })
             },
-            ClientToServerMsg::FirstClientConnected {
-                cli_assets,
-                is_web_client,
-            } => client_to_server_msg::Message::FirstClientConnected(FirstClientConnectedMsg {
-                cli_assets: Some(cli_assets.into()),
-                is_web_client,
-            }),
+            ClientToServerMsg::FirstClientConnected { cli_assets } => {
+                client_to_server_msg::Message::FirstClientConnected(FirstClientConnectedMsg {
+                    cli_assets: Some(cli_assets.into()),
+                })
+            },
             ClientToServerMsg::AttachClient {
                 cli_assets,
                 tab_position_to_focus,
                 pane_to_focus,
-                is_web_client,
             } => client_to_server_msg::Message::AttachClient(AttachClientMsg {
                 cli_assets: Some(cli_assets.into()),
                 tab_position_to_focus: tab_position_to_focus.map(|pos| pos as u32),
                 pane_to_focus: pane_to_focus.map(|p| p.into()),
-                is_web_client,
             }),
-            ClientToServerMsg::AttachWatcherClient {
-                terminal_size,
-                is_web_client,
-            } => client_to_server_msg::Message::AttachWatcherClient(AttachWatcherClientMsg {
-                terminal_size: Some(terminal_size.into()),
-                is_web_client,
-            }),
+            ClientToServerMsg::AttachWatcherClient { terminal_size } => {
+                client_to_server_msg::Message::AttachWatcherClient(AttachWatcherClientMsg {
+                    terminal_size: Some(terminal_size.into()),
+                })
+            },
             ClientToServerMsg::Action {
                 action,
                 terminal_id,
@@ -105,7 +95,7 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             } => client_to_server_msg::Message::Action(ActionMsg {
                 action: Some(action.into()),
                 terminal_id,
-                client_id: client_id.map(|id| id as u32),
+                client_id,
                 is_cli_client,
             }),
             ClientToServerMsg::Key {
@@ -154,11 +144,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                     },
                 )
             },
-            ClientToServerMsg::SoftKeyboardVisibilityChanged { visible } => {
-                client_to_server_msg::Message::SoftKeyboardVisibilityChanged(
-                    SoftKeyboardVisibilityChangedMsg { visible },
-                )
-            },
             ClientToServerMsg::NestedSessionFrameFromHost { payload_bytes } => {
                 client_to_server_msg::Message::NestedSessionFrameFromHost(
                     NestedSessionFrameFromHostMsg { payload_bytes },
@@ -177,9 +162,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             ClientToServerMsg::SixelSupport { supported } => {
                 client_to_server_msg::Message::SixelSupport(SixelSupportMsg { supported })
             },
-            ClientToServerMsg::RequestSessionList => {
-                client_to_server_msg::Message::RequestSessionList(RequestSessionListMsg {})
-            },
             ClientToServerMsg::RequestSessionPreview {
                 tab_index,
                 pane_id,
@@ -197,9 +179,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                     include_command_text,
                 })
             },
-            ClientToServerMsg::SetWebSharing { share } => {
-                client_to_server_msg::Message::SetWebSharing(SetWebSharingMsg { share })
-            },
             ClientToServerMsg::PeerAttentionChanged {
                 session_name,
                 attention,
@@ -207,11 +186,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                 session_name,
                 attention: attention.map(|a| a.into()),
             }),
-            ClientToServerMsg::SetMobileRenderPreferences { single_pane, fit } => {
-                client_to_server_msg::Message::SetMobileRenderPreferences(
-                    SetMobileRenderPreferencesMsg { single_pane, fit },
-                )
-            },
             ClientToServerMsg::HostTerminalFocusChanged { focused } => {
                 client_to_server_msg::Message::HostTerminalFocusChanged(
                     HostTerminalFocusChangedMsg { focused },
@@ -323,7 +297,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                         .cli_assets
                         .ok_or_else(|| anyhow!("Missing cli_assets"))?
                         .try_into()?,
-                    is_web_client: first_client.is_web_client,
                 })
             },
             Some(client_to_server_msg::Message::AttachClient(attach)) => {
@@ -334,7 +307,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                         .try_into()?,
                     tab_position_to_focus: attach.tab_position_to_focus.map(|pos| pos as usize),
                     pane_to_focus: attach.pane_to_focus.map(|p| p.try_into()).transpose()?,
-                    is_web_client: attach.is_web_client,
                 })
             },
             Some(client_to_server_msg::Message::AttachWatcherClient(attach_watcher)) => {
@@ -343,7 +315,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                         .terminal_size
                         .ok_or_else(|| anyhow::anyhow!("Missing terminal_size"))?
                         .try_into()?,
-                    is_web_client: attach_watcher.is_web_client,
                 })
             },
             Some(client_to_server_msg::Message::Action(action)) => Ok(ClientToServerMsg::Action {
@@ -395,11 +366,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     mode: proto_mode.into(),
                 })
             },
-            Some(client_to_server_msg::Message::SoftKeyboardVisibilityChanged(msg)) => {
-                Ok(ClientToServerMsg::SoftKeyboardVisibilityChanged {
-                    visible: msg.visible,
-                })
-            },
             Some(client_to_server_msg::Message::NestedSessionFrameFromHost(msg)) => {
                 Ok(ClientToServerMsg::NestedSessionFrameFromHost {
                     payload_bytes: msg.payload_bytes,
@@ -421,9 +387,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     supported: msg.supported,
                 })
             },
-            Some(client_to_server_msg::Message::RequestSessionList(_)) => {
-                Ok(ClientToServerMsg::RequestSessionList)
-            },
             Some(client_to_server_msg::Message::RequestSessionPreview(msg)) => {
                 Ok(ClientToServerMsg::RequestSessionPreview {
                     tab_index: msg.tab_index,
@@ -439,19 +402,10 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     include_command_text: msg.include_command_text,
                 })
             },
-            Some(client_to_server_msg::Message::SetWebSharing(msg)) => {
-                Ok(ClientToServerMsg::SetWebSharing { share: msg.share })
-            },
             Some(client_to_server_msg::Message::PeerAttentionChanged(msg)) => {
                 Ok(ClientToServerMsg::PeerAttentionChanged {
                     session_name: msg.session_name,
                     attention: msg.attention.map(|a| a.try_into()).transpose()?,
-                })
-            },
-            Some(client_to_server_msg::Message::SetMobileRenderPreferences(msg)) => {
-                Ok(ClientToServerMsg::SetMobileRenderPreferences {
-                    single_pane: msg.single_pane,
-                    fit: msg.fit,
                 })
             },
             Some(client_to_server_msg::Message::HostTerminalFocusChanged(msg)) => {
@@ -610,9 +564,6 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
                 query_bytes,
                 resolve_async,
             }),
-            ServerToClientMsg::SetSoftKeyboard { on } => {
-                server_to_client_msg::Message::SetSoftKeyboard(SetSoftKeyboardMsg { on })
-            },
             ServerToClientMsg::PasteFromClipboard { pane_id } => {
                 server_to_client_msg::Message::PasteFromClipboard(PasteFromClipboardMsg {
                     pane_id: pane_id.map(Into::into),
@@ -622,9 +573,6 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
                 server_to_client_msg::Message::EmitNestedSessionFrame(EmitNestedSessionFrameMsg {
                     payload_bytes,
                 })
-            },
-            ServerToClientMsg::MobileState { payload } => {
-                server_to_client_msg::Message::MobileState(mobile_state_payload_to_proto(payload))
             },
             ServerToClientMsg::HostProgramStatus { status } => {
                 server_to_client_msg::Message::HostProgramStatus(HostProgramStatusMsg {
@@ -657,125 +605,6 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
         ProtoServerToClientMsg {
             message: Some(message),
         }
-    }
-}
-
-fn mobile_state_payload_to_proto(payload: MobileStatePayload) -> MobileStateMsg {
-    MobileStateMsg {
-        session_name: payload.session_name,
-        now_secs: payload.now_secs,
-        is_welcome_screen: payload.is_welcome_screen,
-        desktop_client_connected: payload.desktop_client_connected,
-        desktop_size: payload.desktop_size.map(|s| MobileSizeMsg {
-            cols: s.cols as u32,
-            rows: s.rows as u32,
-        }),
-        active_pane: payload.active_pane.map(|p| MobileActivePaneMsg {
-            pane_id: p.pane_id,
-            is_plugin: p.is_plugin,
-            tab_position: p.tab_position as u32,
-        }),
-        tabs: payload
-            .tabs
-            .into_iter()
-            .map(|t| MobileTabMsg {
-                position: t.position as u32,
-                name: t.name,
-                active: t.active,
-            })
-            .collect(),
-        panes: payload
-            .panes
-            .into_iter()
-            .map(|p| MobilePaneMsg {
-                tab_position: p.tab_position as u32,
-                pane_id: p.pane_id,
-                is_plugin: p.is_plugin,
-                title: p.title,
-                is_floating: p.is_floating,
-                last_activity_secs_ago: p.last_activity_secs_ago,
-            })
-            .collect(),
-        sessions: payload
-            .sessions
-            .into_iter()
-            .map(|s| MobileSessionMsg {
-                name: s.name,
-                web_clients_allowed: s.web_clients_allowed,
-                tab_count: s.tab_count as u32,
-                pane_count: s.pane_count as u32,
-                connected_clients: s.connected_clients as u32,
-                creation_secs_ago: s.creation_secs_ago,
-            })
-            .collect(),
-        render_prefs: Some(MobileRenderPrefsMsg {
-            single_pane: payload.render_prefs.single_pane,
-            fit: payload.render_prefs.fit,
-            active_pane_is_fullscreen: payload.render_prefs.active_pane_is_fullscreen,
-        }),
-    }
-}
-
-fn mobile_state_payload_from_proto(msg: MobileStateMsg) -> MobileStatePayload {
-    MobileStatePayload {
-        session_name: msg.session_name,
-        now_secs: msg.now_secs,
-        is_welcome_screen: msg.is_welcome_screen,
-        desktop_client_connected: msg.desktop_client_connected,
-        desktop_size: msg.desktop_size.map(|s| MobileSizePayload {
-            cols: s.cols as usize,
-            rows: s.rows as usize,
-        }),
-        active_pane: msg.active_pane.map(|p| MobileActivePanePayload {
-            pane_id: p.pane_id,
-            is_plugin: p.is_plugin,
-            tab_position: p.tab_position as usize,
-        }),
-        tabs: msg
-            .tabs
-            .into_iter()
-            .map(|t| MobileTabPayload {
-                position: t.position as usize,
-                name: t.name,
-                active: t.active,
-            })
-            .collect(),
-        panes: msg
-            .panes
-            .into_iter()
-            .map(|p| MobilePanePayload {
-                tab_position: p.tab_position as usize,
-                pane_id: p.pane_id,
-                is_plugin: p.is_plugin,
-                title: p.title,
-                is_floating: p.is_floating,
-                last_activity_secs_ago: p.last_activity_secs_ago,
-            })
-            .collect(),
-        sessions: msg
-            .sessions
-            .into_iter()
-            .map(|s| MobileSessionPayload {
-                name: s.name,
-                web_clients_allowed: s.web_clients_allowed,
-                tab_count: s.tab_count as usize,
-                pane_count: s.pane_count as usize,
-                connected_clients: s.connected_clients as usize,
-                creation_secs_ago: s.creation_secs_ago,
-            })
-            .collect(),
-        render_prefs: msg
-            .render_prefs
-            .map(|p| MobileRenderPrefsPayload {
-                single_pane: p.single_pane,
-                fit: p.fit,
-                active_pane_is_fullscreen: p.active_pane_is_fullscreen,
-            })
-            .unwrap_or(MobileRenderPrefsPayload {
-                single_pane: true,
-                fit: true,
-                active_pane_is_fullscreen: false,
-            }),
     }
 }
 
@@ -901,9 +730,6 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
                     resolve_async: msg.resolve_async,
                 })
             },
-            Some(server_to_client_msg::Message::SetSoftKeyboard(msg)) => {
-                Ok(ServerToClientMsg::SetSoftKeyboard { on: msg.on })
-            },
             Some(server_to_client_msg::Message::PasteFromClipboard(msg)) => {
                 Ok(ServerToClientMsg::PasteFromClipboard {
                     pane_id: msg.pane_id.map(TryInto::try_into).transpose()?,
@@ -912,11 +738,6 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
             Some(server_to_client_msg::Message::EmitNestedSessionFrame(msg)) => {
                 Ok(ServerToClientMsg::EmitNestedSessionFrame {
                     payload_bytes: msg.payload_bytes,
-                })
-            },
-            Some(server_to_client_msg::Message::MobileState(msg)) => {
-                Ok(ServerToClientMsg::MobileState {
-                    payload: mobile_state_payload_from_proto(msg),
                 })
             },
             Some(server_to_client_msg::Message::HostProgramStatus(msg)) => {
@@ -1152,15 +973,15 @@ impl From<crate::input::options::Options>
     fn from(options: crate::input::options::Options) -> Self {
         use crate::client_server_contract::client_server_contract::{
             Clipboard as ProtoClipboard, OnForceClose as ProtoOnForceClose,
-            WebSharing as ProtoWebSharing,
         };
 
         Self {
+            window_title_hostname: options.window_title_hostname,
             simplified_ui: options.simplified_ui,
             theme: options.theme,
             theme_dark: options.theme_dark,
             theme_light: options.theme_light,
-            default_mode: options.default_mode.map(|m| input_mode_to_proto_i32(m)),
+            default_mode: options.default_mode.map(input_mode_to_proto_i32),
             default_shell: options
                 .default_shell
                 .map(|p| p.to_string_lossy().to_string()),
@@ -1209,12 +1030,6 @@ impl From<crate::input::options::Options>
             grapheme_clusters: options.grapheme_clusters,
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
-            web_server: options.web_server,
-            web_sharing: options.web_sharing.map(|w| match w {
-                crate::data::WebSharing::On => ProtoWebSharing::On as i32,
-                crate::data::WebSharing::Off => ProtoWebSharing::Off as i32,
-                crate::data::WebSharing::Disabled => ProtoWebSharing::Disabled as i32,
-            }),
             stacked_resize: options.stacked_resize,
             stacked_pane_list: options.stacked_pane_list,
             stacked_pane_list_orientation: options.stacked_pane_list_orientation.map(|o| o.to_string()),
@@ -1241,17 +1056,6 @@ impl From<crate::input::options::Options>
             scroll_mode_sync: options.scroll_mode_sync,
             mouse_hover_effects: options.mouse_hover_effects,
             mouse_hover_tips: options.mouse_hover_tips,
-            web_server_ip: options.web_server_ip.map(|ip| ip.to_string()),
-            web_server_port: options.web_server_port.map(|p| p as u32),
-            web_server_cert: options
-                .web_server_cert
-                .map(|p| p.to_string_lossy().to_string()),
-            web_server_key: options
-                .web_server_key
-                .map(|p| p.to_string_lossy().to_string()),
-            enforce_https_for_localhost: options.enforce_https_for_localhost,
-            dangerously_allow_web_serving_without_a_certificate: options
-                .dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook: options.post_command_discovery_hook,
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as u64),
             visual_bell: options.visual_bell,
@@ -1300,17 +1104,18 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
     ) -> Result<Self> {
         use crate::client_server_contract::client_server_contract::{
             Clipboard as ProtoClipboard, NestedSessionHandling as ProtoNestedSessionHandling,
-            OnForceClose as ProtoOnForceClose, WebSharing as ProtoWebSharing,
+            OnForceClose as ProtoOnForceClose,
         };
 
         Ok(Self {
+            window_title_hostname: options.window_title_hostname,
             simplified_ui: options.simplified_ui,
             theme: options.theme,
             theme_dark: options.theme_dark,
             theme_light: options.theme_light,
             default_mode: options
                 .default_mode
-                .map(|m| proto_i32_to_input_mode(m))
+                .map(proto_i32_to_input_mode)
                 .transpose()?,
             default_shell: options.default_shell.map(std::path::PathBuf::from),
             default_cwd: options.default_cwd.map(std::path::PathBuf::from),
@@ -1370,16 +1175,6 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             grapheme_clusters: options.grapheme_clusters,
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
-            web_server: options.web_server,
-            web_sharing: options
-                .web_sharing
-                .map(|w| match ProtoWebSharing::try_from(w).ok() {
-                    Some(ProtoWebSharing::On) => Ok(crate::data::WebSharing::On),
-                    Some(ProtoWebSharing::Off) => Ok(crate::data::WebSharing::Off),
-                    Some(ProtoWebSharing::Disabled) => Ok(crate::data::WebSharing::Disabled),
-                    _ => Err(anyhow!("Invalid WebSharing value: {}", w)),
-                })
-                .transpose()?,
             stacked_resize: options.stacked_resize,
             stacked_pane_list: options.stacked_pane_list,
             stacked_pane_list_orientation: options
@@ -1425,17 +1220,6 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             scroll_mode_sync: options.scroll_mode_sync,
             mouse_hover_effects: options.mouse_hover_effects,
             mouse_hover_tips: options.mouse_hover_tips,
-            web_server_ip: options
-                .web_server_ip
-                .map(|ip| ip.parse())
-                .transpose()
-                .map_err(|e| anyhow!("Invalid IP address: {}", e))?,
-            web_server_port: options.web_server_port.map(|p| p as u16),
-            web_server_cert: options.web_server_cert.map(std::path::PathBuf::from),
-            web_server_key: options.web_server_key.map(std::path::PathBuf::from),
-            enforce_https_for_localhost: options.enforce_https_for_localhost,
-            dangerously_allow_web_serving_without_a_certificate: options
-                .dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook: options.post_command_discovery_hook,
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as usize),
             visual_bell: options.visual_bell,
@@ -1735,7 +1519,7 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::Resize { resize, direction } => {
                 ActionType::Resize(ResizeAction {
                     resize: resize_to_proto_i32(resize),
-                    direction: direction.map(|d| direction_to_proto_i32(d)),
+                    direction: direction.map(direction_to_proto_i32),
                 })
             },
             crate::input::actions::Action::FocusNextPane => {
@@ -1771,7 +1555,7 @@ impl From<crate::input::actions::Action>
             },
             crate::input::actions::Action::MovePane { direction } => {
                 ActionType::MovePane(MovePaneAction {
-                    direction: direction.map(|d| direction_to_proto_i32(d)),
+                    direction: direction.map(direction_to_proto_i32),
                 })
             },
             crate::input::actions::Action::MovePaneBackwards => {
@@ -1882,7 +1666,7 @@ impl From<crate::input::actions::Action>
                 pane_name,
                 start_suppressed,
             } => ActionType::NewPane(NewPaneAction {
-                direction: direction.map(|d| direction_to_proto_i32(d)),
+                direction: direction.map(direction_to_proto_i32),
                 pane_name,
                 start_suppressed,
                 near_current_pane: false,
@@ -1901,7 +1685,7 @@ impl From<crate::input::actions::Action>
                 ..
             } => ActionType::EditFile(EditFileAction {
                 payload: Some(payload.into()),
-                direction: direction.map(|d| direction_to_proto_i32(d)),
+                direction: direction.map(direction_to_proto_i32),
                 floating,
                 in_place,
                 close_replaced_pane,
@@ -1938,7 +1722,7 @@ impl From<crate::input::actions::Action>
                 tab_id,
                 ..
             } => ActionType::NewTiledPane(NewTiledPaneAction {
-                direction: direction.map(|d| direction_to_proto_i32(d)),
+                direction: direction.map(direction_to_proto_i32),
                 command: command.map(|c| c.into()),
                 pane_name,
                 near_current_pane,
@@ -1960,7 +1744,7 @@ impl From<crate::input::actions::Action>
                 command: command.map(|c| c.into()),
                 pane_name,
                 near_current_pane,
-                pane_id_to_replace: pane_id_to_replace.and_then(|p| p.try_into().ok()),
+                pane_id_to_replace: pane_id_to_replace.map(Into::into),
                 close_replaced_pane,
                 tab_id: tab_id.map(|t| t as u32),
                 no_focus,
@@ -1992,7 +1776,7 @@ impl From<crate::input::actions::Action>
                 placement: Some(placement.into()),
                 pane_name,
                 command: command.map(|c| c.into()),
-                unblock_condition: unblock_condition.map(|c| unblock_condition_to_proto_i32(c)),
+                unblock_condition: unblock_condition.map(unblock_condition_to_proto_i32),
                 near_current_pane,
                 tab_id: tab_id.map(|t| t as u32),
                 no_focus,
@@ -2039,7 +1823,7 @@ impl From<crate::input::actions::Action>
                 cwd,
                 initial_panes,
                 first_pane_unblock_condition,
-            } => ActionType::NewTab(NewTabAction {
+            } => ActionType::NewTab(Box::new(NewTabAction {
                 tiled_layout: tiled_layout.map(|l| l.into()),
                 floating_layouts: floating_layouts.into_iter().map(|l| l.into()).collect(),
                 swap_tiled_layouts: swap_tiled_layouts
@@ -2055,8 +1839,8 @@ impl From<crate::input::actions::Action>
                     .map(|panes| panes.into_iter().map(|p| p.into()).collect())
                     .unwrap_or_default(),
                 first_pane_unblock_condition: first_pane_unblock_condition
-                    .map(|c| unblock_condition_to_proto_i32(c)),
-            }),
+                    .map(unblock_condition_to_proto_i32),
+            })),
             crate::input::actions::Action::NoOp => ActionType::NoOp(NoOpAction {}),
             crate::input::actions::Action::GoToNextTab => {
                 ActionType::GoToNextTab(GoToNextTabAction {})
@@ -2229,7 +2013,7 @@ impl From<crate::input::actions::Action>
                 tab_position: tab_position.map(|p| p as u32),
                 pane_id: pane_id.map(|(id, is_plugin)| PaneIdWithPlugin {
                     pane_id: id,
-                    is_plugin: is_plugin,
+                    is_plugin,
                 }),
                 layout: layout.as_ref().map(|l| l.clone().into()),
                 cwd: cwd.as_ref().map(|p| p.to_string_lossy().to_string()),
@@ -2674,13 +2458,13 @@ impl From<crate::input::actions::Action>
                 pane_id: Some(pane_id.into()),
                 resize_action: Some(ResizeAction {
                     resize: resize_to_proto_i32(resize),
-                    direction: direction.map(|d| direction_to_proto_i32(d)),
+                    direction: direction.map(direction_to_proto_i32),
                 }),
             }),
             crate::input::actions::Action::MovePaneByPaneId { pane_id, direction } => {
                 ActionType::MovePaneByPaneId(MovePaneByPaneIdAction {
                     pane_id: Some(pane_id.into()),
-                    direction: direction.map(|d| direction_to_proto_i32(d)),
+                    direction: direction.map(direction_to_proto_i32),
                 })
             },
             crate::input::actions::Action::MovePaneBackwardsByPaneId { pane_id } => {
@@ -2868,7 +2652,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 resize: proto_i32_to_resize(resize_action.resize)?,
                 direction: resize_action
                     .direction
-                    .map(|d| proto_i32_to_direction(d))
+                    .map(proto_i32_to_direction)
                     .transpose()?,
             }),
             ActionType::FocusNextPane(_) => Ok(crate::input::actions::Action::FocusNextPane),
@@ -2890,7 +2674,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             ActionType::MovePane(move_pane_action) => Ok(crate::input::actions::Action::MovePane {
                 direction: move_pane_action
                     .direction
-                    .map(|d| proto_i32_to_direction(d))
+                    .map(proto_i32_to_direction)
                     .transpose()?,
             }),
             ActionType::MovePaneBackwards(_) => {
@@ -2988,7 +2772,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
             ActionType::NewPane(new_pane_action) => Ok(crate::input::actions::Action::NewPane {
                 direction: new_pane_action
                     .direction
-                    .map(|d| proto_i32_to_direction(d))
+                    .map(proto_i32_to_direction)
                     .transpose()?,
                 pane_name: new_pane_action.pane_name,
                 start_suppressed: new_pane_action.start_suppressed,
@@ -3000,7 +2784,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                     .try_into()?,
                 direction: edit_file_action
                     .direction
-                    .map(|d| proto_i32_to_direction(d))
+                    .map(proto_i32_to_direction)
                     .transpose()?,
                 floating: edit_file_action.floating,
                 in_place: edit_file_action.in_place,
@@ -3034,7 +2818,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 Ok(crate::input::actions::Action::NewTiledPane {
                     direction: new_tiled_action
                         .direction
-                        .map(|d| proto_i32_to_direction(d))
+                        .map(proto_i32_to_direction)
                         .transpose()?,
                     command: new_tiled_action.command.map(|c| c.try_into()).transpose()?,
                     pane_name: new_tiled_action.pane_name,
@@ -3086,7 +2870,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                         .transpose()?,
                     unblock_condition: new_blocking_action
                         .unblock_condition
-                        .map(|c| proto_i32_to_unblock_condition(c))
+                        .map(proto_i32_to_unblock_condition)
                         .transpose()?,
                     near_current_pane: new_blocking_action.near_current_pane,
                     no_focus: new_blocking_action.no_focus,
@@ -3174,7 +2958,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
 
                 first_pane_unblock_condition: new_tab_action
                     .first_pane_unblock_condition
-                    .map(|c| proto_i32_to_unblock_condition(c))
+                    .map(proto_i32_to_unblock_condition)
                     .transpose()?,
             }),
             ActionType::NoOp(_) => Ok(crate::input::actions::Action::NoOp),
@@ -3819,7 +3603,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 let resize = proto_i32_to_resize(resize_action.resize)?;
                 let direction = resize_action
                     .direction
-                    .map(|d| proto_i32_to_direction(d))
+                    .map(proto_i32_to_direction)
                     .transpose()?;
                 Ok(crate::input::actions::Action::ResizeByPaneId {
                     pane_id: a
@@ -3831,7 +3615,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 })
             },
             ActionType::MovePaneByPaneId(a) => {
-                let direction = a.direction.map(|d| proto_i32_to_direction(d)).transpose()?;
+                let direction = a.direction.map(proto_i32_to_direction).transpose()?;
                 Ok(crate::input::actions::Action::MovePaneByPaneId {
                     pane_id: a
                         .pane_id
@@ -4013,7 +3797,7 @@ impl From<crate::data::KeyWithModifier>
             key_modifiers: key
                 .key_modifiers
                 .into_iter()
-                .map(|modifier| key_modifier_to_proto_i32(modifier))
+                .map(key_modifier_to_proto_i32)
                 .collect(),
             character: char_data,
         }
@@ -4049,7 +3833,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::KeyWithModif
         let key_modifiers: Result<BTreeSet<_>> = key
             .key_modifiers
             .into_iter()
-            .map(|modifier| key_modifier_from_proto_i32(modifier))
+            .map(key_modifier_from_proto_i32)
             .collect();
 
         Ok(Self {
@@ -4227,7 +4011,6 @@ impl From<ExitReason> for ProtoExitReason {
             ExitReason::ForceDetached => ProtoExitReason::ForceDetached,
             ExitReason::CannotAttach => ProtoExitReason::CannotAttach,
             ExitReason::Disconnect => ProtoExitReason::Disconnect,
-            ExitReason::WebClientsForbidden => ProtoExitReason::WebClientsForbidden,
             ExitReason::KickedByHost => ProtoExitReason::KickedByHost,
             ExitReason::Error(_msg) => ProtoExitReason::Error,
             ExitReason::CustomExitStatus(_status) => ProtoExitReason::CustomExitStatus,
@@ -4244,7 +4027,6 @@ impl TryFrom<ProtoExitReason> for ExitReason {
             ProtoExitReason::ForceDetached => Ok(ExitReason::ForceDetached),
             ProtoExitReason::CannotAttach => Ok(ExitReason::CannotAttach),
             ProtoExitReason::Disconnect => Ok(ExitReason::Disconnect),
-            ProtoExitReason::WebClientsForbidden => Ok(ExitReason::WebClientsForbidden),
             ProtoExitReason::KickedByHost => Ok(ExitReason::KickedByHost),
             ProtoExitReason::Error => Ok(ExitReason::Error("Protobuf error".to_string())),
             ProtoExitReason::CustomExitStatus => Ok(ExitReason::CustomExitStatus(0)),
@@ -4918,7 +4700,7 @@ impl From<crate::input::command::RunCommandAction>
             command: action.command.to_string_lossy().to_string(),
             args: action.args,
             cwd: action.cwd.map(|p| p.to_string_lossy().to_string()),
-            direction: action.direction.map(|d| direction_to_proto_i32(d)),
+            direction: action.direction.map(direction_to_proto_i32),
             hold_on_close: action.hold_on_close,
             hold_on_start: action.hold_on_start,
             originating_plugin: action.originating_plugin.map(|op| op.into()),
@@ -4934,12 +4716,11 @@ impl From<crate::data::OriginatingPlugin>
 {
     fn from(orig: crate::data::OriginatingPlugin) -> Self {
         use std::collections::HashMap;
-        let context: HashMap<String, String> =
-            orig.context.into_iter().map(|(k, v)| (k, v)).collect();
+        let context: HashMap<String, String> = orig.context.into_iter().collect();
 
         Self {
             plugin_id: orig.plugin_id,
-            client_id: orig.client_id as u32,
+            client_id: orig.client_id,
             context,
         }
     }
@@ -5835,7 +5616,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::RunPluginLoc
                         crate::data::PluginTag::new(tag.tag),
                     ))
                 } else {
-                    Err(anyhow!("Zellij location type but wrong data variant"))
+                    Err(anyhow!("Tessera location type but wrong data variant"))
                 }
             },
             x if x == ProtoRunPluginLocation::Remote as i32 => {

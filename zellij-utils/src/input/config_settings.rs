@@ -11,10 +11,9 @@ use super::options::{
 };
 use super::terminal::TerminalConfig;
 use super::theme::{FrameConfig, UiConfig};
-use super::web_client::{CursorInactiveStyle, CursorStyle, WebClientConfig};
 use crate::data::{
     join_setting_list, BorderStyleOverride, ConfigSettingState, ContextMenuEntry, InputMode,
-    LineStyle, SettingKey, SettingValueShape, ThemeHue, WebSharing,
+    LineStyle, SettingKey, SettingValueShape, ThemeHue,
 };
 use crate::kdl::load_plugins_to_kdl;
 
@@ -59,15 +58,6 @@ fn clipboard_text(value: &Clipboard) -> String {
     .to_owned()
 }
 
-fn web_sharing_text(value: &WebSharing) -> String {
-    match value {
-        WebSharing::On => "on",
-        WebSharing::Off => "off",
-        WebSharing::Disabled => "disabled",
-    }
-    .to_owned()
-}
-
 fn host_notification_protocol_text(value: &HostNotificationProtocol) -> String {
     value.as_str().to_owned()
 }
@@ -86,23 +76,9 @@ fn line_style_text(value: &LineStyle) -> String {
     value.to_string()
 }
 
-fn cursor_style_text(value: &CursorStyle) -> String {
-    value.to_string()
-}
-
-fn cursor_inactive_style_text(value: &CursorInactiveStyle) -> String {
-    match value {
-        CursorInactiveStyle::Outline => "outline",
-        CursorInactiveStyle::Block => "block",
-        CursorInactiveStyle::Bar => "bar",
-        CursorInactiveStyle::Underline => "underline",
-        CursorInactiveStyle::NoStyle => "no_style",
-    }
-    .to_owned()
-}
-
 fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<String>>) {
     let Options {
+        window_title_hostname,
         simplified_ui,
         theme,
         theme_dark,
@@ -144,8 +120,6 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         grapheme_clusters,
         mirror_resizes_source_pane,
         live_view_release_key,
-        web_server,
-        web_sharing,
         stacked_resize,
         stacked_pane_list,
         stacked_pane_list_orientation,
@@ -165,12 +139,6 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         osc133_command_selection,
         word_separators,
         host_notification_protocol,
-        web_server_ip,
-        web_server_port,
-        web_server_cert,
-        web_server_key,
-        enforce_https_for_localhost,
-        dangerously_allow_web_serving_without_a_certificate,
         post_command_discovery_hook,
         client_async_worker_tasks,
         nested_session_handling,
@@ -202,6 +170,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (SettingKey::ThemeDir, path_text(theme_dir)),
         (SettingKey::KeybindsDir, path_text(keybinds_dir)),
         (SettingKey::MouseMode, display_text(mouse_mode)),
+        (
+            SettingKey::WindowTitleHostname,
+            display_text(window_title_hostname),
+        ),
         (SettingKey::PaneFrames, display_text(pane_frames)),
         (
             SettingKey::PaneFrameStyle,
@@ -271,11 +243,6 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::LiveViewReleaseKey,
             live_view_release_key.clone(),
         ),
-        (SettingKey::WebServer, display_text(web_server)),
-        (
-            SettingKey::WebSharing,
-            web_sharing.as_ref().map(web_sharing_text),
-        ),
         (SettingKey::StackedResize, display_text(stacked_resize)),
         (SettingKey::StackedPaneList, display_text(stacked_pane_list)),
         (
@@ -329,18 +296,6 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             host_notification_protocol
                 .as_ref()
                 .map(host_notification_protocol_text),
-        ),
-        (SettingKey::WebServerIp, display_text(web_server_ip)),
-        (SettingKey::WebServerPort, display_text(web_server_port)),
-        (SettingKey::WebServerCert, path_text(web_server_cert)),
-        (SettingKey::WebServerKey, path_text(web_server_key)),
-        (
-            SettingKey::EnforceHttpsForLocalhost,
-            display_text(enforce_https_for_localhost),
-        ),
-        (
-            SettingKey::DangerouslyAllowWebServingWithoutACertificate,
-            display_text(dangerously_allow_web_serving_without_a_certificate),
         ),
         (
             SettingKey::PostCommandDiscoveryHook,
@@ -453,43 +408,6 @@ fn ui_values(ui: &UiConfig, values: &mut BTreeMap<SettingKey, Option<String>>) {
     );
     border_override_values(border_style, BORDER_KEYS, values);
     border_override_values(floating_border_style, FLOATING_BORDER_KEYS, values);
-}
-
-fn web_client_values(
-    web_client: &WebClientConfig,
-    values: &mut BTreeMap<SettingKey, Option<String>>,
-) {
-    let WebClientConfig {
-        font,
-        theme: _web_client_theme_colours_are_read_only,
-        cursor_blink,
-        cursor_inactive_style,
-        cursor_style,
-        mac_option_is_meta,
-        base_url,
-        font_size,
-    } = web_client;
-    values.insert(SettingKey::WebClientFont, Some(font.clone()));
-    values.insert(SettingKey::WebClientFontSize, display_text(font_size));
-    values.insert(
-        SettingKey::WebClientCursorBlink,
-        Some(cursor_blink.to_string()),
-    );
-    values.insert(
-        SettingKey::WebClientCursorStyle,
-        cursor_style.as_ref().map(cursor_style_text),
-    );
-    values.insert(
-        SettingKey::WebClientCursorInactiveStyle,
-        cursor_inactive_style
-            .as_ref()
-            .map(cursor_inactive_style_text),
-    );
-    values.insert(
-        SettingKey::WebClientMacOptionIsMeta,
-        Some(mac_option_is_meta.to_string()),
-    );
-    values.insert(SettingKey::WebClientBaseUrl, base_url.clone());
 }
 
 fn terminal_document(window: &TerminalConfig) -> KdlDocument {
@@ -607,7 +525,6 @@ pub fn setting_values(config: &Config) -> BTreeMap<SettingKey, Option<String>> {
         ui,
         env,
         background_plugins,
-        web_client,
         context_menu,
         keybinds_layers: _keybinds_layers_are_compared_directly,
         mousebinds: _mousebinds_are_compared_directly,
@@ -630,7 +547,6 @@ pub fn setting_values(config: &Config) -> BTreeMap<SettingKey, Option<String>> {
         );
     }
     ui_values(ui, &mut values);
-    web_client_values(web_client, &mut values);
     attention_values(attention, &mut values);
     values.insert(SettingKey::Keybinds, None);
     values.insert(SettingKey::Mousebinds, None);
@@ -863,8 +779,6 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
     let from = &source.options;
     let frames = &mut target.ui.pane_frames;
     let from_frames = &source.ui.pane_frames;
-    let web = &mut target.web_client;
-    let from_web = &source.web_client;
     match key {
         SettingKey::AttentionFrameMarkers => {
             target.attention.frame_markers = source.attention.frame_markers;
@@ -938,6 +852,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::ThemeDir => options.theme_dir = from.theme_dir.clone(),
         SettingKey::KeybindsDir => options.keybinds_dir = from.keybinds_dir.clone(),
         SettingKey::MouseMode => options.mouse_mode = from.mouse_mode,
+        SettingKey::WindowTitleHostname => {
+            options.window_title_hostname = from.window_title_hostname
+        },
         SettingKey::PaneFrames => options.pane_frames = from.pane_frames,
         SettingKey::PaneFrameStyle => options.pane_frame_style = from.pane_frame_style,
         SettingKey::MirrorSession => options.mirror_session = from.mirror_session,
@@ -980,8 +897,6 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::LiveViewReleaseKey => {
             options.live_view_release_key = from.live_view_release_key.clone()
         },
-        SettingKey::WebServer => options.web_server = from.web_server,
-        SettingKey::WebSharing => options.web_sharing = from.web_sharing,
         SettingKey::StackedResize => options.stacked_resize = from.stacked_resize,
         SettingKey::StackedPaneList => options.stacked_pane_list = from.stacked_pane_list,
         SettingKey::StackedPaneListOrientation => {
@@ -1008,17 +923,6 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::WordSeparators => options.word_separators = from.word_separators.clone(),
         SettingKey::HostNotificationProtocol => {
             options.host_notification_protocol = from.host_notification_protocol
-        },
-        SettingKey::WebServerIp => options.web_server_ip = from.web_server_ip,
-        SettingKey::WebServerPort => options.web_server_port = from.web_server_port,
-        SettingKey::WebServerCert => options.web_server_cert = from.web_server_cert.clone(),
-        SettingKey::WebServerKey => options.web_server_key = from.web_server_key.clone(),
-        SettingKey::EnforceHttpsForLocalhost => {
-            options.enforce_https_for_localhost = from.enforce_https_for_localhost
-        },
-        SettingKey::DangerouslyAllowWebServingWithoutACertificate => {
-            options.dangerously_allow_web_serving_without_a_certificate =
-                from.dangerously_allow_web_serving_without_a_certificate
         },
         SettingKey::PostCommandDiscoveryHook => {
             options.post_command_discovery_hook = from.post_command_discovery_hook.clone()
@@ -1098,17 +1002,6 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             &from_frames.floating_border_style,
             5,
         ),
-        SettingKey::WebClientFont => web.font = from_web.font.clone(),
-        SettingKey::WebClientFontSize => web.font_size = from_web.font_size,
-        SettingKey::WebClientCursorBlink => web.cursor_blink = from_web.cursor_blink,
-        SettingKey::WebClientCursorStyle => web.cursor_style = from_web.cursor_style.clone(),
-        SettingKey::WebClientCursorInactiveStyle => {
-            web.cursor_inactive_style = from_web.cursor_inactive_style.clone()
-        },
-        SettingKey::WebClientMacOptionIsMeta => {
-            web.mac_option_is_meta = from_web.mac_option_is_meta
-        },
-        SettingKey::WebClientBaseUrl => web.base_url = from_web.base_url.clone(),
         SettingKey::Keybinds => {
             target.keybinds_layers.user = source.keybinds_layers.user.clone();
             target.resolve_keybinds();
@@ -1172,10 +1065,7 @@ pub fn setting_is_default(config: &Config, key: SettingKey) -> bool {
     setting_value(&defaults, key) == setting_value(config, key)
 }
 
-pub fn setting_node_in_document<'a>(
-    document: &'a KdlDocument,
-    key: SettingKey,
-) -> Option<&'a KdlNode> {
+pub fn setting_node_in_document(document: &KdlDocument, key: SettingKey) -> Option<&KdlNode> {
     let (parents, name) = setting_node_path(key);
     let mut current = document;
     for parent in parents {

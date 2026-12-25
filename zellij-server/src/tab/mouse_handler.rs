@@ -1171,7 +1171,7 @@ impl MouseHandler {
         let start_geom = tab
             .pane_being_resized_with_mouse
             .as_ref()
-            .map(|p| p.start_geom.clone());
+            .map(|p| p.start_geom);
         let pane_id = tab
             .pane_being_resized_with_mouse
             .as_ref()
@@ -1800,7 +1800,7 @@ impl MouseHandler {
         let mut leave_clipboard_message = false;
         let copy_on_release = tab.copy_on_select;
 
-        // Zellij consumed the press that started this selection (it never reached the pane's
+        // Tessera consumed the press that started this selection (it never reached the pane's
         // program), so the release is ours as well, even if the program wants the mouse
         if let Some(pane_with_selection) = tab
             .selecting_with_mouse_in_pane
@@ -1809,14 +1809,12 @@ impl MouseHandler {
         {
             let relative_position = pane_with_selection.relative_position(&position);
             pane_with_selection.end_selection(&relative_position, client_id);
-            if pane_with_selection.supports_mouse_selection() {
-                if copy_on_release {
-                    let selected_text = pane_with_selection.get_selected_text(client_id);
-                    if let Some(selected_text) = selected_text {
-                        leave_clipboard_message = true;
-                        tab.write_selection_to_clipboard(&selected_text)
-                            .with_context(err_context)?;
-                    }
+            if pane_with_selection.supports_mouse_selection() && copy_on_release {
+                let selected_text = pane_with_selection.get_selected_text(client_id);
+                if let Some(selected_text) = selected_text {
+                    leave_clipboard_message = true;
+                    tab.write_selection_to_clipboard(&selected_text)
+                        .with_context(err_context)?;
                 }
             }
         }
@@ -2032,7 +2030,7 @@ impl MouseHandler {
                 .get_pane_with_id(pane_id)
                 .ok_or_else(|| anyhow!("Failed to find pane {pane_id:?}"))?;
             let relative_position = pane.relative_position(&event.position);
-            let mut event_for_pane = event.clone();
+            let mut event_for_pane = event;
             event_for_pane.position = relative_position;
             if let Some(mouse_event) = pane.mouse_event(&event_for_pane, client_id) {
                 if !pane.position_is_on_frame(&event.position) {
@@ -3037,6 +3035,20 @@ impl MouseHandler {
     }
 }
 
+fn click_modifiers(
+    event: &MouseEvent,
+) -> std::collections::BTreeSet<zellij_utils::data::KeyModifier> {
+    use zellij_utils::data::KeyModifier;
+    let mut modifiers = std::collections::BTreeSet::new();
+    if event.shift {
+        modifiers.insert(KeyModifier::Shift);
+    }
+    if event.ctrl {
+        modifiers.insert(KeyModifier::Ctrl);
+    }
+    modifiers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3837,18 +3849,4 @@ mod tests {
             }
         );
     }
-}
-
-fn click_modifiers(
-    event: &MouseEvent,
-) -> std::collections::BTreeSet<zellij_utils::data::KeyModifier> {
-    use zellij_utils::data::KeyModifier;
-    let mut modifiers = std::collections::BTreeSet::new();
-    if event.shift {
-        modifiers.insert(KeyModifier::Shift);
-    }
-    if event.ctrl {
-        modifiers.insert(KeyModifier::Ctrl);
-    }
-    modifiers
 }

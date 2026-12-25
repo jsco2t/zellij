@@ -50,6 +50,7 @@ pub struct DetailsColorRanges {
 /// and timer re-renders reuse the cached data.
 #[derive(Default)]
 pub struct UnifiedResultsRenderCache {
+    pub revision: u64,
     /// Filtered rows (current session excluded), with pre-formatted strings.
     pub rows: Vec<CachedRowData>,
     /// Max column widths across all cached rows.
@@ -61,6 +62,7 @@ pub struct UnifiedResultsRenderCache {
 impl UnifiedResultsRenderCache {
     /// Rebuild the cache from the current `unified_results`.
     pub fn rebuild(&mut self, results: &[UnifiedSearchResult]) {
+        self.revision = self.revision.wrapping_add(1);
         self.rows.clear();
         self.full_name_width = 0;
         self.full_details_width = 0;
@@ -123,7 +125,7 @@ impl UnifiedResultsRenderCache {
                         }
                     };
 
-                    let name_width = graphemes::display_width(&session_name);
+                    let name_width = graphemes::display_width(session_name);
                     let full_details_width = graphemes::display_width(&full_details);
                     let abbr_details_width = graphemes::display_width(&abbr_details);
 
@@ -178,7 +180,7 @@ impl UnifiedResultsRenderCache {
                         }
                     };
 
-                    let name_width = graphemes::display_width(&session_name);
+                    let name_width = graphemes::display_width(session_name);
                     let full_details_width = graphemes::display_width(&full_details);
                     let abbr_details_width = graphemes::display_width(&abbr_details);
 
@@ -377,8 +379,9 @@ impl UiSpan {
 }
 
 #[allow(dead_code)] // in the future this will be moved to be its own component
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub enum SpanStyle {
+    #[default]
     None,
     Bold,
     Foreground(PaletteColor),
@@ -407,12 +410,6 @@ impl SpanStyle {
                 },
             },
         }
-    }
-}
-
-impl Default for SpanStyle {
-    fn default() -> Self {
-        SpanStyle::None
     }
 }
 
@@ -594,7 +591,7 @@ pub fn build_session_ui_line(session_ui_info: &SessionUiInfo, colors: Colors) ->
     let connected_users_styled = colors.connected_users(&connected_users);
     let session_bullet_span =
         UiSpan::UiSpanTelescope(UiSpanTelescope::new(vec![StringAndLength::new(
-            format!(" > "),
+            " > ".to_string(),
             3,
         )]));
     let session_name_span = UiSpan::TruncatableUiSpan(TruncatableUiSpan::new(
@@ -633,12 +630,9 @@ pub fn build_session_ui_line(session_ui_info: &SessionUiInfo, colors: Colors) ->
     ui_spans.push(connected_users_count);
     if session_ui_info.is_current_session {
         let current_session_indication = UiSpan::UiSpanTelescope(UiSpanTelescope::new(vec![
-            StringAndLength::new(
-                colors.current_session_marker(&format!(" <CURRENT SESSION>")),
-                18,
-            ),
-            StringAndLength::new(colors.current_session_marker(&format!(" <CURRENT>")), 10),
-            StringAndLength::new(colors.current_session_marker(&format!(" <C>")), 4),
+            StringAndLength::new(colors.current_session_marker(" <CURRENT SESSION>"), 18),
+            StringAndLength::new(colors.current_session_marker(" <CURRENT>"), 10),
+            StringAndLength::new(colors.current_session_marker(" <C>"), 4),
         ]));
         ui_spans.push(current_session_indication);
     }
@@ -653,7 +647,7 @@ pub fn build_tab_ui_line(tab_ui_info: &TabUiInfo, colors: Colors) -> Vec<UiSpan>
     let pane_count_styled = colors.pane_count(&pane_count);
     let tab_bullet_span =
         UiSpan::UiSpanTelescope(UiSpanTelescope::new(vec![StringAndLength::new(
-            format!("  - "),
+            "  - ".to_string(),
             4,
         )]));
     let tab_name_span = UiSpan::TruncatableUiSpan(TruncatableUiSpan::new(
@@ -681,16 +675,16 @@ pub fn build_pane_ui_line(pane_ui_info: &PaneUiInfo, colors: Colors) -> Vec<UiSp
     let pane_name = pane_ui_info.name.clone();
     let exit_code = pane_ui_info.exit_code.map(|exit_code_number| {
         let exit_code = format!("{}", exit_code_number);
-        let exit_code = if exit_code_number == 0 {
+
+        if exit_code_number == 0 {
             colors.session_and_folder_entry(&exit_code)
         } else {
             colors.exit_code_error(&exit_code)
-        };
-        exit_code
+        }
     });
     let pane_bullet_span =
         UiSpan::UiSpanTelescope(UiSpanTelescope::new(vec![StringAndLength::new(
-            format!("    > "),
+            "    > ".to_string(),
             6,
         )]));
     ui_spans.push(pane_bullet_span);
@@ -735,9 +729,9 @@ pub fn minimize_lines(
 }
 
 pub fn render_prompt(search_term: &str, colors: Colors, x: usize, y: usize) {
-    let prompt = colors.session_and_folder_entry(&format!("Search:"));
+    let prompt = colors.session_and_folder_entry("Search:");
     let search_term = colors.bold(&format!("{}_", search_term));
-    println!(
+    zellij_tile::component_println!(
         "\u{1b}[{};{}H\u{1b}[0m{} {}\n",
         y + 1,
         x,
@@ -786,7 +780,7 @@ pub fn render_single_screen_prompt(
         used += width;
         enter_hint.push_str(&format!(", {} - {}", colors.shortcuts(key), label));
     }
-    println!(
+    zellij_tile::component_println!(
         "\u{1b}[m\u{1b}[{};{}H\u{1b}[0m{} {}{}\n",
         y + 2,
         x + 1,
@@ -845,7 +839,7 @@ pub fn render_screen_toggle(
         None,
         None,
     );
-    println!("\u{1b}[{};{}H{}", y + 1, first_ribbon_x, bg_color);
+    zellij_tile::component_println!("\u{1b}[{};{}H{}", y + 1, first_ribbon_x, bg_color);
     print_ribbon_with_coordinates(new_session_text, first_ribbon_x, y, None, None);
     print_ribbon_with_coordinates(running_sessions_text, second_ribbon_x, y, None, None);
     print_ribbon_with_coordinates(exited_sessions_text, third_ribbon_x, y, None, None);
@@ -865,21 +859,21 @@ fn render_new_session_folder_prompt(
             let new_session_path = new_session_folder.clone();
             let new_session_folder = new_session_folder.display().to_string();
             let change_folder_shortcut_text = "<Ctrl f>";
-            let change_folder_shortcut = colors.shortcuts(&change_folder_shortcut_text);
+            let change_folder_shortcut = colors.shortcuts(change_folder_shortcut_text);
             let to_change = "to change";
             let reset_folder_shortcut_text = "<Ctrl c>";
             let reset_folder_shortcut = colors.shortcuts(reset_folder_shortcut_text);
             let to_reset = "to reset";
             if max_cols
-                >= graphemes::display_width(&folder_prompt)
+                >= graphemes::display_width(folder_prompt)
                     + graphemes::display_width(&new_session_folder)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&to_change)
-                    + graphemes::display_width(&reset_folder_shortcut_text)
-                    + graphemes::display_width(&to_reset)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(to_change)
+                    + graphemes::display_width(reset_folder_shortcut_text)
+                    + graphemes::display_width(to_reset)
                     + 8
             {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} {} ({} {}, {} {})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(folder_prompt),
@@ -890,15 +884,15 @@ fn render_new_session_folder_prompt(
                     to_reset,
                 );
             } else if max_cols
-                >= graphemes::display_width(&short_folder_prompt)
+                >= graphemes::display_width(short_folder_prompt)
                     + graphemes::display_width(&new_session_folder)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&to_change)
-                    + graphemes::display_width(&reset_folder_shortcut_text)
-                    + graphemes::display_width(&to_reset)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(to_change)
+                    + graphemes::display_width(reset_folder_shortcut_text)
+                    + graphemes::display_width(to_reset)
                     + 8
             {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} {} ({} {}, {} {})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(short_folder_prompt),
@@ -909,13 +903,13 @@ fn render_new_session_folder_prompt(
                     to_reset,
                 );
             } else if max_cols
-                >= graphemes::display_width(&short_folder_prompt)
+                >= graphemes::display_width(short_folder_prompt)
                     + graphemes::display_width(&new_session_folder)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&reset_folder_shortcut_text)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(reset_folder_shortcut_text)
                     + 5
             {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} {} ({}/{})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(short_folder_prompt),
@@ -924,16 +918,16 @@ fn render_new_session_folder_prompt(
                     reset_folder_shortcut,
                 );
             } else {
-                let total_len = graphemes::display_width(&short_folder_prompt)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&reset_folder_shortcut_text)
+                let total_len = graphemes::display_width(short_folder_prompt)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(reset_folder_shortcut_text)
                     + 5;
                 let max_path_len = max_cols.saturating_sub(total_len);
                 let truncated_path = truncate_path(
                     new_session_path,
                     graphemes::display_width(&new_session_folder).saturating_sub(max_path_len),
                 );
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} {} ({}/{})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(short_folder_prompt),
@@ -951,12 +945,12 @@ fn render_new_session_folder_prompt(
             let to_set = "to set";
 
             if max_cols
-                >= graphemes::display_width(&folder_prompt)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&to_set)
+                >= graphemes::display_width(folder_prompt)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(to_set)
                     + 4
             {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} ({} {})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(folder_prompt),
@@ -964,12 +958,12 @@ fn render_new_session_folder_prompt(
                     to_set,
                 );
             } else if max_cols
-                >= graphemes::display_width(&short_folder_prompt)
-                    + graphemes::display_width(&change_folder_shortcut_text)
-                    + graphemes::display_width(&to_set)
+                >= graphemes::display_width(short_folder_prompt)
+                    + graphemes::display_width(change_folder_shortcut_text)
+                    + graphemes::display_width(to_set)
                     + 4
             {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} ({} {})",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(short_folder_prompt),
@@ -977,7 +971,7 @@ fn render_new_session_folder_prompt(
                     to_set,
                 );
             } else {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m{}{} {}",
                     format!("\u{1b}[{};{}H", y + 1, x + 1),
                     colors.session_name_prompt(short_folder_prompt),
@@ -1002,26 +996,26 @@ pub fn render_new_session_block(
         let long_instruction = "when done, blank for random";
         let new_session_name = new_session_info.name();
         if max_cols_of_new_session_block
-            > graphemes::display_width(&prompt)
-                + graphemes::display_width(&long_instruction)
-                + graphemes::display_width(&new_session_name)
+            > graphemes::display_width(prompt)
+                + graphemes::display_width(long_instruction)
+                + graphemes::display_width(new_session_name)
                 + 15
         {
-            println!(
+            zellij_tile::component_println!(
                 "\u{1b}[m{}{} {}_ ({} {})",
                 format!("\u{1b}[{};{}H", y + 1, x + 1),
                 colors.session_name_prompt(prompt),
-                colors.session_and_folder_entry(&new_session_name),
+                colors.session_and_folder_entry(new_session_name),
                 enter,
                 long_instruction,
             );
         } else {
-            let space_for_new_session_name = max_cols_of_new_session_block
-                .saturating_sub(graphemes::display_width(&prompt) + 18);
+            let space_for_new_session_name =
+                max_cols_of_new_session_block.saturating_sub(graphemes::display_width(prompt) + 18);
             let new_session_name =
-                if graphemes::display_width(&new_session_name) > space_for_new_session_name {
+                if graphemes::display_width(new_session_name) > space_for_new_session_name {
                     let truncated = graphemes::truncate_start(
-                        &new_session_name,
+                        new_session_name,
                         space_for_new_session_name.saturating_sub(1),
                         "",
                     );
@@ -1029,7 +1023,7 @@ pub fn render_new_session_block(
                 } else {
                     new_session_name.to_owned()
                 };
-            println!(
+            zellij_tile::component_println!(
                 "\u{1b}[m{}{} {}_ {}",
                 format!("\u{1b}[{};{}H", y + 1, x + 1),
                 colors.session_name_prompt(prompt),
@@ -1047,12 +1041,12 @@ pub fn render_new_session_block(
         let long_instruction = "to correct";
         let esc = colors.shortcuts("<ESC>");
         if max_cols_of_new_session_block
-            > graphemes::display_width(&prompt)
-                + graphemes::display_width(&long_instruction)
-                + graphemes::display_width(&new_session_name)
+            > graphemes::display_width(prompt)
+                + graphemes::display_width(long_instruction)
+                + graphemes::display_width(new_session_name)
                 + 15
         {
-            println!(
+            zellij_tile::component_println!(
                 "\u{1b}[m{}{}: {} ({} to correct)",
                 format!("\u{1b}[{};{}H", y + 1, x + 1),
                 colors.session_name_prompt(prompt),
@@ -1060,7 +1054,7 @@ pub fn render_new_session_block(
                 esc,
             );
         } else {
-            println!(
+            zellij_tile::component_println!(
                 "\u{1b}[m{}{}: {} {}",
                 format!("\u{1b}[{};{}H", y + 1, x + 1),
                 colors.session_name_prompt("New session name"),
@@ -1093,7 +1087,7 @@ pub fn render_layout_selection_list(
     y: usize,
 ) {
     let layout_search_term = new_session_info.layout_search_term();
-    let search_term_width = graphemes::display_width(&layout_search_term);
+    let search_term_width = graphemes::display_width(layout_search_term);
     let search_term_len = layout_search_term.chars().count();
     let layout_indication_line = if max_cols_of_new_session_block > 73 + search_term_width {
         Text::from(format!(
@@ -1113,7 +1107,7 @@ pub fn render_layout_selection_list(
         .color_range(3, 22 + search_term_len..)
     };
     print_text_with_coordinates(layout_indication_line, x, y + 1, None, None);
-    println!();
+    zellij_tile::component_println!();
     let mut table = Table::new();
     for (i, (layout_info, indices, is_selected)) in new_session_info
         .layouts_to_render(max_rows_of_new_session_block)
@@ -1132,7 +1126,7 @@ pub fn render_layout_selection_list(
                     .color_range(0, layout_name_len + 1..)
                     .color_indices(3, indices)
             } else {
-                Text::from(format!("{}", layout_name))
+                Text::from(layout_name.to_string())
                     .color_range(1, ..)
                     .color_indices(3, indices)
             };
@@ -1140,9 +1134,9 @@ pub fn render_layout_selection_list(
                 layout_cell = layout_cell.selected();
             }
             let arrow_cell = if is_selected {
-                Text::from(format!("<↓↑>")).selected().color_range(3, ..)
+                Text::from("<↓↑>".to_string()).selected().color_range(3, ..)
             } else {
-                Text::from(format!("    ")).color_range(3, ..)
+                Text::from("    ".to_string()).color_range(3, ..)
             };
             table = table.add_styled_row(vec![arrow_cell, layout_cell]);
         }
@@ -1178,8 +1172,8 @@ pub fn render_renaming_session_screen(
     .color_range(2, ..29)
     .color_range(
         3,
-        33 + graphemes::display_width(&new_session_name)
-            ..40 + graphemes::display_width(&new_session_name),
+        33 + graphemes::display_width(new_session_name)
+            ..40 + graphemes::display_width(new_session_name),
     );
     print_text_with_coordinates(text, x, y, None, None);
     if new_session_name.contains('/') {
@@ -1208,7 +1202,7 @@ pub fn render_controls_line(
     let shows_help_prefix = match active_screen {
         ActiveScreen::NewSession => {
             if max_cols >= 50 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}H\u{1b}[1mHelp: Fill in the form to start a new session."
                 );
                 true
@@ -1227,12 +1221,14 @@ pub fn render_controls_line(
             let kill_all_text = colors.bold("Kill all");
 
             if max_cols > 90 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {rename} - {rename_text}, {disconnect} - {disconnect_text}, {kill} - {kill_text}, {kill_all} - {kill_all_text}"
                 );
                 true
             } else if max_cols >= 28 {
-                print!("\u{1b}[m\u{1b}[{y};{x}H{rename}/{disconnect}/{kill}/{kill_all}");
+                zellij_tile::component_print!(
+                    "\u{1b}[m\u{1b}[{y};{x}H{rename}/{disconnect}/{kill}/{kill_all}"
+                );
                 false
             } else {
                 false
@@ -1249,12 +1245,14 @@ pub fn render_controls_line(
             let del_all_text = colors.bold("Delete all");
 
             if max_cols > 83 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {arrows} - {navigate}, {enter} - {select}, {del} - {del_text}, {del_all} - {del_all_text}"
                 );
                 true
             } else if max_cols >= 28 {
-                print!("\u{1b}[m\u{1b}[{y};{x}H{arrows}/{enter}/{del}/{del_all}");
+                zellij_tile::component_print!(
+                    "\u{1b}[m\u{1b}[{y};{x}H{arrows}/{enter}/{del}/{del_all}"
+                );
                 false
             } else {
                 false
@@ -1270,12 +1268,14 @@ pub fn render_controls_line(
             let layout = colors.shortcuts("<Ctrl l>");
             let layout_text = colors.bold("New with layout");
             if max_cols > 92 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {arrows} - {navigate}, {layout} - {layout_text}, {rename} - {rename_text}, {kill} - {kill_text}"
                 );
                 true
             } else if max_cols >= 34 {
-                print!("\u{1b}[m\u{1b}[{y};{x}H{arrows}/{layout}/{rename}/{kill}");
+                zellij_tile::component_print!(
+                    "\u{1b}[m\u{1b}[{y};{x}H{arrows}/{layout}/{rename}/{kill}"
+                );
                 false
             } else {
                 false
@@ -1295,22 +1295,24 @@ pub fn render_controls_line(
             let layout_full_text = colors.bold("New with layout");
             let layout_short_text = colors.bold("Layout");
             if max_cols > 121 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {arrows} - {navigate}, {layout} - {layout_full_text}, {rename} - {rename_text}, {disconnect} - {disconnect_full_text}, {kill} - {kill_text}"
                 );
                 true
             } else if max_cols > 105 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {arrows} - {navigate}, {layout} - {layout_short_text}, {rename} - {rename_text}, {disconnect} - {disconnect_short_text}, {kill} - {kill_text}"
                 );
                 true
             } else if max_cols > 61 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}H{arrows} - {navigate}, {layout} - {layout_short_text}, {rename}/{disconnect}/{kill}"
                 );
                 false
             } else if max_cols >= 39 {
-                print!("\u{1b}[m\u{1b}[{y};{x}H{arrows}/{layout}/{rename}/{disconnect}/{kill}");
+                zellij_tile::component_print!(
+                    "\u{1b}[m\u{1b}[{y};{x}H{arrows}/{layout}/{rename}/{disconnect}/{kill}"
+                );
                 false
             } else {
                 false
@@ -1326,17 +1328,19 @@ pub fn render_controls_line(
             let kill_text = colors.bold("Kill/Delete");
 
             if max_cols > 76 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {rename} - {rename_text}, {disconnect} - {disconnect_full_text}, {kill} - {kill_text}"
                 );
                 true
             } else if max_cols > 69 {
-                print!(
+                zellij_tile::component_print!(
                     "\u{1b}[m\u{1b}[{y};{x}HHelp: {rename} - {rename_text}, {disconnect} - {disconnect_short_text}, {kill} - {kill_text}"
                 );
                 true
             } else if max_cols >= 23 {
-                print!("\u{1b}[m\u{1b}[{y};{x}H{rename}/{disconnect}/{kill}");
+                zellij_tile::component_print!(
+                    "\u{1b}[m\u{1b}[{y};{x}H{rename}/{disconnect}/{kill}"
+                );
                 false
             } else {
                 false
@@ -1368,7 +1372,7 @@ fn format_elapsed_time(elapsed_millis: u64) -> String {
         }
     }
     if formatted_duration.is_empty() {
-        format!("just now")
+        "just now".to_string()
     } else {
         format!("{} ago", formatted_duration)
     }
@@ -1398,26 +1402,26 @@ pub fn render_unsaved_changes_line(
     let time_text = saved_text(last_saved_timestamp);
 
     // Calculate component widths
-    let shortcut_width = graphemes::display_width(&shortcut_text);
-    let separator_width = graphemes::display_width(&separator);
-    let space_width = graphemes::display_width(&space);
+    let shortcut_width = graphemes::display_width(shortcut_text);
+    let separator_width = graphemes::display_width(separator);
+    let space_width = graphemes::display_width(space);
     let time_width = graphemes::display_width(&time_text);
 
     // Calculate total widths for each display mode
     // Format: "{shortcut}{separator}{action}{space}{time}"
     let full_width = shortcut_width
         + separator_width
-        + graphemes::display_width(&full_action_text)
+        + graphemes::display_width(full_action_text)
         + space_width
         + time_width;
     let medium_width = shortcut_width
         + separator_width
-        + graphemes::display_width(&medium_action_text)
+        + graphemes::display_width(medium_action_text)
         + space_width
         + time_width;
     let short_width = shortcut_width
         + separator_width
-        + graphemes::display_width(&short_action_text)
+        + graphemes::display_width(short_action_text)
         + space_width
         + time_width;
     let minimal_width = shortcut_width + space_width + time_width;

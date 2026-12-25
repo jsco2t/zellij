@@ -177,8 +177,8 @@ plugins {
     compact-bar { path "compact-bar"; }
 }
 
-// Choose what to do when zellij receives SIGTERM, SIGINT, SIGQUIT or SIGHUP
-// eg. when terminal window with an active zellij session is closed
+// Choose what to do when tessera receives SIGTERM, SIGINT, SIGQUIT or SIGHUP
+// eg. when terminal window with an active tessera session is closed
 // Options:
 //   - detach (Default)
 //   - quit
@@ -192,7 +192,7 @@ plugins {
 //
 // simplified_ui true
 
-// Choose the path to the default shell that zellij will use for opening new panes
+// Choose the path to the default shell that tessera will use for opening new panes
 // Default: $SHELL
 //
 // default_shell "fish"
@@ -204,7 +204,7 @@ plugins {
 //
 // pane_frames true
 
-// Define color themes for Zellij
+// Define color themes for Tessera
 // For more examples, see: https://github.com/zellij-org/zellij/tree/main/example/themes
 // Once these themes are defined, one of them should to be selected in the "theme" section of this file
 //
@@ -234,7 +234,7 @@ plugins {
 //
 // default_layout "compact"
 
-// Choose the mode that zellij uses when starting up.
+// Choose the mode that tessera uses when starting up.
 // Default: normal
 //
 // default_mode "locked"
@@ -249,7 +249,7 @@ plugins {
 // mouse_mode false
 
 // Configure the scroll back buffer size
-// This is the number of display rows zellij stores for each pane in the scroll
+// This is the number of display rows tessera stores for each pane in the scroll
 // back buffer. A logical line wider than the pane occupies one row per wrap.
 // Excess rows are discarded in a FIFO fashion.
 // Valid values: positive integers
@@ -293,10 +293,10 @@ plugins {
 //
 // mirror_session true
 
-// The folder in which Zellij will look for layouts
+// The folder in which Tessera will look for layouts
 //
 // layout_dir "/path/to/my/layout_dir"
 
-// The folder in which Zellij will look for themes
+// The folder in which Tessera will look for themes
 //
 // theme_dir "/path/to/my/theme_dir"

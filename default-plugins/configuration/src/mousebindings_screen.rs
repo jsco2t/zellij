@@ -109,8 +109,7 @@ fn action_parts(action: &str) -> Option<(String, Vec<String>)> {
 pub fn is_behaviour(action: &str) -> bool {
     match action_parts(action) {
         Some((name, arguments)) => {
-            MouseBehaviour::is_behaviour_name(&name)
-                && !(name == "MovePane" && !arguments.is_empty())
+            (arguments.is_empty() || name != "MovePane") && MouseBehaviour::is_behaviour_name(&name)
         },
         None => false,
     }

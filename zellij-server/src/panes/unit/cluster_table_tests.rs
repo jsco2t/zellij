@@ -137,7 +137,7 @@ fn dropping_cells_during_thread_teardown_does_not_panic() {
     let handle = std::thread::spawn(|| {
         let _ = cluster_table::bytes();
         thread_local! {
-            static HOLDER: RefCell<Vec<TerminalCharacter>> = RefCell::new(Vec::new());
+            static HOLDER: RefCell<Vec<TerminalCharacter>> = const { RefCell::new(Vec::new()) };
         }
         HOLDER.with(|holder| {
             holder

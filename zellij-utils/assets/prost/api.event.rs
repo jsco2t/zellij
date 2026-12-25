@@ -8,7 +8,7 @@ pub struct EventNameList {
 pub struct Event {
     #[prost(enumeration = "EventType", tag = "1")]
     pub name: i32,
-    #[prost(oneof = "event::Payload", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 63, 64, 65, 66, 67")]
+    #[prost(oneof = "event::Payload", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 63, 64, 65, 66, 67, 68, 69")]
     pub payload: ::core::option::Option<event::Payload>,
 }
 /// Nested message and enum types in `Event`.
@@ -16,7 +16,7 @@ pub mod event {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Payload {
         #[prost(message, tag = "2")]
-        ModeUpdatePayload(super::ModeUpdatePayload),
+        ModeUpdatePayload(::prost::alloc::boxed::Box<super::ModeUpdatePayload>),
         #[prost(message, tag = "3")]
         TabUpdatePayload(super::TabUpdatePayload),
         #[prost(message, tag = "4")]
@@ -65,10 +65,6 @@ pub mod event {
         FailedToChangeHostFolderPayload(super::FailedToChangeHostFolderPayload),
         #[prost(message, tag = "26")]
         PastedTextPayload(super::PastedTextPayload),
-        #[prost(message, tag = "27")]
-        WebServerStatusPayload(super::WebServerStatusPayload),
-        #[prost(message, tag = "28")]
-        FailedToStartWebServerPayload(super::FailedToStartWebServerPayload),
         #[prost(message, tag = "29")]
         InterceptedKeyPayload(super::super::key::Key),
         #[prost(message, tag = "30")]
@@ -91,8 +87,6 @@ pub mod event {
         CommandChangedPayload(super::CommandChangedPayload),
         #[prost(message, tag = "40")]
         HostTerminalThemeChangedPayload(super::HostTerminalThemeChangedPayload),
-        #[prost(message, tag = "41")]
-        SoftKeyboardVisibilityChangedPayload(super::SoftKeyboardVisibilityChangedPayload),
         #[prost(message, tag = "42")]
         HintTextPayload(super::HintTextPayload),
         #[prost(message, tag = "43")]
@@ -143,6 +137,11 @@ pub mod event {
         DiagnosticsPayload(super::super::diagnostics::DiagnosticsReport),
         #[prost(message, tag = "67")]
         PluginApiTracePayload(super::super::diagnostics::ApiTraceBatch),
+        /// Native Rust metadata for matching host/plugin revisions. Missing data is unavailable.
+        #[prost(bytes, tag = "68")]
+        ResolvedKeybindsPayload(::prost::alloc::vec::Vec<u8>),
+        #[prost(double, tag = "69")]
+        ClientTimerPayload(f64),
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -525,7 +524,7 @@ pub mod context_menu_action {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
         #[prost(message, tag = "1")]
-        Plain(super::super::action::Action),
+        Plain(::prost::alloc::boxed::Box<super::super::action::Action>),
         #[prost(enumeration = "super::ClickedPaneAction", tag = "2")]
         ClickedPane(i32),
         #[prost(enumeration = "super::ClickedTabAction", tag = "3")]
@@ -622,11 +621,6 @@ pub struct HostTerminalThemeChangedPayload {
     #[prost(enumeration = "HostTerminalThemeIndication", tag = "1")]
     pub mode: i32,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SoftKeyboardVisibilityChangedPayload {
-    #[prost(bool, tag = "1")]
-    pub visible: bool,
-}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CwdChangedPayload {
     #[prost(message, optional, tag = "1")]
@@ -648,21 +642,9 @@ pub struct CommandChangedPayload {
     pub focused_client_ids: ::prost::alloc::vec::Vec<u32>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FailedToStartWebServerPayload {
-    #[prost(string, tag = "1")]
-    pub error: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PastedTextPayload {
     #[prost(string, tag = "1")]
     pub pasted_text: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct WebServerStatusPayload {
-    #[prost(enumeration = "WebServerStatusIndication", tag = "1")]
-    pub web_server_status_indication: i32,
-    #[prost(string, optional, tag = "2")]
-    pub payload: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FailedToChangeHostFolderPayload {
@@ -707,7 +689,7 @@ pub struct PaneClosedPayload {
     #[prost(message, optional, tag = "1")]
     pub pane_id: ::core::option::Option<PaneId>,
 }
-/// duplicate of plugin_command.PaneId because protobuffs don't like recursive imports
+/// Pane identity in shared session metadata.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PaneId {
     #[prost(enumeration = "PaneType", tag = "1")]
@@ -886,10 +868,6 @@ pub struct SessionManifest {
     pub available_layouts: ::prost::alloc::vec::Vec<LayoutInfo>,
     #[prost(message, repeated, tag = "7")]
     pub plugins: ::prost::alloc::vec::Vec<PluginInfo>,
-    #[prost(bool, tag = "8")]
-    pub web_clients_allowed: bool,
-    #[prost(uint32, tag = "9")]
-    pub web_client_count: u32,
     #[prost(message, repeated, tag = "10")]
     pub tab_history: ::prost::alloc::vec::Vec<ClientTabHistory>,
     #[prost(message, repeated, tag = "11")]
@@ -898,8 +876,8 @@ pub struct SessionManifest {
     pub creation_time: u64,
     #[prost(bool, tag = "13")]
     pub attention_muted: bool,
-    #[prost(bool, tag = "14")]
-    pub web_sharing_disabled: bool,
+    #[prost(string, optional, tag = "15")]
+    pub session_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClientTabHistory {
@@ -968,6 +946,7 @@ pub struct KdlErrorVariant {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SyntaxError {
 }
+#[allow(clippy::len_without_is_empty)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct KdlError {
     #[prost(string, tag = "1")]
@@ -1125,6 +1104,8 @@ pub struct TabInfo {
     pub other_focused_client_slots: ::prost::alloc::vec::Vec<u32>,
     #[prost(message, optional, tag = "21")]
     pub attention: ::core::option::Option<TabAttention>,
+    #[prost(message, optional, tag = "22")]
+    pub focused_pane: ::core::option::Option<PaneId>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ModeUpdatePayload {
@@ -1144,20 +1125,8 @@ pub struct ModeUpdatePayload {
     pub editor: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "8")]
     pub shell: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, optional, tag = "9")]
-    pub web_clients_allowed: ::core::option::Option<bool>,
-    #[prost(enumeration = "WebSharing", optional, tag = "10")]
-    pub web_sharing: ::core::option::Option<i32>,
     #[prost(bool, optional, tag = "11")]
     pub currently_marking_pane_group: ::core::option::Option<bool>,
-    #[prost(bool, optional, tag = "12")]
-    pub is_web_client: ::core::option::Option<bool>,
-    #[prost(string, optional, tag = "13")]
-    pub web_server_ip: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint32, optional, tag = "14")]
-    pub web_server_port: ::core::option::Option<u32>,
-    #[prost(bool, optional, tag = "15")]
-    pub web_server_capability: ::core::option::Option<bool>,
     #[prost(enumeration = "PaneFrameStyle", optional, tag = "16")]
     pub pane_frame_style: ::core::option::Option<i32>,
     #[prost(bool, optional, tag = "17")]
@@ -1529,9 +1498,7 @@ pub enum EventType {
     FailedToChangeHostFolder = 28,
     PastedText = 29,
     ConfigWasWrittenToDisk = 30,
-    WebServerStatus = 31,
     BeforeClose = 32,
-    FailedToStartWebServer = 34,
     InterceptedKeyPress = 35,
     PaneRenderReport = 36,
     UserAction = 37,
@@ -1543,7 +1510,6 @@ pub enum EventType {
     InitialKeybinds = 44,
     CommandChanged = 45,
     HostTerminalThemeChanged = 46,
-    SoftKeyboardVisibilityChanged = 47,
     HintText = 48,
     ActivePaneScroll = 49,
     NestedSessionModeUpdate = 50,
@@ -1571,6 +1537,8 @@ pub enum EventType {
     RemoteConnectionsUpdate = 73,
     Diagnostics = 74,
     PluginApiTrace = 75,
+    ResolvedKeybinds = 76,
+    ClientTimer = 77,
 }
 impl EventType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1610,9 +1578,7 @@ impl EventType {
             Self::FailedToChangeHostFolder => "FailedToChangeHostFolder",
             Self::PastedText => "PastedText",
             Self::ConfigWasWrittenToDisk => "ConfigWasWrittenToDisk",
-            Self::WebServerStatus => "WebServerStatus",
             Self::BeforeClose => "BeforeClose",
-            Self::FailedToStartWebServer => "FailedToStartWebServer",
             Self::InterceptedKeyPress => "InterceptedKeyPress",
             Self::PaneRenderReport => "PaneRenderReport",
             Self::UserAction => "UserAction",
@@ -1624,7 +1590,6 @@ impl EventType {
             Self::InitialKeybinds => "InitialKeybinds",
             Self::CommandChanged => "CommandChanged",
             Self::HostTerminalThemeChanged => "HostTerminalThemeChanged",
-            Self::SoftKeyboardVisibilityChanged => "SoftKeyboardVisibilityChanged",
             Self::HintText => "HintText",
             Self::ActivePaneScroll => "ActivePaneScroll",
             Self::NestedSessionModeUpdate => "NestedSessionModeUpdate",
@@ -1652,6 +1617,8 @@ impl EventType {
             Self::RemoteConnectionsUpdate => "RemoteConnectionsUpdate",
             Self::Diagnostics => "Diagnostics",
             Self::PluginApiTrace => "PluginApiTrace",
+            Self::ResolvedKeybinds => "ResolvedKeybinds",
+            Self::ClientTimer => "ClientTimer",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1688,9 +1655,7 @@ impl EventType {
             "FailedToChangeHostFolder" => Some(Self::FailedToChangeHostFolder),
             "PastedText" => Some(Self::PastedText),
             "ConfigWasWrittenToDisk" => Some(Self::ConfigWasWrittenToDisk),
-            "WebServerStatus" => Some(Self::WebServerStatus),
             "BeforeClose" => Some(Self::BeforeClose),
-            "FailedToStartWebServer" => Some(Self::FailedToStartWebServer),
             "InterceptedKeyPress" => Some(Self::InterceptedKeyPress),
             "PaneRenderReport" => Some(Self::PaneRenderReport),
             "UserAction" => Some(Self::UserAction),
@@ -1702,7 +1667,6 @@ impl EventType {
             "InitialKeybinds" => Some(Self::InitialKeybinds),
             "CommandChanged" => Some(Self::CommandChanged),
             "HostTerminalThemeChanged" => Some(Self::HostTerminalThemeChanged),
-            "SoftKeyboardVisibilityChanged" => Some(Self::SoftKeyboardVisibilityChanged),
             "HintText" => Some(Self::HintText),
             "ActivePaneScroll" => Some(Self::ActivePaneScroll),
             "NestedSessionModeUpdate" => Some(Self::NestedSessionModeUpdate),
@@ -1730,6 +1694,8 @@ impl EventType {
             "RemoteConnectionsUpdate" => Some(Self::RemoteConnectionsUpdate),
             "Diagnostics" => Some(Self::Diagnostics),
             "PluginApiTrace" => Some(Self::PluginApiTrace),
+            "ResolvedKeybinds" => Some(Self::ResolvedKeybinds),
+            "ClientTimer" => Some(Self::ClientTimer),
             _ => None,
         }
     }
@@ -1976,36 +1942,7 @@ impl HostTerminalThemeIndication {
         }
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum WebServerStatusIndication {
-    Online = 0,
-    Offline = 1,
-    DifferentVersion = 2,
-}
-impl WebServerStatusIndication {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Online => "Online",
-            Self::Offline => "Offline",
-            Self::DifferentVersion => "DifferentVersion",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "Online" => Some(Self::Online),
-            "Offline" => Some(Self::Offline),
-            "DifferentVersion" => Some(Self::DifferentVersion),
-            _ => None,
-        }
-    }
-}
-/// duplicate of plugin_command.PaneType because protobuffs don't like recursive imports
+/// Pane kind in shared session metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum PaneType {
@@ -2107,35 +2044,6 @@ impl MouseEventName {
             "MouseScrollLeft" => Some(Self::MouseScrollLeft),
             "MouseScrollRight" => Some(Self::MouseScrollRight),
             "MouseDoubleClick" => Some(Self::MouseDoubleClick),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum WebSharing {
-    On = 0,
-    Off = 1,
-    Disabled = 2,
-}
-impl WebSharing {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::On => "On",
-            Self::Off => "Off",
-            Self::Disabled => "Disabled",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "On" => Some(Self::On),
-            "Off" => Some(Self::Off),
-            "Disabled" => Some(Self::Disabled),
             _ => None,
         }
     }

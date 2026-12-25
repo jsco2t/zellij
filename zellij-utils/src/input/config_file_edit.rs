@@ -306,7 +306,7 @@ pub fn rebased_list<T: Clone, K: PartialEq>(
 pub enum SaveOutcome {
     Written {
         file_contents: Option<String>,
-        saved_config: Config,
+        saved_config: Box<Config>,
         changed_outside: bool,
     },
     ChangedOutside,
@@ -1155,7 +1155,7 @@ fn settle_key(
     write_mode_statement(keybinds_children(node), keybinds_indent, mode, key, wanted);
 }
 
-fn keybinds_block<'a>(document: &'a mut KdlDocument) -> (&'a mut KdlNode, Option<String>) {
+fn keybinds_block(document: &mut KdlDocument) -> (&mut KdlNode, Option<String>) {
     let position = match document
         .nodes()
         .iter()
@@ -1373,7 +1373,7 @@ fn rebuild_children<T: PartialEq>(
     read_node: impl Fn(&KdlNode) -> Option<T>,
     make_node: impl Fn(&T) -> Option<KdlNode>,
 ) {
-    let current: Vec<Option<T>> = block.nodes().iter().map(|node| read_node(node)).collect();
+    let current: Vec<Option<T>> = block.nodes().iter().map(read_node).collect();
     let matches = current.len() == base.len()
         && current
             .iter()
@@ -1903,10 +1903,8 @@ fn desired_menu_statements(
                 Some(None)
             } else if let Some(label) = previous {
                 Some(Some(MenuPlacement::After(label)))
-            } else if let Some(label) = next {
-                Some(Some(MenuPlacement::Before(label)))
             } else {
-                None
+                next.map(|label| Some(MenuPlacement::Before(label)))
             };
             if let Some(placement) = placement {
                 ordered.push(MenuStatement::Entry {
@@ -2482,7 +2480,7 @@ fn block_edit_reads_back(
     } else {
         Err(format!(
             "{:?} reads back differently",
-            edited_settings(&[edit.clone()])
+            edited_settings(std::slice::from_ref(edit))
         ))
     }
 }
@@ -2522,7 +2520,7 @@ fn copy_block_edit(new_saved: &mut Config, runtime: &Config, edit: &ConfigEdit) 
         },
         ConfigEdit::Theme { name, .. } | ConfigEdit::ThemeColours { name, .. } => {
             match runtime.themes.get_theme(name) {
-                Some(theme) => new_saved.themes.insert(name.clone(), theme.clone()),
+                Some(theme) => new_saved.themes.insert(name.clone(), *theme),
                 None => {
                     new_saved.themes.remove(name);
                 },
@@ -2772,7 +2770,7 @@ pub fn save_config_in_place(
     if edits.is_empty() {
         return SaveOutcome::Written {
             file_contents: current,
-            saved_config: saved.clone(),
+            saved_config: Box::new(saved.clone()),
             changed_outside,
         };
     }
@@ -2830,7 +2828,7 @@ pub fn save_config_in_place(
     }
     SaveOutcome::Written {
         file_contents: Some(new_contents),
-        saved_config: saved_config_after_edits(saved, &expected, &edits),
+        saved_config: Box::new(saved_config_after_edits(saved, &expected, &edits)),
         changed_outside,
     }
 }

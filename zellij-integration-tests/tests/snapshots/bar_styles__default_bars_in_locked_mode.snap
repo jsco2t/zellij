@@ -2,8 +2,8 @@
 source: zellij-integration-tests/tests/bar_styles.rs
 expression: first_and_last_rows(&grid_snapshot)
 ---
- 0 │ Zellij (bars)  Tab #1  +                                                                                                                                   │
-   │aaaaaaaaaaaaaaabbbbbbbbbcddddeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 0 │ Tessera (bars)  Tab #1  +                                                                                                                                  │
+   │aaaaaaaaaaaaaaaabbbbbbbbbcddddefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
  1 │ Ctrl + <g> LOCK                                                                                                                                             │
    │aaaaaaagbbbhbbbbbbbcaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaf│
 

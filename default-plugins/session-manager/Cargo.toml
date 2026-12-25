@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "session-manager"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -10,3 +12,6 @@ fuzzy-matcher = { workspace = true }
 unicode-width = { workspace = true }
 humantime = { workspace = true }
 uuid = { workspace = true }
+
+[lib]
+path = "src/main.rs"

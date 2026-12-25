@@ -1,25 +1,23 @@
 use super::PluginId;
 use crate::background_jobs::BackgroundJob;
 use crate::plugins::api_trace::CallKind;
-use crate::plugins::pipes::{pipes_to_block_or_unblock, PipeStateChange};
-use crate::plugins::plugin_loader::PluginLoader;
-use crate::plugins::plugin_map::{PluginMap, RunningPlugin, SharedSlot, Subscriptions};
-use crate::plugins::plugin_worker::MessageToWorker;
-use crate::plugins::wasm_bridge::{
+use crate::plugins::native_bridge::{
     check_event_permission, handle_plugin_loading_failure, handle_plugin_successful_loading,
-    show_plugin_crash, subscription_event_type, took_reported_panic, LoadingContext, PluginCache,
+    show_plugin_crash, subscription_event_type, took_reported_panic, LoadingContext,
     PluginRenderAsset,
 };
-use crate::plugins::zellij_exports::{wasi_read_bytes, wasi_read_string, wasi_write_object};
+use crate::plugins::pipes::{pipes_to_block_or_unblock, PipeStateChange};
+use crate::plugins::plugin_loader::PluginLoader;
+use crate::plugins::plugin_map::{PluginMap, RunningPlugin, SharedSlot};
+use crate::plugins::plugin_worker::MessageToWorker;
 use crate::plugins::PluginInstruction;
 use crate::screen::ScreenInstruction;
 use crate::ui::loading_indication::LoadingIndication;
 use crate::{thread_bus::ThreadSenders, ClientId, SharedKeybinds};
-use prost::Message;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use wasmi::Engine;
+use zellij_utils::components::Callback;
 use zellij_utils::data::KeybindsVec;
 use zellij_utils::data::{
     Event, EventContext, EventType, PermissionStatus, PipeMessage, PipeSource, RenderResponse, Slot,
@@ -27,82 +25,12 @@ use zellij_utils::data::{
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::command::TerminalAction;
 use zellij_utils::input::layout::RunPluginLocation;
-use zellij_utils::plugin_api::pipe_message::ProtobufPipeMessage;
-use zellij_utils::plugin_api::shared_plugin::{
-    ProtobufEventContext, ProtobufRenderRequest, ProtobufSlot,
-};
 
 pub const SHARED_PIPE_CLIENT: ClientId = ClientId::MAX;
-pub const SHARED_MARKER_EXPORT: &str = "zellij_shared_plugin";
 
 pub type SharedKey = (RunPluginLocation, Option<String>);
 
 pub type SharedEventBatchEntry = (Event, EventContext, Option<SharedKeybinds>);
-
-fn read_leb_u32(bytes: &[u8], position: &mut usize) -> Option<u32> {
-    let mut result: u32 = 0;
-    let mut shift = 0;
-    loop {
-        let byte = *bytes.get(*position)?;
-        *position += 1;
-        result |= ((byte & 0x7f) as u32).checked_shl(shift)?;
-        if byte & 0x80 == 0 {
-            return Some(result);
-        }
-        shift += 7;
-        if shift > 28 {
-            return None;
-        }
-    }
-}
-
-pub fn wasm_module_exports_function(bytes: &[u8], name: &str) -> bool {
-    if bytes.len() < 8 || &bytes[0..4] != b"\0asm" {
-        return false;
-    }
-    let mut position = 8;
-    while position < bytes.len() {
-        let section_id = bytes[position];
-        position += 1;
-        let Some(section_size) = read_leb_u32(bytes, &mut position) else {
-            return false;
-        };
-        let section_end = position + section_size as usize;
-        if section_end > bytes.len() {
-            return false;
-        }
-        if section_id == 7 {
-            let mut cursor = position;
-            let Some(count) = read_leb_u32(bytes, &mut cursor) else {
-                return false;
-            };
-            for _ in 0..count {
-                let Some(name_len) = read_leb_u32(bytes, &mut cursor) else {
-                    return false;
-                };
-                let name_end = cursor + name_len as usize;
-                if name_end > section_end {
-                    return false;
-                }
-                let export_name = &bytes[cursor..name_end];
-                cursor = name_end;
-                let Some(kind) = bytes.get(cursor).copied() else {
-                    return false;
-                };
-                cursor += 1;
-                if read_leb_u32(bytes, &mut cursor).is_none() {
-                    return false;
-                }
-                if kind == 0 && export_name == name.as_bytes() {
-                    return true;
-                }
-            }
-            return false;
-        }
-        position = section_end;
-    }
-    false
-}
 
 fn set_call_context(
     running_plugin: &mut RunningPlugin,
@@ -110,7 +38,7 @@ fn set_call_context(
     client_id: Option<ClientId>,
     self_commands_allowed: bool,
 ) {
-    if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+    if let Some(shared) = running_plugin.context.env_mut().shared.as_mut() {
         shared.current_slot = slot_id;
         shared.current_client = client_id;
         shared.self_commands_allowed = self_commands_allowed;
@@ -121,37 +49,10 @@ fn clear_call_context(running_plugin: &mut RunningPlugin) {
     set_call_context(running_plugin, None, None, false);
 }
 
-fn call_with_i32(running_plugin: &mut RunningPlugin, name: &str, value: i32) -> Result<()> {
-    let instance = running_plugin.instance.clone();
-    instance
-        .get_typed_func::<i32, ()>(&mut running_plugin.store, name)
-        .and_then(|function| function.call(&mut running_plugin.store, value))
-        .map_err(|e| anyhow!(e))
-        .with_context(|| format!("failed to call {} on shared plugin", name))
-}
-
-fn call_without_args(running_plugin: &mut RunningPlugin, name: &str) -> Result<()> {
-    let instance = running_plugin.instance.clone();
-    instance
-        .get_typed_func::<(), ()>(&mut running_plugin.store, name)
-        .and_then(|function| function.call(&mut running_plugin.store, ()))
-        .map_err(|e| anyhow!(e))
-        .with_context(|| format!("failed to call {} on shared plugin", name))
-}
-
-fn call_returning_i32(running_plugin: &mut RunningPlugin, name: &str) -> Result<i32> {
-    let instance = running_plugin.instance.clone();
-    instance
-        .get_typed_func::<(), i32>(&mut running_plugin.store, name)
-        .and_then(|function| function.call(&mut running_plugin.store, ()))
-        .map_err(|e| anyhow!(e))
-        .with_context(|| format!("failed to call {} on shared plugin", name))
-}
-
 pub fn pane_slot_ids(running_plugin: &RunningPlugin) -> Vec<PluginId> {
     running_plugin
-        .store
-        .data()
+        .context
+        .env()
         .shared
         .as_ref()
         .map(|shared| shared.pane_slot_ids())
@@ -163,8 +64,8 @@ pub fn call_client_connected(
     client_id: ClientId,
 ) -> Result<()> {
     let is_new = running_plugin
-        .store
-        .data_mut()
+        .context
+        .env_mut()
         .shared
         .as_mut()
         .map(|shared| shared.clients.insert(client_id))
@@ -173,7 +74,9 @@ pub fn call_client_connected(
         return Ok(());
     }
     set_call_context(running_plugin, None, Some(client_id), false);
-    let result = call_with_i32(running_plugin, "client_connected", client_id as i32);
+    let result = running_plugin
+        .invoke(Callback::ClientConnected(client_id))
+        .map(|_| ());
     clear_call_context(running_plugin);
     result
 }
@@ -183,8 +86,8 @@ pub fn call_client_disconnected(
     client_id: ClientId,
 ) -> Result<()> {
     let was_connected = running_plugin
-        .store
-        .data_mut()
+        .context
+        .env_mut()
         .shared
         .as_mut()
         .map(|shared| {
@@ -198,7 +101,9 @@ pub fn call_client_disconnected(
     if !was_connected {
         return Ok(());
     }
-    call_with_i32(running_plugin, "client_disconnected", client_id as i32)
+    running_plugin
+        .invoke(Callback::ClientDisconnected(client_id))
+        .map(|_| ())
 }
 
 pub fn call_slot_added(
@@ -206,24 +111,22 @@ pub fn call_slot_added(
     slot_id: PluginId,
     slot: SharedSlot,
 ) -> Result<()> {
-    if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+    if let Some(shared) = running_plugin.context.env_mut().shared.as_mut() {
         shared.slots.insert(slot_id, slot.clone());
     }
-    let protobuf_slot: ProtobufSlot = Slot {
+    let slot = Slot {
         id: slot_id,
         kind: slot.kind,
         configuration: slot.configuration,
-    }
-    .into();
-    wasi_write_object(running_plugin.store.data(), &protobuf_slot.encode_to_vec())?;
+    };
     set_call_context(running_plugin, Some(slot_id), None, true);
-    let result = call_without_args(running_plugin, "slot_added");
+    let result = running_plugin.invoke(Callback::SlotAdded(slot)).map(|_| ());
     clear_call_context(running_plugin);
     result
 }
 
 pub fn call_slot_removed(running_plugin: &mut RunningPlugin, slot_id: PluginId) -> Result<bool> {
-    let slots_left = match running_plugin.store.data_mut().shared.as_mut() {
+    let slots_left = match running_plugin.context.env_mut().shared.as_mut() {
         Some(shared) => {
             if shared.slots.remove(&slot_id).is_none() {
                 return Ok(!shared.slots.is_empty());
@@ -235,53 +138,21 @@ pub fn call_slot_removed(running_plugin: &mut RunningPlugin, slot_id: PluginId) 
         },
         None => false,
     };
-    call_with_i32(running_plugin, "slot_removed", slot_id as i32)?;
+    running_plugin.invoke(Callback::SlotRemoved(slot_id))?;
     Ok(slots_left)
 }
 
-fn read_render_request(running_plugin: &RunningPlugin) -> RenderResponse {
-    match wasi_read_bytes(running_plugin.store.data())
-        .and_then(|bytes| ProtobufRenderRequest::decode(bytes.as_slice()).map_err(|e| anyhow!(e)))
-    {
-        Ok(request) => RenderResponse::from(request),
-        Err(e) => {
-            log::error!("Failed to read render request from shared plugin: {:?}", e);
-            RenderResponse::All
-        },
-    }
-}
-
-fn render_from_return_value(running_plugin: &RunningPlugin, value: i32) -> RenderResponse {
-    match value {
-        0 => RenderResponse::Nothing,
-        1 => RenderResponse::All,
-        _ => read_render_request(running_plugin),
-    }
-}
-
-/// `None` when the plugin can't read the event, such as an action with no
-/// plugin form: it never got it.
 pub fn call_update(
     running_plugin: &mut RunningPlugin,
     event: &Event,
     keybinds: Option<&KeybindsVec>,
     context: EventContext,
 ) -> Result<Option<RenderResponse>> {
-    let protobuf_context: ProtobufEventContext = context.into();
-    let Some(protobuf_event) = super::wasm_bridge::event_for_plugin(event.clone(), keybinds)
-        .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?
-    else {
-        return Ok(None);
-    };
-    wasi_write_object(
-        running_plugin.store.data(),
-        &protobuf_context.encode_to_vec(),
-    )?;
-    wasi_write_object(running_plugin.store.data(), &protobuf_event.encode_to_vec())?;
+    let event = super::native_bridge::event_for_plugin(event.clone(), keybinds);
     set_call_context(running_plugin, context.slot_id, context.client_id, false);
-    let result = call_returning_i32(running_plugin, "shared_update");
+    let result = running_plugin.invoke(Callback::Update(Box::new(event), context));
     clear_call_context(running_plugin);
-    Ok(Some(render_from_return_value(running_plugin, result?)))
+    result.map(|(render, _)| Some(render))
 }
 
 pub fn call_pipe(
@@ -289,34 +160,24 @@ pub fn call_pipe(
     pipe_message: &PipeMessage,
     context: EventContext,
 ) -> Result<RenderResponse> {
-    let protobuf_context: ProtobufEventContext = context.into();
-    let protobuf_pipe_message: ProtobufPipeMessage = pipe_message
-        .clone()
-        .try_into()
-        .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?;
-    wasi_write_object(
-        running_plugin.store.data(),
-        &protobuf_context.encode_to_vec(),
-    )?;
-    wasi_write_object(
-        running_plugin.store.data(),
-        &protobuf_pipe_message.encode_to_vec(),
-    )?;
     set_call_context(running_plugin, context.slot_id, context.client_id, false);
-    let result = call_returning_i32(running_plugin, "shared_pipe");
+    let result = running_plugin.invoke(Callback::Pipe(pipe_message.clone(), context));
     clear_call_context(running_plugin);
-    Ok(render_from_return_value(running_plugin, result?))
+    result.map(|(render, _)| render)
 }
 
 pub fn render_targets(
     running_plugin: &mut RunningPlugin,
     targets: &[(PluginId, ClientId)],
 ) -> Result<Vec<PluginRenderAsset>> {
+    if !running_plugin.lifetime.is_active() {
+        return Ok(vec![]);
+    }
     let mut assets = vec![];
     for (slot_id, client_id) in targets {
         let size = running_plugin
-            .store
-            .data()
+            .context
+            .env()
             .shared
             .as_ref()
             .and_then(|shared| shared.renderable_slot(*slot_id));
@@ -324,29 +185,14 @@ pub fn render_targets(
             continue;
         };
         set_call_context(running_plugin, Some(*slot_id), Some(*client_id), true);
-        let instance = running_plugin.instance.clone();
-        let result = instance
-            .get_typed_func::<(i32, i32, i32, i32), ()>(&mut running_plugin.store, "shared_render")
-            .and_then(|render| {
-                render.call(
-                    &mut running_plugin.store,
-                    (
-                        rows as i32,
-                        columns as i32,
-                        *slot_id as i32,
-                        *client_id as i32,
-                    ),
-                )
-            })
-            .map_err(|e| anyhow!(e));
+        let result = running_plugin.render(rows, columns, *slot_id, *client_id);
         clear_call_context(running_plugin);
-        result.with_context(|| format!("failed to render shared plugin slot {}", slot_id))?;
-        let rendered = wasi_read_string(running_plugin.store.data())?;
-        assets.push(PluginRenderAsset::new(
-            *slot_id,
-            *client_id,
-            rendered.into_bytes(),
-        ));
+        let rendered =
+            result.with_context(|| format!("failed to render shared plugin slot {}", slot_id))?;
+        if !running_plugin.lifetime.is_active() {
+            return Ok(vec![]);
+        }
+        assets.push(PluginRenderAsset::new(*slot_id, *client_id, rendered));
     }
     Ok(assets)
 }
@@ -356,8 +202,8 @@ fn targets_for(
     render: &RenderResponse,
 ) -> Vec<(PluginId, ClientId)> {
     running_plugin
-        .store
-        .data()
+        .context
+        .env()
         .shared
         .as_ref()
         .map(|shared| shared.render_targets(render))
@@ -393,7 +239,7 @@ fn report_instance_error(
     running_plugin: &RunningPlugin,
     error: anyhow::Error,
 ) {
-    let instance_id = running_plugin.store.data().plugin_id;
+    let instance_id = running_plugin.context.env().plugin_id;
     let _ = senders.send_to_plugin(PluginInstruction::UnregisterSettingsEntry(instance_id));
     report_crash(
         senders,
@@ -459,7 +305,7 @@ fn release_pipe(senders: &ThreadSenders, instance_id: PluginId, pipe_message: &P
 fn lookup(
     plugin_map: &Arc<Mutex<PluginMap>>,
     instance_id: PluginId,
-) -> Option<(Arc<Mutex<RunningPlugin>>, Arc<Mutex<Subscriptions>>)> {
+) -> Option<crate::plugins::plugin_map::RunningPluginAndSubscriptions> {
     plugin_map
         .lock()
         .unwrap()
@@ -478,20 +324,28 @@ pub fn apply_events_job(
     plugin_map: Arc<Mutex<PluginMap>>,
     instance_id: PluginId,
     events: Vec<SharedEventBatchEntry>,
+    expected_lifetime: Option<super::ComponentLifetime>,
 ) {
     let Some((running_plugin, subscriptions)) = lookup(&plugin_map, instance_id) else {
         return;
     };
     let subscriptions = subscriptions.lock().unwrap().clone();
     let mut running_plugin = running_plugin.lock().unwrap();
+    if !running_plugin.lifetime.is_active()
+        || expected_lifetime
+            .as_ref()
+            .is_some_and(|expected| !expected.same_instance(&running_plugin.lifetime))
+    {
+        return;
+    }
     let mut render = RenderResponse::Nothing;
     let strip_keybinds = subscriptions.contains(&EventType::InitialKeybinds);
     // While the API trace runs, it tallies the events each plugin receives
     // and the time they cost it.
     let counter = {
-        let api_trace = &running_plugin.store.data().api_trace;
+        let api_trace = &running_plugin.context.env().api_trace;
         api_trace
-            .counts_events_of(running_plugin.store.data().plugin_id)
+            .counts_events_of(running_plugin.context.env().plugin_id)
             .then(|| api_trace.clone())
     };
     for (mut event, context, mut keybinds) in events {
@@ -499,9 +353,9 @@ pub fn apply_events_job(
             continue;
         };
         // The trace reader that is a shared plugin is its one instance.
-        if super::wasm_bridge::drops_stale_diagnostics(
+        if super::native_bridge::drops_stale_diagnostics(
             &event,
-            &running_plugin.store.data().api_trace,
+            &running_plugin.context.env().api_trace,
             (instance_id, None),
         ) {
             continue;
@@ -517,7 +371,7 @@ pub fn apply_events_job(
             continue;
         }
         if is_deduplicated_event(event_type) {
-            if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+            if let Some(shared) = running_plugin.context.env_mut().shared.as_mut() {
                 let key = (event_type, context.client_id);
                 let already_delivered = shared
                     .last_events
@@ -534,7 +388,7 @@ pub fn apply_events_job(
                     .insert(key, (event.clone(), keybinds.clone()));
             }
         }
-        match check_event_permission(running_plugin.store.data(), &event) {
+        match check_event_permission(running_plugin.context.env(), &event) {
             (PermissionStatus::Granted, _) => {},
             (PermissionStatus::Denied, permission) => {
                 log::error!(
@@ -549,7 +403,7 @@ pub fn apply_events_job(
             },
         }
         let mut event = event.clone();
-        super::wasm_bridge::redact_event_for_plugin(running_plugin.store.data(), &mut event);
+        super::native_bridge::redact_event_for_plugin(running_plugin.context.env(), &mut event);
         let traced_update = counter
             .as_ref()
             .map(|counter| counter.start_call(instance_id, CallKind::Update));
@@ -723,8 +577,8 @@ fn tear_down_instance(
     }
     if running_plugin.intercepting_key_presses() {
         let clients: Vec<ClientId> = running_plugin
-            .store
-            .data()
+            .context
+            .env()
             .shared
             .as_ref()
             .map(|shared| shared.clients.iter().copied().collect())
@@ -733,7 +587,7 @@ fn tear_down_instance(
             let _ = senders.send_to_screen(ScreenInstruction::ClearKeyPressesIntercepts(client_id));
         }
     }
-    let data_dir = running_plugin.store.data().plugin_own_data_dir.clone();
+    let data_dir = running_plugin.context.env().plugin_own_data_dir.clone();
     if let Err(e) = std::fs::remove_dir_all(&data_dir) {
         log::error!("Failed to remove data dir for shared plugin: {:?}", e);
     }
@@ -779,7 +633,7 @@ pub fn resize_job(
         return;
     };
     let mut running_plugin = running_plugin.lock().unwrap();
-    let changed = match running_plugin.store.data_mut().shared.as_mut() {
+    let changed = match running_plugin.context.env_mut().shared.as_mut() {
         Some(shared) => match shared.slots.get_mut(&slot_id) {
             Some(slot) => {
                 let changed = slot.rows != rows || slot.columns != columns;
@@ -802,28 +656,61 @@ pub fn resize_job(
     }
 }
 
+fn visibility_changes(
+    before: &HashSet<(PluginId, ClientId)>,
+    after: &HashSet<(PluginId, ClientId)>,
+) -> Vec<((PluginId, ClientId), bool)> {
+    before
+        .difference(after)
+        .map(|target| (*target, false))
+        .chain(after.difference(before).map(|target| (*target, true)))
+        .collect()
+}
+
 pub fn visibility_job(
     senders: ThreadSenders,
     plugin_map: Arc<Mutex<PluginMap>>,
     instance_id: PluginId,
     visible_slots: HashMap<ClientId, HashSet<PluginId>>,
 ) {
-    let Some((running_plugin, _subscriptions)) = lookup(&plugin_map, instance_id) else {
+    let Some((running_plugin, subscriptions)) = lookup(&plugin_map, instance_id) else {
         return;
     };
+    let observes_visibility = subscriptions.lock().unwrap().contains(&EventType::Visible);
     let mut running_plugin = running_plugin.lock().unwrap();
     let before: HashSet<(PluginId, ClientId)> = targets_for(&running_plugin, &RenderResponse::All)
         .into_iter()
         .collect();
-    if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+    if let Some(shared) = running_plugin.context.env_mut().shared.as_mut() {
         shared.visible_slots = visible_slots;
     }
-    let newly_visible: Vec<(PluginId, ClientId)> =
-        targets_for(&running_plugin, &RenderResponse::All)
-            .into_iter()
-            .filter(|target| !before.contains(target))
-            .collect();
-    if let Err(e) = render_and_send(&senders, &mut running_plugin, newly_visible) {
+    let after: HashSet<_> = targets_for(&running_plugin, &RenderResponse::All)
+        .into_iter()
+        .collect();
+    let mut render = RenderResponse::Nothing;
+    if observes_visibility {
+        for ((slot_id, client_id), visible) in visibility_changes(&before, &after) {
+            match call_update(
+                &mut running_plugin,
+                &Event::Visible(visible),
+                None,
+                EventContext {
+                    slot_id: Some(slot_id),
+                    client_id: Some(client_id),
+                },
+            ) {
+                Ok(Some(requested)) => render = render.merge(requested),
+                Ok(None) => {},
+                Err(e) => {
+                    report_instance_error(&senders, &running_plugin, e);
+                    return;
+                },
+            }
+        }
+    }
+    let mut targets: HashSet<_> = targets_for(&running_plugin, &render).into_iter().collect();
+    targets.extend(after.difference(&before).copied());
+    if let Err(e) = render_and_send(&senders, &mut running_plugin, targets.into_iter().collect()) {
         report_instance_error(&senders, &running_plugin, e);
     }
 }
@@ -846,8 +733,7 @@ pub fn start_instance_job(
     senders: ThreadSenders,
     plugin_map: Arc<Mutex<PluginMap>>,
     connected_clients: Arc<Mutex<Vec<ClientId>>>,
-    plugin_cache: PluginCache,
-    engine: Engine,
+
     loading_context: LoadingContext,
     skip_cache: bool,
     instance_id: PluginId,
@@ -861,7 +747,7 @@ pub fn start_instance_job(
                 drop(worker_sender.send(MessageToWorker::Exit));
             }
             let running_plugin = running_plugin.lock().unwrap();
-            match running_plugin.store.data().shared.as_ref() {
+            match running_plugin.context.env().shared.as_ref() {
                 Some(shared) => {
                     for (slot_id, slot) in shared.slots.iter() {
                         initial_slots
@@ -881,8 +767,6 @@ pub fn start_instance_job(
             skip_cache,
             loading_context,
             senders.clone(),
-            engine,
-            plugin_cache,
             &mut plugin_map,
             connected_clients.clone(),
         )
@@ -905,7 +789,7 @@ pub fn start_instance_job(
         },
     };
     let mut running_plugin = running_plugin.lock().unwrap();
-    if let Some(shared) = running_plugin.store.data_mut().shared.as_mut() {
+    if let Some(shared) = running_plugin.context.env_mut().shared.as_mut() {
         shared.visible_slots = previous_visible_slots;
     }
     let clients: Vec<ClientId> = connected_clients.lock().unwrap().iter().copied().collect();
@@ -944,33 +828,20 @@ pub fn start_instance_job(
 mod tests {
     use super::*;
 
-    fn module_with_exports(names: &[&str]) -> Vec<u8> {
-        let mut section = vec![names.len() as u8];
-        for name in names {
-            section.push(name.len() as u8);
-            section.extend_from_slice(name.as_bytes());
-            section.push(0);
-            section.push(0);
-        }
-        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-        bytes.push(1);
-        bytes.push(0);
-        bytes.push(7);
-        bytes.push(section.len() as u8);
-        bytes.extend(section);
-        bytes
-    }
-
     #[test]
-    fn detects_shared_marker_export() {
-        let bytes = module_with_exports(&["load", SHARED_MARKER_EXPORT]);
-        assert!(wasm_module_exports_function(&bytes, SHARED_MARKER_EXPORT));
-    }
-
-    #[test]
-    fn legacy_module_is_not_shared() {
-        let bytes = module_with_exports(&["load", "update", "render"]);
-        assert!(!wasm_module_exports_function(&bytes, SHARED_MARKER_EXPORT));
+    fn shared_visibility_notifies_hidden_and_restored_clients_once() {
+        let before = [(1, 1), (1, 2), (2, 1)].into_iter().collect();
+        let after = [(1, 2), (2, 2)].into_iter().collect();
+        let changes: std::collections::BTreeSet<_> =
+            visibility_changes(&before, &after).into_iter().collect();
+        assert_eq!(
+            changes,
+            [((1, 1), false), ((2, 1), false), ((2, 2), true)]
+                .into_iter()
+                .collect()
+        );
+        assert!(visibility_changes(&after, &after).is_empty());
+        assert_eq!(visibility_changes(&after, &HashSet::new()).len(), 2);
     }
 
     #[test]
@@ -994,7 +865,7 @@ mod tests {
                 &senders,
                 3,
                 pane_slots.clone(),
-                anyhow!("wasm trap"),
+                anyhow!("native callback panic"),
                 panic_reported,
             );
             let recorded: Vec<PluginId> = plugin_receiver
@@ -1018,13 +889,5 @@ mod tests {
                 .collect();
             assert_eq!(shown, pane_slots);
         }
-    }
-
-    #[test]
-    fn garbage_is_not_shared() {
-        assert!(!wasm_module_exports_function(
-            b"not a wasm module",
-            SHARED_MARKER_EXPORT
-        ));
     }
 }

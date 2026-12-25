@@ -88,11 +88,13 @@ fn close_host_terminal(options: Options) -> (Vec<Action>, Vec<ClientInstruction>
         move || {
             input_loop(
                 os_api,
-                Config::default(),
-                options,
+                crate::input_handler::InputHandlerSettings {
+                    config: Config::default(),
+                    options,
+                    mode: InputMode::Normal,
+                },
                 CommandIsExecuting::new(),
                 SenderWithContext::new(send_client_instructions),
-                InputMode::Normal,
                 receive_input_instructions,
                 nested_reannounce,
             )

@@ -2,14 +2,13 @@
 //! itself: the orders these depend on are hard to hold in a fixture.
 
 use super::*;
-use crate::plugins::plugin_tests::e2e_plugin_path;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use zellij_utils::channels::{self, Receiver, SenderWithContext};
 use zellij_utils::errors::ErrorContext;
 
-fn bridge(plugin_dir: &Path) -> (WasmBridge, Receiver<(PluginInstruction, ErrorContext)>) {
+fn bridge(plugin_dir: &Path) -> (NativeBridge, Receiver<(PluginInstruction, ErrorContext)>) {
     let (to_plugin, plugin_receiver) = channels::unbounded();
     let senders = ThreadSenders {
         to_plugin: Some(SenderWithContext::new(to_plugin)),
@@ -23,7 +22,7 @@ fn bridge(plugin_dir: &Path) -> (WasmBridge, Receiver<(PluginInstruction, ErrorC
 /// read.
 fn bridge_with_server(
     plugin_dir: &Path,
-) -> (WasmBridge, Receiver<(ServerInstruction, ErrorContext)>) {
+) -> (NativeBridge, Receiver<(ServerInstruction, ErrorContext)>) {
     let (to_server, server_receiver) = channels::unbounded();
     let senders = ThreadSenders {
         to_server: Some(SenderWithContext::new(to_server)),
@@ -56,23 +55,20 @@ fn cli_pipe(pipe_id: &str) -> EventOrPipeMessage {
     )
 }
 
-fn bridge_sending_to(plugin_dir: &Path, senders: ThreadSenders) -> WasmBridge {
-    let mut config = wasmi::Config::default();
-    config.set_max_stack_height(1024 * 1024);
-    config.set_max_recursion_depth(1000);
-    WasmBridge::new(
+fn bridge_sending_to(plugin_dir: &Path, senders: ThreadSenders) -> NativeBridge {
+    NativeBridge::new(
         senders,
-        wasmi::Engine::new(&config),
-        plugin_dir.to_path_buf(),
-        "/bin/sh".into(),
-        plugin_dir.to_path_buf(),
-        Default::default(),
-        None,
-        None,
-        vec![],
-        vec![],
-        Default::default(),
-        Default::default(),
+        crate::plugins::NativeBridgeSettings {
+            path_to_default_shell: "/bin/sh".into(),
+            zellij_cwd: plugin_dir.to_path_buf(),
+            session_env_vars: Default::default(),
+            default_shell: None,
+            layout_dir: None,
+            available_layouts: vec![],
+            available_layout_errors: vec![],
+            default_mode: Default::default(),
+            default_keybinds: Default::default(),
+        },
     )
 }
 
@@ -82,7 +78,7 @@ fn shutdown_sender() -> Sender<()> {
 
 /// The same file, in a configuration of its own.
 fn profile(name: &str) -> RunPlugin {
-    let mut run_plugin = RunPlugin::from_url("file:/tmp/profiled-plugin.wasm").unwrap();
+    let mut run_plugin = RunPlugin::from_url("zellij:fixture-plugin-for-tests").unwrap();
     run_plugin.configuration =
         PluginUserConfiguration::new(BTreeMap::from([("profile".to_owned(), name.to_owned())]));
     run_plugin
@@ -104,7 +100,10 @@ fn a_load_that_fails_while_its_plugin_waits_on_a_permission_answer_ends_with_the
         .cached_events_for_pending_plugins
         .get_mut(&plugin_id)
         .unwrap()
-        .push(EventOrPipeMessage::Event(Event::InputReceived, None));
+        .push(EventOrPipeMessage::Event(
+            Box::new(Event::InputReceived),
+            None,
+        ));
     bridge.pending_plugin_reloads.insert(run_plugin.clone());
     // The failure's report, then the end every load gets.
     bridge.load_failed(plugin_id);
@@ -139,19 +138,17 @@ fn a_load_that_fails_while_its_plugin_waits_on_a_permission_answer_ends_with_the
 fn a_reload_with_no_client_to_load_for_leaves_the_plugin_as_it_was() {
     let plugin_dir = tempdir().unwrap();
     let (mut bridge, plugin_receiver) = bridge(plugin_dir.path());
-    let run = RunPlugin::from_url(&format!(
-        "file:{}",
-        e2e_plugin_path("fixture-plugin-for-tests").display()
-    ))
-    .unwrap();
+    let run = RunPlugin::from_url("zellij:fixture-plugin-for-tests").unwrap();
     // Loaded for a client that has since left: no client is connected.
     let (plugin_id, _) = bridge
         .load_plugin_with_kind(
             &Some(run),
-            None,
-            Size { rows: 5, cols: 80 },
-            None,
-            false,
+            crate::plugins::native_bridge::PluginLoadOptions {
+                tab_index: None,
+                size: Size { rows: 5, cols: 80 },
+                cwd: None,
+                skip_cache: false,
+            },
             Some(1),
             true,
         )
@@ -297,18 +294,16 @@ fn a_pane_that_closed_while_its_plugin_loaded_ends_the_load_though_it_waits_on_p
 fn a_reload_queued_for_a_closed_pane_goes_to_the_same_plugin_still_running() {
     let plugin_dir = tempdir().unwrap();
     let (mut bridge, plugin_receiver) = bridge(plugin_dir.path());
-    let run = RunPlugin::from_url(&format!(
-        "file:{}",
-        e2e_plugin_path("fixture-plugin-for-tests").display()
-    ))
-    .unwrap();
+    let run = RunPlugin::from_url("zellij:fixture-plugin-for-tests").unwrap();
     let (running_id, _) = bridge
         .load_plugin_with_kind(
             &Some(run),
-            None,
-            Size { rows: 5, cols: 80 },
-            None,
-            false,
+            crate::plugins::native_bridge::PluginLoadOptions {
+                tab_index: None,
+                size: Size { rows: 5, cols: 80 },
+                cwd: None,
+                skip_cache: false,
+            },
             Some(1),
             true,
         )

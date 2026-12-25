@@ -69,7 +69,7 @@ fn script_layout(script: &Path, shell: Option<&str>) -> String {
 /// argument, so it needs no quoting. Other shells run the script directly.
 fn shell_args(shell: &str) -> Option<&'static [&'static str]> {
     match Path::new(shell).file_name()?.to_str()? {
-        "zsh" | "bash" | "sh" | "dash" | "ksh" => Some(&["-i", "-c", "\"$@\"", "zellij"]),
+        "zsh" | "bash" | "sh" | "dash" | "ksh" => Some(&["-i", "-c", "\"$@\"", "tessera"]),
         "fish" => Some(&["-i", "-c", "$argv"]),
         _ => None,
     }
@@ -131,7 +131,7 @@ mod tests {
             assert_eq!(command.command, Path::new(shell));
             assert_eq!(
                 command.args,
-                ["-i", "-c", "\"$@\"", "zellij", "/x/a b.command"]
+                ["-i", "-c", "\"$@\"", "tessera", "/x/a b.command"]
             );
         }
     }

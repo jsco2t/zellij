@@ -98,7 +98,7 @@ pub fn truncate_middle<'a>(s: &'a str, max_cols: usize, marker: &str) -> Cow<'a,
     }
     match ellipsis_fits(max_cols, marker) {
         Some(room) => {
-            let left_room = (room + 1) / 2;
+            let left_room = room.div_ceil(2);
             let (head, head_used) = prefix_within(s, left_room);
             let (tail, _) = suffix_within(&s[head.len()..], room - head_used);
             Cow::Owned(format!("{}{}{}", head, marker, tail))

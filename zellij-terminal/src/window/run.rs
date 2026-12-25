@@ -83,13 +83,15 @@ pub(crate) fn terminal_app(made: TerminalWindow, key: u64, proxy: EventLoopProxy
     session.spawn(connection);
 
     let mut app = renderer.into_app(
-        Some(sender),
-        role,
-        geometry,
+        crate::window::run::WindowAttachment {
+            sender: Some(sender),
+            role,
+            geometry,
+            session: Some(session),
+        },
         title,
         window.settings,
         clipboard,
-        Some(session),
     );
     app.key = key;
     app.placement.state_path = state_path;
@@ -182,13 +184,15 @@ pub fn run_notice(
         Some(geometry.cols),
     );
     let mut app = Rendering::from_state(state, options, fonts, startup).into_app(
-        None,
-        Role::Watcher,
-        GeometryHandle::new(geometry),
-        "zellij".to_owned(),
+        crate::window::run::WindowAttachment {
+            sender: None,
+            role: Role::Watcher,
+            geometry: GeometryHandle::new(geometry),
+            session: None,
+        },
+        "tessera".to_owned(),
         Settings::default(),
         Arc::new(Mutex::new(Clipboard::open())),
-        None,
     );
     app.show_notice(message);
     let mut desktop = Desktop::new(windowing.proxy(), DesktopMode::Single);
@@ -237,7 +241,11 @@ impl Session {
 }
 
 pub(super) fn window_title(session_name: &str) -> String {
-    format!("zellij: {}", session_name)
+    format!(
+        "{}: {}",
+        crate::config::identity::identity().display_name,
+        session_name
+    )
 }
 
 pub(super) struct Rendering {
@@ -282,14 +290,17 @@ impl Rendering {
 
     pub(super) fn into_app(
         self,
-        sender: Option<SharedSender>,
-        role: Role,
-        geometry: GeometryHandle,
+        attachment: WindowAttachment,
         title: String,
         settings: Settings,
         clipboard: ClipboardHandle,
-        session: Option<Session>,
     ) -> App {
+        let WindowAttachment {
+            sender,
+            role,
+            geometry,
+            session,
+        } = attachment;
         App {
             state: self.state,
             cache: self.cache,
@@ -349,7 +360,7 @@ impl Rendering {
             placement: Placement {
                 startup: self.startup,
                 state_path: None,
-                remembered: WindowMemory::default(),
+                remembered: WindowMemory,
                 shown: Shown::of(self.startup.mode),
                 windowed_cells: (self.startup.cols, self.startup.rows),
                 windowed_known: self.startup.mode == StartupMode::Windowed,
@@ -448,4 +459,11 @@ pub(super) fn guarded<T>(
             Err(anyhow!(message))
         },
     }
+}
+
+pub struct WindowAttachment {
+    pub sender: Option<SharedSender>,
+    pub role: Role,
+    pub geometry: GeometryHandle,
+    pub session: Option<Session>,
 }

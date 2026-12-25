@@ -27,7 +27,7 @@ jobs:
           USER_NAME: test
         ports:
           - 2222:2222
-        options: -v ${{ github.workspace }}/target:/usr/src/zellij --name ssh
+        options: -v ${{ github.workspace }}/target:/usr/src/tessera --name ssh
     steps:
     - uses: actions/checkout@v3
 

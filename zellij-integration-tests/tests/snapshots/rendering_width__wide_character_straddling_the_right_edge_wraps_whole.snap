@@ -2,7 +2,7 @@
 source: zellij-integration-tests/tests/rendering_width.rs
 expression: normalized(&grid_snapshot)
 ---
- Zellij (test)  Tab #1  + 
+ Tessera (test)  Tab #1  + 
 $                                                                                                                    AB
 世界
 FIXTURE-END█

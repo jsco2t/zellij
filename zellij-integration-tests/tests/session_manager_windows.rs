@@ -102,7 +102,7 @@ fn confirm_warning(zellij: &TestSession, detaching: bool) {
     let warning = zellij.wait_until("the warning is shown", |grid_snapshot| {
         grid_snapshot.contains("You are connected from a terminal")
     });
-    assert!(warning.contains("The window opens on the desktop of the machine running Zellij"));
+    assert!(warning.contains("The window opens on the desktop of the machine running Tessera"));
     assert_eq!(
         warning.contains("Detaching here also ends this connection"),
         detaching,
@@ -114,7 +114,7 @@ fn confirm_warning(zellij: &TestSession, detaching: bool) {
 
 fn open_window(requests: &mpsc::Receiver<AppRequest>) -> OpenWindowRequest {
     match requests.recv_timeout(LIMIT).expect("the app is asked") {
-        AppRequest::OpenWindow(request) => request,
+        AppRequest::OpenWindow(request) => *request,
         other => panic!("expected a window request, got {:?}", other),
     }
 }
@@ -126,7 +126,7 @@ fn alt_w_from_a_terminal_warns_first_then_asks_the_app_for_the_session_window() 
     let mut zellij = main_session();
     open_sessions_with(&zellij, other.session_name(), "<Alt w> go to its window");
     let help = zellij.snapshot();
-    assert!(help.contains("(!) windows open on the Zellij machine"));
+    assert!(help.contains("(!) windows open on the Tessera machine"));
     zellij.send_stdin(&keys::alt('w'));
     confirm_warning(&zellij, false);
     let request = open_window(&requests);

@@ -97,7 +97,7 @@ pub fn stringify_text(
         if is_too_wide(
             cluster_width,
             left_padding.unwrap_or(0) + text_width,
-            &coordinates,
+            coordinates,
         ) {
             break;
         }
@@ -117,7 +117,7 @@ pub fn stringify_text(
         }
         if styled {
             let cluster_with_styling =
-                color_index_cluster(cluster, index, &text, style, styling, base_text_style);
+                color_index_cluster(cluster, index, text, style, styling, base_text_style);
             stringified.push_str(&cluster_with_styling);
         } else {
             stringified.push_str(cluster)
@@ -127,23 +127,22 @@ pub fn stringify_text(
         stringified.push_str(LINK_END);
     }
     let coordinates_width = coordinates.as_ref().and_then(|c| c.width);
-    match (coordinates_width, base_text_style.background) {
-        (Some(coordinates_width), Some(_background_style)) => {
-            let text_width_with_left_padding = text_width + left_padding.unwrap_or(0);
-            let background_padding_length =
-                coordinates_width.saturating_sub(text_width_with_left_padding);
-            if text_width_with_left_padding < coordinates_width {
-                // here we pad the string with whitespace until the end so that the background
-                // style will apply the whole length of the coordinates
-                stringified.push_str(&format!(
-                    "{:width$}",
-                    " ",
-                    width = background_padding_length
-                ));
-            }
-            text_width += background_padding_length;
-        },
-        _ => {},
+    if let (Some(coordinates_width), Some(_background_style)) =
+        (coordinates_width, base_text_style.background)
+    {
+        let text_width_with_left_padding = text_width + left_padding.unwrap_or(0);
+        let background_padding_length =
+            coordinates_width.saturating_sub(text_width_with_left_padding);
+        if text_width_with_left_padding < coordinates_width {
+            // here we pad the string with whitespace until the end so that the background
+            // style will apply the whole length of the coordinates
+            stringified.push_str(&format!(
+                "{:width$}",
+                " ",
+                width = background_padding_length
+            ));
+        }
+        text_width += background_padding_length;
     }
     (stringified, text_width)
 }
@@ -213,15 +212,15 @@ pub fn color_index_cluster(
 
 pub fn parse_text_params<'a>(params_iter: impl Iterator<Item = &'a mut String>) -> Vec<Text> {
     params_iter
-        .flat_map(|mut stringified| {
-            let selected = parse_selected(&mut stringified);
-            let opaque = parse_opaque(&mut stringified);
-            let disabled = parse_disabled(&mut stringified);
-            let ribbon_flags = parse_ribbon_flags(&mut stringified);
-            let links = parse_links(&stringified);
-            let attributes = parse_text_attributes(&stringified);
-            let indices = parse_indices(&mut stringified);
-            let text = parse_text(&mut stringified).map_err(|e| e.to_string())?;
+        .flat_map(|stringified| {
+            let selected = parse_selected(stringified);
+            let opaque = parse_opaque(stringified);
+            let disabled = parse_disabled(stringified);
+            let ribbon_flags = parse_ribbon_flags(stringified);
+            let links = parse_links(stringified);
+            let attributes = parse_text_attributes(stringified);
+            let indices = parse_indices(stringified);
+            let text = parse_text(stringified).map_err(|e| e.to_string())?;
             Ok::<Text, String>(Text {
                 text,
                 opaque,
@@ -421,7 +420,7 @@ pub fn text_cell_width(text: &str) -> usize {
     }
 }
 
-pub fn parse_text(stringified: &mut String) -> Result<String> {
+pub fn parse_text(stringified: &mut str) -> Result<String> {
     if stringified.is_empty() {
         return Ok(String::new());
     }
@@ -431,7 +430,7 @@ pub fn parse_text(stringified: &mut String) -> Result<String> {
             stringified_character
                 .to_string()
                 .parse::<u8>()
-                .with_context(|| format!("Failed to parse utf8"))?,
+                .with_context(|| "Failed to parse utf8".to_string())?,
         );
     }
     Ok(String::from_utf8_lossy(&utf8).to_string())
@@ -443,7 +442,7 @@ mod empty_text_tests {
 
     #[test]
     fn an_empty_text_component_is_kept() {
-        let mut params = vec!["z".to_owned()];
+        let mut params = ["z".to_owned()];
         let parsed = parse_text_params(params.iter_mut());
         assert_eq!(parsed.len(), 1);
         assert!(parsed[0].text.is_empty());
@@ -511,7 +510,7 @@ mod link_tests {
     }
 
     fn parsed(serialized: &str) -> Text {
-        let mut params = vec![serialized.to_owned()];
+        let mut params = [serialized.to_owned()];
         parse_text_params(params.iter_mut()).remove(0)
     }
 
@@ -655,7 +654,7 @@ mod link_tests {
 
     #[test]
     fn a_nested_list_item_keeps_its_link() {
-        let mut params = vec![format!("|{}", linked("ab", URL, 0..2))];
+        let mut params = [format!("|{}", linked("ab", URL, 0..2))];
         let items = parse_nested_list_items(params.iter_mut());
         assert_eq!(items[0].text.link_at(1), Some(URL));
     }

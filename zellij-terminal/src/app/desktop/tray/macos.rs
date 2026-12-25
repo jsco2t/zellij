@@ -31,7 +31,7 @@ pub struct HandlerIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZellijStatusItemHandler"]
+    #[name = "TesseraStatusItemHandler"]
     #[ivars = HandlerIvars]
     struct Handler;
 
@@ -334,11 +334,11 @@ const WINDOW_MENU: &str = "Window";
 
 const MAIN_MENU: [(&str, &[Option<MainItem>]); 3] = [
     (
-        "Zellij",
+        "Tessera",
         &[
-            standard("About Zellij", c"orderFrontStandardAboutPanel:", ""),
+            standard("About Tessera", c"orderFrontStandardAboutPanel:", ""),
             None,
-            standard("Hide Zellij", c"hide:", "h"),
+            standard("Hide Tessera", c"hide:", "h"),
             Some(MainItem {
                 title: "Hide Others",
                 key: "h",
@@ -348,7 +348,7 @@ const MAIN_MENU: [(&str, &[Option<MainItem>]); 3] = [
             }),
             standard("Show All", c"unhideAllApplications:", ""),
             None,
-            ours("Quit Zellij", 103, "q"),
+            ours("Quit Tessera", 103, "q"),
         ],
     ),
     (
@@ -456,7 +456,7 @@ pub fn install_main_menu(events: TrayEvents) -> Option<MainMenu> {
         }
     }
     // With a Window menu macOS offers to merge windows into tabs of one window, which
-    // each zellij window, drawn and sized on its own, is not made for.
+    // each tessera window, drawn and sized on its own, is not made for.
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
     app.setMainMenu(Some(&bar));
     install_dock_menu(mtm, &handler);
@@ -534,15 +534,15 @@ mod tests {
             layout,
             vec![
                 (
-                    "Zellij",
+                    "Tessera",
                     vec![
-                        Some(("About Zellij", "", false)),
+                        Some(("About Tessera", "", false)),
                         None,
-                        Some(("Hide Zellij", "h", false)),
+                        Some(("Hide Tessera", "h", false)),
                         Some(("Hide Others", "h", true)),
                         Some(("Show All", "", false)),
                         None,
-                        Some(("Quit Zellij", "q", false)),
+                        Some(("Quit Tessera", "q", false)),
                     ]
                 ),
                 (
@@ -573,7 +573,7 @@ mod tests {
                 .find(|item| item.title == title)
                 .map(|item| item.action)
         };
-        assert_eq!(action("Quit Zellij"), Some(MainAction::Ours(103)));
+        assert_eq!(action("Quit Tessera"), Some(MainAction::Ours(103)));
         assert_eq!(action("New Window"), Some(MainAction::Ours(101)));
         assert_eq!(action("Back"), Some(MainAction::Ours(102)));
         assert_eq!(action("Close All"), Some(MainAction::Ours(104)));
@@ -598,6 +598,6 @@ mod tests {
             action("Minimize"),
             Some(MainAction::Standard(c"performMiniaturize:"))
         );
-        assert_eq!(action("Hide Zellij"), Some(MainAction::Standard(c"hide:")));
+        assert_eq!(action("Hide Tessera"), Some(MainAction::Standard(c"hide:")));
     }
 }

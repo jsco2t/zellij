@@ -13,7 +13,32 @@ static TEST_ROOT: OnceLock<PathBuf> = OnceLock::new();
 static OWN_PROCESS_LOCK: OnceLock<File> = OnceLock::new();
 static SESSION_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+pub(crate) fn install_native_test_components() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        use zellij_utils::distribution::{set_distribution, Distribution, DistributionError};
+        let mut distribution = Distribution::zellij();
+        distribution.plugins.clear();
+        let result = set_distribution(
+            distribution
+                .with_plugin(
+                    "fixture-plugin-for-tests",
+                    fixture_plugin_for_tests::component_descriptor(),
+                )
+                .with_plugin(
+                    "fixture-shared-plugin-for-tests",
+                    fixture_plugin_for_tests::shared_component_descriptor(),
+                ),
+        );
+        match result {
+            Ok(()) | Err(DistributionError::AlreadySet) => {},
+            Err(error) => panic!("failed to install native test components: {error}"),
+        }
+    });
+}
+
 pub fn init() -> &'static Path {
+    install_native_test_components();
     TEST_ROOT
         .get_or_init(|| {
             let test_root = create_test_root();
@@ -43,6 +68,7 @@ fn process_lock_path(parent: &Path, pid: u32) -> PathBuf {
 fn hold_own_process_lock(parent: &Path) {
     let lock_file = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(process_lock_path(parent, std::process::id()))
         .unwrap();
@@ -162,6 +188,7 @@ impl QueueTicket {
         let staging_path = queue_dir.join(format!(".{}", name));
         let ticket_file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .write(true)
             .open(&staging_path)
             .unwrap();
@@ -220,6 +247,7 @@ pub fn acquire_concurrency_slot() -> ConcurrencySlot {
             for slot_index in 0..slots {
                 let slot_file = OpenOptions::new()
                     .create(true)
+                    .truncate(false)
                     .write(true)
                     .open(slot_dir.join(format!("slot-{}", slot_index)))
                     .unwrap();
@@ -288,7 +316,7 @@ fn defaults_overridden_by(extra_config_kdl: &str) -> String {
         .filter(|line| {
             line.split_whitespace()
                 .next()
-                .map_or(true, |key| !overridden_keys.contains(key))
+                .is_none_or(|key| !overridden_keys.contains(key))
         })
         .collect::<Vec<_>>()
         .join("\n")

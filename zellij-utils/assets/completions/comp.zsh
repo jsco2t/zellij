@@ -1,13 +1,13 @@
-function zr () { zellij run --name "$*" -- zsh -ic "$*";}
-function zrf () { zellij run --name "$*" --floating -- zsh -ic "$*";}
-function zri () { zellij run --name "$*" --in-place -- zsh -ic "$*";}
-function ze () { zellij edit "$*";}
-function zef () { zellij edit --floating "$*";}
-function zei () { zellij edit --in-place "$*";}
+function zr () { tessera run --name "$*" -- zsh -ic "$*";}
+function zrf () { tessera run --name "$*" --floating -- zsh -ic "$*";}
+function zri () { tessera run --name "$*" --in-place -- zsh -ic "$*";}
+function ze () { tessera edit "$*";}
+function zef () { tessera edit --floating "$*";}
+function zei () { tessera edit --in-place "$*";}
 function zpipe () { 
   if [ -z "$1" ]; then
-    zellij pipe;
+    tessera pipe;
   else 
-    zellij pipe -p $1;
+    tessera pipe -p $1;
   fi
 }

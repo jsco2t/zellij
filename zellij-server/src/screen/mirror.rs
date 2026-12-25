@@ -374,16 +374,13 @@ pub(crate) fn choose_pins(
         .collect()
 }
 
-fn find_pane<'a>(
-    tabs: &'a BTreeMap<usize, Tab>,
-    pane_id: PaneId,
-) -> Option<&'a dyn crate::tab::Pane> {
+fn find_pane(tabs: &BTreeMap<usize, Tab>, pane_id: PaneId) -> Option<&dyn crate::tab::Pane> {
     tabs.values().find_map(|tab| tab.get_pane_with_id(pane_id))
 }
 
 pub(crate) fn guest_is_a_viewer(guest: Option<String>, viewer_sessions: &[String]) -> bool {
     guest
-        .map(|guest| viewer_sessions.iter().any(|viewer| *viewer == guest))
+        .map(|guest| viewer_sessions.contains(&guest))
         .unwrap_or(false)
 }
 

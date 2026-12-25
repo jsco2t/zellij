@@ -61,7 +61,7 @@ fn quit_and_resurrect_session() {
     let grid_snapshot = zellij.wait_until(
         "resurrected session restored the runtime pane",
         |grid_snapshot| {
-            grid_snapshot.contains("Zellij (test")
+            grid_snapshot.contains("Tessera (test")
                 && grid_snapshot.contains("alpha")
                 && grid_snapshot.contains("beta")
                 && grid_snapshot.contains("│")
@@ -95,7 +95,7 @@ fn quit_and_resurrect_session_with_viewport_serialization() {
     let grid_snapshot =
         zellij.wait_until("resurrected viewport and chrome settled", |grid_snapshot| {
             grid_snapshot.contains("VIEWPORT_CONTENT_TO_RESTORE")
-                && grid_snapshot.contains("Zellij (test")
+                && grid_snapshot.contains("Tessera (test")
                 && grid_snapshot.tab_bar_appears()
                 && grid_snapshot.status_bar_appears()
         });
@@ -141,9 +141,12 @@ fn assert_bars_stay_in_place_after_closing_a_resurrected_pane(config: &str, save
     zellij.send_stdin(&keys::key('h'));
     zellij.send_stdin(&keys::key('x'));
 
-    let grid_snapshot = zellij.wait_until("the first pane is closed", |grid_snapshot| {
-        grid_snapshot.text.matches("Pane #").count() < 3
-    });
+    let grid_snapshot = zellij.wait_until(
+        "the first pane is closed and normal mode restored",
+        |grid_snapshot| {
+            grid_snapshot.text.matches("Pane #").count() < 3 && grid_snapshot.contains("LOCK")
+        },
+    );
     assert_eq!(
         grid_snapshot.row_of_line("Tab #1"),
         Some(0),

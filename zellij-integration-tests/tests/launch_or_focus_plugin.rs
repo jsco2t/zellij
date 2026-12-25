@@ -19,7 +19,7 @@ fn focus_the_about_plugin(zellij: &TestSession) {
     zellij.send_stdin(&keys::ctrl('o'));
     zellij.send_stdin(&keys::key('a'));
     zellij.wait_until("about plugin shown", |grid_snapshot| {
-        grid_snapshot.contains("About Zellij")
+        grid_snapshot.contains("About Tessera")
     });
 }
 
@@ -39,12 +39,20 @@ fn wait_for_every_earlier_key(zellij: &TestSession) -> GridSnapshot {
     zellij.send_stdin(&keys::key('l'));
     zellij.wait_until(
         "layout manager opened after every earlier key",
-        |grid_snapshot| grid_snapshot.contains("Layout Manager"),
+        |grid_snapshot| {
+            grid_snapshot.contains("Layout:")
+                && grid_snapshot
+                    .lines()
+                    .iter()
+                    .any(|line| line.contains("default") && line.contains("Built-in"))
+        },
     );
     zellij.send_stdin(&keys::ctrl('p'));
     zellij.send_stdin(&keys::key('x'));
     zellij.wait_until("layout manager closed", |grid_snapshot| {
-        !grid_snapshot.contains("Layout Manager") && grid_snapshot.status_bar_appears()
+        !grid_snapshot.contains("Layout:")
+            && !grid_snapshot.contains("zellij:layout-manager")
+            && grid_snapshot.status_bar_appears()
     })
 }
 

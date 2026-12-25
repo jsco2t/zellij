@@ -330,7 +330,7 @@ impl Headless {
         *AVAILABLE.get_or_init(|| {
             if std::env::var_os(SKIP_ENV).is_some() {
                 eprintln!(
-                    "zellij-terminal: {} is set, skipping the render tests",
+                    "tessera-terminal: {} is set, skipping the render tests",
                     SKIP_ENV
                 );
                 return false;
@@ -342,13 +342,13 @@ impl Headless {
                 Ok(true) => true,
                 Ok(false) => {
                     eprintln!(
-                        "zellij-terminal: this host cannot bring up an offscreen GPU context, skipping the render tests"
+                        "tessera-terminal: this host cannot bring up an offscreen GPU context, skipping the render tests"
                     );
                     false
                 },
                 Err(e) => {
                     eprintln!(
-                        "zellij-terminal: the GPU probe did not answer ({}), skipping the render tests; set {}=1 to skip it outright",
+                        "tessera-terminal: the GPU probe did not answer ({}), skipping the render tests; set {}=1 to skip it outright",
                         e, SKIP_ENV
                     );
                     false
@@ -377,7 +377,7 @@ impl Headless {
                 },
                 Err(e) => {
                     eprintln!(
-                        "zellij-terminal: could not build the shared render context: {:#}",
+                        "tessera-terminal: could not build the shared render context: {:#}",
                         e
                     );
                     return None;
@@ -566,7 +566,7 @@ mod tests {
         headless.read_the_next_frame_as_bgra();
         let bgra = headless.render(&built, cache.atlases()).unwrap();
         if headless.driver_rejected_the_read() {
-            eprintln!("zellij-terminal: this driver cannot read BGRA, skipping the swizzle check");
+            eprintln!("tessera-terminal: this driver cannot read BGRA, skipping the swizzle check");
             return;
         }
 
@@ -1368,7 +1368,7 @@ mod tests {
         retained.set_transparency(transparency);
         retained.refresh(
             SceneInputs {
-                state: state,
+                state,
                 phase: scene::BlinkPhase::On,
                 paints: &see_through_paints(),
                 cursor: scene::CursorOptions::default(),
@@ -1676,7 +1676,7 @@ mod tests {
             .is_none()
         {
             eprintln!(
-                "zellij-terminal: no Devanagari font is installed, skipping the conjunct check"
+                "tessera-terminal: no Devanagari font is installed, skipping the conjunct check"
             );
             return;
         }

@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::Path;
 use zellij_utils::ipc::{IpcReceiverWithContext, IpcSenderWithContext};
 
-/// Whether zellij should use the VT byte path on Windows (raw stdin via
+/// Whether tessera should use the VT byte path on Windows (raw stdin via
 /// `ReadFile` + termwiz/kitty parsing) instead of the native-console path
 /// (crossterm `INPUT_RECORD`s).
 ///
@@ -17,7 +17,7 @@ use zellij_utils::ipc::{IpcReceiverWithContext, IpcSenderWithContext};
 ///
 /// * `TERM` — set automatically by terminal emulators that expose a Unix-style
 ///   environment (Alacritty, WezTerm, WSL sessions inheriting bash's env), or
-///   set manually by users who want zellij on the VT path (e.g. adding
+///   set manually by users who want tessera on the VT path (e.g. adding
 ///   `TERM=xterm-256color` to a Windows Terminal / PowerShell profile).
 /// * `WT_SESSION` — set per-session by Windows Terminal itself. Detecting it
 ///   means default WT installs land on the VT path without the user having to
@@ -249,7 +249,7 @@ pub(crate) fn enable_mouse_support(stdout: &mut dyn Write) -> Result<()> {
     Ok(())
 }
 
-/// Restore the console input mode to its pre-Zellij state.
+/// Restore the console input mode to its pre-Tessera state.
 ///
 /// On the VT path, `enable_vt_input()` sets ENABLE_MOUSE_INPUT and
 /// ENABLE_VIRTUAL_TERMINAL_INPUT on the console handle, but crossterm's

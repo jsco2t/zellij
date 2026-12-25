@@ -99,12 +99,11 @@ fn combine_symbols(
     let invisible = current_symbol.invisible || next_symbol.invisible;
     let color = match (current_symbol.color, next_symbol.color) {
         (Some(current_symbol_color), Some(next_symbol_color)) => {
-            let ret = if current_symbol_color.1 >= next_symbol_color.1 {
+            if current_symbol_color.1 >= next_symbol_color.1 {
                 Some(current_symbol_color)
             } else {
                 Some(next_symbol_color)
-            };
-            ret
+            }
         },
         _ => current_symbol.color.or(next_symbol.color),
     };
@@ -499,13 +498,16 @@ impl Boundaries {
     pub fn add_rect(
         &mut self,
         rect: &dyn Pane,
-        color: Option<(PaletteColor, usize)>, // (color, color_precedence)
+        color: Option<(PaletteColor, usize)>,
         border_style: BorderStyle,
-        pane_is_on_top_of_stack: bool,
-        pane_is_on_bottom_of_stack: bool,
-        pane_is_stacked_under: bool,
-        pane_is_stacked: bool,
+        stack: StackBoundaryState,
     ) {
+        let StackBoundaryState {
+            is_on_top_of_stack: pane_is_on_top_of_stack,
+            is_on_bottom_of_stack: pane_is_on_bottom_of_stack,
+            is_stacked_under: pane_is_stacked_under,
+            is_stacked: pane_is_stacked,
+        } = stack;
         let should_skip_top_boundary = pane_is_stacked && !pane_is_on_top_of_stack;
         let should_skip_bottom_boundary = pane_is_stacked && !pane_is_on_bottom_of_stack;
         let content_offset = rect.get_content_offset();
@@ -744,6 +746,13 @@ impl Boundaries {
             && rect.y() >= self.viewport.y
             && rect.y() + rect.rows() <= self.viewport.y + self.viewport.rows
     }
+}
+
+pub struct StackBoundaryState {
+    pub is_on_top_of_stack: bool,
+    pub is_on_bottom_of_stack: bool,
+    pub is_stacked_under: bool,
+    pub is_stacked: bool,
 }
 
 #[cfg(test)]

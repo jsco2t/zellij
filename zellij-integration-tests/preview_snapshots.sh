@@ -46,5 +46,5 @@ if [[ -z $file ]]; then
 fi
 
 for snapshot in "${snapshots[@]}"; do
-    zellij action new-pane --stacked --close-on-exit -- vim "$(realpath "$snapshot")"
+    tessera action new-pane --stacked --close-on-exit -- vim "$(realpath "$snapshot")"
 done

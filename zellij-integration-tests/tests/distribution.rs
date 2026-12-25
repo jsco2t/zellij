@@ -5,16 +5,6 @@ use std::sync::Once;
 use zellij_integration_tests::{normalized, LayoutInfo, TestRunner, TERMINAL_SIZE};
 use zellij_utils::distribution::{self, Distribution, DistributionLayout};
 
-const FIXTURE_PLUGIN: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../zellij-utils/assets/plugins/fixture-plugin-for-tests.wasm"
-));
-
-const FIXTURE_PLUGIN_PATH: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../zellij-utils/assets/plugins/fixture-plugin-for-tests.wasm"
-);
-
 const PERMISSION_PROMPT: &str = "Allow? (y/n)";
 
 const BUNDLED_LAYOUT: &str = r#"
@@ -39,7 +29,10 @@ fn install_distribution() {
         distribution::set_distribution(
             Distribution::new("testdist", "9.9.9")
                 .with_display_name("Test Distribution")
-                .with_plugin("bundled-plugin", FIXTURE_PLUGIN)
+                .with_plugin(
+                    "bundled-plugin",
+                    fixture_plugin_for_tests::component_descriptor(),
+                )
                 .with_layout(DistributionLayout::new("bundled", BUNDLED_LAYOUT)),
         )
         .expect("the test distribution should install");
@@ -71,35 +64,10 @@ fn a_bundled_plugin_runs_without_asking_for_permissions() {
 }
 
 #[test]
-fn the_same_plugin_loaded_from_a_file_still_asks_for_permissions() {
-    install_distribution();
-    let file_plugin_layout = format!(
-        r#"
-        layout {{
-            pane size=1 borderless=true {{
-                plugin location="tab-bar"
-            }}
-            pane
-            pane size=10 borderless=true {{
-                plugin location="file:{}"
-            }}
-            pane size=2 borderless=true {{
-                plugin location="status-bar"
-            }}
-        }}
-        "#,
-        FIXTURE_PLUGIN_PATH
-    );
-    let mut zellij = TestRunner::new(TERMINAL_SIZE)
-        .with_layout(LayoutInfo::Stringified(file_plugin_layout))
-        .start();
-    let terminal = zellij.expect_pty_spawn();
-    terminal.output(b"$ ");
-
-    zellij.wait_until("file plugin stops on the permission prompt", |grid| {
-        grid.contains(PERMISSION_PROMPT)
-    });
-    zellij.quit();
+fn external_executable_plugins_are_rejected_before_session_start() {
+    for location in ["file:/tmp/component", "https://example.org/component"] {
+        assert!(zellij_utils::input::layout::RunPlugin::from_url(location).is_err());
+    }
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub const REDACTED: &str = "(redacted)";
 #[derive(Debug, PartialEq, Eq)]
 pub struct PaneRow {
     pub tab: String,
-    /// Same format as `zellij action list-panes`: `terminal_3`, `plugin_2`.
+    /// Same format as `tessera action list-panes`: `terminal_3`, `plugin_2`.
     pub pane: String,
     pub title: String,
     /// Command for terminals, URL for plugins, exit status once exited.
@@ -45,7 +45,7 @@ pub struct PaneRow {
 
 /// One row per pane, ordered by tab position, then terminals before plugins,
 /// then id. Redacted (`redact_diagnostics`), without the text that comes
-/// from outside Zellij: tab names, pane titles (a command pane's is its
+/// from outside Tessera: tab names, pane titles (a command pane's is its
 /// command line), arguments and plugin directories.
 pub fn pane_rows(tabs: &[TabInfo], manifest: &PaneManifest, redact: bool) -> Vec<PaneRow> {
     let mut positions: Vec<usize> = manifest.panes.keys().copied().collect();
@@ -86,7 +86,7 @@ pub fn tab_name(tabs: &[TabInfo], position: usize, redact: bool) -> String {
         .unwrap_or_else(|| format!("#{}", position + 1))
 }
 
-/// Same format as `zellij action list-panes`: `terminal_3`, `plugin_2`.
+/// Same format as `tessera action list-panes`: `terminal_3`, `plugin_2`.
 pub fn pane_label(pane_id: PaneId) -> String {
     match pane_id {
         PaneId::Terminal(id) => format!("terminal_{id}"),
@@ -204,11 +204,7 @@ mod tests {
         let manifest = PaneManifest {
             panes: HashMap::from([(
                 0,
-                vec![
-                    deploy,
-                    shell,
-                    plugin(7, "file:/home/me/customer-x/notes.wasm"),
-                ],
+                vec![deploy, shell, plugin(7, "file:/home/me/customer-x/notes")],
             )]),
         };
         let tabs = vec![TabInfo {
@@ -226,7 +222,7 @@ mod tests {
             vec![
                 ("#1", REDACTED, "command"),
                 ("#1", REDACTED, ""),
-                ("#1", REDACTED, "file:…/notes.wasm"),
+                ("#1", REDACTED, "file:…/notes"),
             ]
         );
         for row in &rows {

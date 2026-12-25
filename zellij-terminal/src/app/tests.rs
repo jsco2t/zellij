@@ -230,7 +230,7 @@ fn the_close_notice_is_sent_once() {
     assert_eq!(
         seen,
         vec![Recorded::Simple(
-            "Zellij".to_owned(),
+            "Tessera".to_owned(),
             "Closing this window keeps your sessions running. Find them in the tray.".to_owned()
         )]
     );
@@ -244,7 +244,7 @@ fn a_second_launch_naming_a_session_routes_and_a_plain_one_opens() {
         env: std::collections::BTreeMap::from([("PROJECT".to_owned(), "api".to_owned())]),
         ..Default::default()
     };
-    let (reply, intents) = request_intents(AppRequest::OpenWindow(named.clone()));
+    let (reply, intents) = request_intents(AppRequest::OpenWindow(Box::new(named.clone())));
     assert_eq!(reply, AppReply::Done);
     assert_eq!(
         intents,
@@ -253,24 +253,24 @@ fn a_second_launch_naming_a_session_routes_and_a_plain_one_opens() {
             token: None
         }]
     );
-    let (_, intents) = request_intents(AppRequest::OpenWindow(OpenWindowRequest {
+    let (_, intents) = request_intents(AppRequest::OpenWindow(Box::new(OpenWindowRequest {
         session: Some("https://example.com/api".to_owned()),
         ..Default::default()
-    }));
+    })));
     assert!(matches!(intents[..], [Intent::Open { .. }]));
-    let (_, intents) = request_intents(AppRequest::OpenWindow(Default::default()));
+    let (_, intents) = request_intents(AppRequest::OpenWindow(Box::default()));
     assert!(matches!(intents[..], [Intent::Open { .. }]));
-    let (_, intents) = request_intents(AppRequest::OpenWindow(OpenWindowRequest {
+    let (_, intents) = request_intents(AppRequest::OpenWindow(Box::new(OpenWindowRequest {
         session: Some("api".to_owned()),
         create: true,
         ..Default::default()
-    }));
+    })));
     assert!(matches!(intents[..], [Intent::Open { .. }]));
-    let (_, intents) = request_intents(AppRequest::OpenWindow(OpenWindowRequest {
+    let (_, intents) = request_intents(AppRequest::OpenWindow(Box::new(OpenWindowRequest {
         session: Some("api".to_owned()),
         command: vec!["htop".to_owned()],
         ..Default::default()
-    }));
+    })));
     assert!(matches!(intents[..], [Intent::Open { .. }]));
     let configured = OpenWindowRequest {
         session: Some("main".to_owned()),
@@ -278,7 +278,7 @@ fn a_second_launch_naming_a_session_routes_and_a_plain_one_opens() {
         configured_attach: Some(true),
         ..Default::default()
     };
-    let (_, intents) = request_intents(AppRequest::OpenWindow(configured.clone()));
+    let (_, intents) = request_intents(AppRequest::OpenWindow(Box::new(configured.clone())));
     assert_eq!(
         intents,
         vec![Intent::RouteRequest {

@@ -96,7 +96,7 @@ pub fn window_intent(request: OpenWindowRequest, token: Option<String>) -> Inten
 pub fn request_intents(request: AppRequest) -> (AppReply, Vec<Intent>) {
     match request {
         AppRequest::Ping | AppRequest::Describe => (AppReply::Done, vec![]),
-        AppRequest::OpenWindow(request) => (AppReply::Done, vec![window_intent(request, None)]),
+        AppRequest::OpenWindow(request) => (AppReply::Done, vec![window_intent(*request, None)]),
         AppRequest::ToggleTrayIcon => (AppReply::Done, vec![]),
         AppRequest::QuitApp => (AppReply::Done, vec![Intent::QuitApp]),
         AppRequest::TogglePanel { view, token } => {
@@ -551,7 +551,7 @@ impl Background {
             } else {
                 text.to_owned()
             };
-            self.notifier.simple("Zellij", &text);
+            self.notifier.simple("Tessera", &text);
         }
     }
 

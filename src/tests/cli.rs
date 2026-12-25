@@ -1,5 +1,3 @@
-use std::net::{IpAddr, Ipv4Addr};
-
 use clap::{CommandFactory, Parser, Subcommand};
 use zellij_utils::cli::{AttachArgs, CliArgs, Command, Sessions, TerminalArgs};
 
@@ -24,126 +22,8 @@ fn verify_cli() {
     on_large_stack(|| CliArgs::command().debug_assert());
 }
 
-#[test]
-fn web_cli_status_alone_works() {
-    let args = try_parse(&["zellij", "web", "--status"]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert!(web.timeout.is_none());
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
-#[test]
-fn web_cli_status_with_timeout_works() {
-    let args = try_parse(&["zellij", "web", "--status", "--timeout", "5"]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert_eq!(web.timeout, Some(5));
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
-#[test]
-fn web_cli_timeout_with_status_works() {
-    // Test with --timeout before --status (order shouldn't matter)
-    let args = try_parse(&["zellij", "web", "--timeout", "10", "--status"]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert_eq!(web.timeout, Some(10));
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
-#[test]
-fn web_cli_timeout_without_status_fails() {
-    let args = try_parse(&["zellij", "web", "--timeout", "5"]);
-    assert!(args.is_err());
-}
-
-#[test]
-fn web_cli_status_with_start_fails() {
-    let args = try_parse(&["zellij", "web", "--status", "--start"]);
-    assert!(args.is_err());
-}
-
-#[test]
-fn web_cli_status_with_stop_fails() {
-    let args = try_parse(&["zellij", "web", "--status", "--stop"]);
-    assert!(args.is_err());
-}
-
-#[test]
-fn web_cli_status_with_ip_works() {
-    let args = try_parse(&["zellij", "web", "--status", "--ip", "127.0.0.1"]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert_eq!(web.ip, Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
-#[test]
-fn web_cli_status_with_port_works() {
-    let args = try_parse(&["zellij", "web", "--status", "--port", "9000"]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert_eq!(web.port, Some(9000));
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
-#[test]
-fn web_cli_status_with_ip_and_port_works() {
-    let args = try_parse(&[
-        "zellij", "web", "--status", "--ip", "0.0.0.0", "--port", "9000",
-    ]);
-    assert!(args.is_ok());
-    if let Ok(CliArgs {
-        command: Some(Command::Web(web)),
-        ..
-    }) = args
-    {
-        assert!(web.status);
-        assert_eq!(web.ip, Some(IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0))));
-        assert_eq!(web.port, Some(9000));
-    } else {
-        panic!("Expected Web command");
-    }
-}
-
 fn attach_args(argv: &[&str]) -> AttachArgs {
-    let mut args = vec!["zellij", "attach"];
+    let mut args = vec!["tessera", "attach"];
     args.extend_from_slice(argv);
     match try_parse(&args).map(|parsed| parsed.command) {
         Ok(Some(Command::Sessions(Sessions::Attach { args, .. }))) => args,
@@ -152,7 +32,7 @@ fn attach_args(argv: &[&str]) -> AttachArgs {
 }
 
 fn terminal_args(argv: &[&str]) -> TerminalArgs {
-    let mut args = vec!["zellij", "terminal"];
+    let mut args = vec!["tessera", "terminal"];
     args.extend_from_slice(argv);
     match try_parse(&args).map(|parsed| parsed.command) {
         Ok(Some(Command::Terminal(args))) => args,
@@ -188,7 +68,7 @@ fn the_window_parses_attachs_flags_exactly_as_attach_does() {
         assert_eq!(
             format!("{:?}", attach),
             format!("{:?}", window),
-            "`zellij attach {}` and `zellij terminal {}` disagree",
+            "`tessera attach {}` and `tessera terminal {}` disagree",
             argv.join(" "),
             argv.join(" ")
         );
@@ -202,9 +82,9 @@ fn the_window_can_ask_for_a_new_session_unless_it_names_one() {
     assert!(!terminal_args(&[]).new_session);
     assert!(!terminal_args(&[]).from_double_click);
     for argv in [
-        vec!["zellij", "terminal", "--new-session", "my-session"],
-        vec!["zellij", "terminal", "--new-session", "--index", "1"],
-        vec!["zellij", "terminal", "--new-session", "--watch"],
+        vec!["tessera", "terminal", "--new-session", "my-session"],
+        vec!["tessera", "terminal", "--new-session", "--index", "1"],
+        vec!["tessera", "terminal", "--new-session", "--watch"],
     ] {
         assert!(try_parse(&argv).is_err(), "{:?}", argv);
     }
@@ -212,9 +92,9 @@ fn the_window_can_ask_for_a_new_session_unless_it_names_one() {
 
 #[test]
 fn a_backgrounded_session_is_a_usage_error_on_the_window() {
-    assert!(try_parse(&["zellij", "attach", "-b", "my-session"]).is_ok());
-    assert!(try_parse(&["zellij", "terminal", "-b", "my-session"]).is_err());
-    assert!(try_parse(&["zellij", "terminal", "--create-background", "my-session"]).is_err());
+    assert!(try_parse(&["tessera", "attach", "-b", "my-session"]).is_ok());
+    assert!(try_parse(&["tessera", "terminal", "-b", "my-session"]).is_err());
+    assert!(try_parse(&["tessera", "terminal", "--create-background", "my-session"]).is_err());
 }
 
 #[test]
@@ -261,11 +141,11 @@ fn a_waited_command_refuses_the_flags_that_open_something_else() {
         vec!["--sessions", "-e", "htop"],
         vec!["--headless", "-e", "htop"],
     ] {
-        let mut args = vec!["zellij", "terminal"];
+        let mut args = vec!["tessera", "terminal"];
         args.extend_from_slice(&argv);
         assert!(
             try_parse(&args).is_err(),
-            "`zellij terminal {}` was accepted",
+            "`tessera terminal {}` was accepted",
             argv.join(" ")
         );
     }
@@ -277,7 +157,7 @@ fn a_waited_command_refuses_the_flags_that_open_something_else() {
 fn the_window_watches_where_attach_cannot() {
     assert!(terminal_args(&["my-session", "--watch"]).watch);
     assert!(terminal_args(&["--watch"]).watch);
-    assert!(try_parse(&["zellij", "attach", "--watch", "my-session"]).is_err());
+    assert!(try_parse(&["tessera", "attach", "--watch", "my-session"]).is_err());
 }
 
 #[test]
@@ -288,11 +168,11 @@ fn watching_refuses_the_flags_that_would_change_the_session_it_follows() {
         vec!["--watch", "--index", "1"],
         vec!["--watch", "my-session", "--", "htop"],
     ] {
-        let mut args = vec!["zellij", "terminal"];
+        let mut args = vec!["tessera", "terminal"];
         args.extend_from_slice(&argv);
         assert!(
             try_parse(&args).is_err(),
-            "`zellij terminal {}` was accepted",
+            "`tessera terminal {}` was accepted",
             argv.join(" ")
         );
     }
@@ -323,7 +203,7 @@ fn the_fixture_flags_are_on_the_verb_and_hidden_from_it() {
     assert_eq!(args.duration_secs, Some(2));
 
     let help = on_large_stack(|| {
-        Command::augment_subcommands(clap::Command::new("zellij"))
+        Command::augment_subcommands(clap::Command::new("tessera"))
             .find_subcommand_mut("terminal")
             .expect("the window verb is missing")
             .render_long_help()
@@ -352,12 +232,12 @@ fn the_fixture_flags_are_on_the_verb_and_hidden_from_it() {
 #[test]
 fn the_window_is_described_by_what_it_is_for() {
     let help = on_large_stack(|| {
-        Command::augment_subcommands(clap::Command::new("zellij"))
+        Command::augment_subcommands(clap::Command::new("tessera"))
             .render_long_help()
             .to_string()
     });
     assert!(
-        help.contains("Open a session in the Zellij terminal, without another terminal emulator"),
+        help.contains("Open a session in the Tessera terminal, without another terminal emulator"),
         "{}",
         help
     );
@@ -372,11 +252,11 @@ fn the_window_can_toggle_one_panel_of_the_desktop_app() {
         vec!["--inbox", "--standalone"],
         vec!["--sessions", "--watch"],
     ] {
-        let mut args = vec!["zellij", "terminal"];
+        let mut args = vec!["tessera", "terminal"];
         args.extend_from_slice(&argv);
         assert!(
             try_parse(&args).is_err(),
-            "`zellij terminal {}` was accepted",
+            "`tessera terminal {}` was accepted",
             argv.join(" ")
         );
     }
@@ -396,14 +276,14 @@ fn the_window_can_run_on_its_own_in_a_separate_socket_folder() {
 
 #[test]
 fn only_the_window_command_moves_the_socket_folder() {
-    let window = try_parse(&["zellij", "terminal", "--socket-dir", "/tmp/elsewhere"]).unwrap();
+    let window = try_parse(&["tessera", "terminal", "--socket-dir", "/tmp/elsewhere"]).unwrap();
     assert_eq!(
         crate::socket_dir_override(&window),
         Some(std::path::Path::new("/tmp/elsewhere"))
     );
-    let plain = try_parse(&["zellij", "terminal"]).unwrap();
+    let plain = try_parse(&["tessera", "terminal"]).unwrap();
     assert_eq!(crate::socket_dir_override(&plain), None);
-    let other = try_parse(&["zellij", "list-sessions"]).unwrap();
+    let other = try_parse(&["tessera", "list-sessions"]).unwrap();
     assert_eq!(crate::socket_dir_override(&other), None);
 }
 
@@ -455,20 +335,20 @@ fn the_cli_toggles_the_tray_icon_by_asking_the_desktop_app() {
 #[test]
 fn the_cli_reports_a_refusal_or_a_missing_desktop_app() {
     use zellij_utils::app_control::AppReply;
-    let (socket, _received) = fake_app(AppReply::Refused("The Zellij app is closing.".to_owned()));
+    let (socket, _received) = fake_app(AppReply::Refused("The Tessera app is closing.".to_owned()));
     assert_eq!(
         crate::commands::toggle_tray_icon_at(&socket),
-        Err("The Zellij app is closing.".to_owned())
+        Err("The Tessera app is closing.".to_owned())
     );
     let _ = std::fs::remove_file(&socket);
     assert_eq!(
         crate::commands::toggle_tray_icon_at(&socket),
-        Err("The Zellij desktop app is not running.".to_owned())
+        Err("The Tessera desktop app is not running.".to_owned())
     );
 }
 
 fn parse_action(args: &[&str]) -> zellij_utils::cli::CliAction {
-    let mut line = vec!["zellij", "action"];
+    let mut line = vec!["tessera", "action"];
     line.extend_from_slice(args);
     match try_parse(&line) {
         Ok(CliArgs {
@@ -558,7 +438,7 @@ fn new_panes_and_runs_can_be_watched_with_notify() {
         parse_action(&["new-pane", "--", "make"]),
         CliAction::NewPane { notify: false, .. }
     ));
-    match try_parse(&["zellij", "run", "--notify", "--", "make"]) {
+    match try_parse(&["tessera", "run", "--notify", "--", "make"]) {
         Ok(CliArgs {
             command:
                 Some(Command::Sessions(Sessions::Run {
@@ -569,7 +449,7 @@ fn new_panes_and_runs_can_be_watched_with_notify() {
             assert!(notify);
             assert_eq!(command, vec!["make".to_owned()]);
         },
-        other => panic!("zellij run --notify did not parse: {:?}", other),
+        other => panic!("tessera run --notify did not parse: {:?}", other),
     }
 }
 
@@ -583,7 +463,7 @@ fn setup_of(args: &[&str]) -> zellij_utils::setup::Setup {
 #[test]
 fn every_setup_screen_action_is_a_setup_flag_and_they_combine() {
     let setup = setup_of(&[
-        "zellij",
+        "tessera",
         "setup",
         "--copy-to-permanent-folder",
         "--replace-existing",
@@ -600,19 +480,19 @@ fn every_setup_screen_action_is_a_setup_flag_and_they_combine() {
     assert!(setup.replace_existing);
     assert_eq!(setup.keybinding_preset.as_deref(), Some("unlock-first"));
     assert!(setup.runs_setup_actions());
-    assert!(setup_of(&["zellij", "setup", "--uninstall-desktop-entry"]).runs_setup_actions());
-    assert!(!setup_of(&["zellij", "setup", "--check"]).runs_setup_actions());
+    assert!(setup_of(&["tessera", "setup", "--uninstall-desktop-entry"]).runs_setup_actions());
+    assert!(!setup_of(&["tessera", "setup", "--check"]).runs_setup_actions());
 }
 
 #[test]
 fn setup_actions_refuse_the_other_setup_flags_and_replace_needs_a_copy() {
     assert!(try_parse(&[
-        "zellij",
+        "tessera",
         "setup",
         "--install-desktop-entry",
         "--dump-config"
     ])
     .is_err());
-    assert!(try_parse(&["zellij", "setup", "--make-default-terminal", "--check"]).is_err());
-    assert!(try_parse(&["zellij", "setup", "--replace-existing"]).is_err());
+    assert!(try_parse(&["tessera", "setup", "--make-default-terminal", "--check"]).is_err());
+    assert!(try_parse(&["tessera", "setup", "--replace-existing"]).is_err());
 }

@@ -806,7 +806,7 @@ pub fn osc7_payload_stored_from_pty_bytes() {
     assert_eq!(
         terminal_pane.drain_osc7_cwd(),
         Some(std::path::PathBuf::from("/tmp")),
-        "OSC 7 should still update Zellij's internal CWD tracking"
+        "OSC 7 should still update Tessera's internal CWD tracking"
     );
     assert!(terminal_pane.drain_osc7_cwd().is_none());
     assert_eq!(

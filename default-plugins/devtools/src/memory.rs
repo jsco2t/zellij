@@ -73,9 +73,8 @@ pub fn summary(memory: &MemoryDiagnostics) -> String {
         .map(bytes)
         .unwrap_or_else(|| "unknown".to_string());
     format!(
-        "Process {process} · scrollback {} · plugins {} · images {} of {} ({}) · clusters {} of {}",
+        "Process {process} · scrollback {} · images {} of {} ({}) · clusters {} of {}",
         bytes(memory.scrollback_bytes_estimate),
-        bytes(memory.plugin_linear_memory_bytes),
         bytes(memory.kitty_image_bytes),
         bytes(memory.kitty_image_quota_bytes),
         memory.kitty_image_count,
@@ -200,11 +199,10 @@ mod tests {
             kitty_image_bytes: 0,
             kitty_image_count: 0,
             kitty_image_quota_bytes: 320 * 1024 * 1024,
-            plugin_linear_memory_bytes: 9 * 1024 * 1024,
         };
         assert_eq!(
             summary(&memory),
-            "Process 212.0 MiB · scrollback 41.0 MiB · plugins 9.0 MiB · images 0 B of 320.0 MiB \
+            "Process 212.0 MiB · scrollback 41.0 MiB · images 0 B of 320.0 MiB \
              (0) · clusters 200.0 KiB of 32.0 MiB"
         );
         let unknown = MemoryDiagnostics::default();

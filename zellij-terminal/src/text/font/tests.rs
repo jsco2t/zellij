@@ -971,7 +971,7 @@ fn a_non_integer_ratio_covers_every_source_pixel_exactly_once() {
     let source = vec![255u8; 9];
     let scaled = downscale(&source, 3, 3, 1, 2, 2);
     assert_eq!(scaled, vec![255; 4]);
-    assert_eq!(downscale(&vec![0u8; 9], 3, 3, 1, 2, 2), vec![0; 4]);
+    assert_eq!(downscale(&[0u8; 9], 3, 3, 1, 2, 2), vec![0; 4]);
 }
 
 fn fit() -> Fit {
@@ -1321,8 +1321,8 @@ fn a_tall_stack_of_marks_is_cropped_to_its_row() {
     let mut fonts = fonts();
     let metrics = fonts.metrics();
     let zalgo: String = std::iter::once('a')
-        .chain(std::iter::repeat('\u{301}').take(15))
-        .chain(std::iter::repeat('\u{316}').take(15))
+        .chain(std::iter::repeat_n('\u{301}', 15))
+        .chain(std::iter::repeat_n('\u{316}', 15))
         .collect();
     match fonts.rasterize_cluster(FaceStyle::Regular, &zalgo, 1) {
         ClusterRaster::Sprite(bitmap) => {
@@ -1421,7 +1421,7 @@ fn a_text_presentation_selector_prefers_a_monochrome_system_font() {
         return;
     }
     let directory =
-        std::env::temp_dir().join(format!("zellij-terminal-vs15-{}", std::process::id()));
+        std::env::temp_dir().join(format!("tessera-terminal-vs15-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::copy(installed, directory.join("DejaVuSansMono.ttf")).unwrap();
     let Some(discovery) = Discovery::synthetic(&directory) else {

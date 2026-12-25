@@ -229,7 +229,7 @@ impl PaneFrame {
     pub fn set_attention_marker(&mut self, marker: Option<FrameAttentionMarker>) {
         self.attention_marker = marker;
     }
-    pub fn is_pinned(mut self, is_pinned: bool) -> Self {
+    pub fn with_pinned(mut self, is_pinned: bool) -> Self {
         self.is_pinned = is_pinned;
         self
     }
@@ -337,8 +337,8 @@ impl PaneFrame {
                     Some((mut pin_indication, pin_indication_len)),
                     Some((mut scroll_indication, scroll_indication_len)),
                 ) => {
-                    let mut characters: Vec<_> = scroll_indication.drain(..).collect();
-                    let mut separator = foreground_color(&format!("|"), self.color);
+                    let mut characters: Vec<_> = std::mem::take(&mut scroll_indication);
+                    let mut separator = foreground_color("|", self.color);
                     characters.append(&mut separator);
                     characters.append(&mut pin_indication);
                     Some((characters, pin_indication_len + scroll_indication_len + 1))
@@ -863,7 +863,7 @@ impl PaneFrame {
     }
     fn render_stack_list_row_entry(&self, entry: &StackListEntry) -> Vec<TerminalCharacter> {
         let usable_cols = self.geom.cols;
-        let padding = if usable_cols >= StackListEntry::ROW_OVERHEAD + 1 {
+        let padding = if usable_cols > StackListEntry::ROW_OVERHEAD {
             StackListEntry::ROW_PADDING
         } else {
             0
@@ -890,12 +890,13 @@ impl PaneFrame {
             }
         });
         let mut line = Vec::with_capacity(usable_cols);
-        line.extend(std::iter::repeat(EMPTY_TERMINAL_CHARACTER).take(padding));
+        line.extend(std::iter::repeat_n(EMPTY_TERMINAL_CHARACTER, padding));
         line.append(&mut label);
         let filled = padding + graphemes::display_width(&content);
-        line.extend(
-            std::iter::repeat(EMPTY_TERMINAL_CHARACTER).take(usable_cols.saturating_sub(filled)),
-        );
+        line.extend(std::iter::repeat_n(
+            EMPTY_TERMINAL_CHARACTER,
+            usable_cols.saturating_sub(filled),
+        ));
         line
     }
     fn render_stack_list_entry(&self, entry: &StackListEntry) -> Vec<TerminalCharacter> {
@@ -912,10 +913,10 @@ impl PaneFrame {
             let label = graphemes::truncate_end(&entry.label, usable_cols - marker.len(), "…");
             let text = format!("{}{}", marker, label);
             let mut line = foreground_color(&text, self.color);
-            line.extend(
-                std::iter::repeat(EMPTY_TERMINAL_CHARACTER)
-                    .take(usable_cols - graphemes::display_width(&text)),
-            );
+            line.extend(std::iter::repeat_n(
+                EMPTY_TERMINAL_CHARACTER,
+                usable_cols - graphemes::display_width(&text),
+            ));
             return line;
         }
         let selection_marker = StackListEntry::SELECTION_MARKER;
@@ -934,9 +935,7 @@ impl PaneFrame {
             .unwrap_or((vec![], 0));
         let mut line = Vec::with_capacity(usable_cols);
         line.append(&mut focus_part);
-        for _ in focus_length..left_budget {
-            line.push(EMPTY_TERMINAL_CHARACTER);
-        }
+        line.extend((focus_length..left_budget).map(|_| EMPTY_TERMINAL_CHARACTER));
         let unfocused_color = self.style.colors.frame_unselected.map(|frame| frame.base);
         let style_entry_text = |text: &str| {
             if entry.is_selected || entry.is_emphasized {
@@ -950,22 +949,14 @@ impl PaneFrame {
         if entry.is_selected {
             line.append(&mut foreground_color(selection_marker, None));
         } else {
-            for _ in 0..marker_width {
-                line.push(EMPTY_TERMINAL_CHARACTER);
-            }
+            line.extend((0..marker_width).map(|_| EMPTY_TERMINAL_CHARACTER));
         }
         line.append(&mut foreground_color(self.left_vertical(), None));
-        for _ in 0..corner_padding {
-            line.push(EMPTY_TERMINAL_CHARACTER);
-        }
+        line.extend((0..corner_padding).map(|_| EMPTY_TERMINAL_CHARACTER));
         line.append(&mut style_entry_text(&content));
         let content_padding = inner_width.saturating_sub(graphemes::display_width(&content));
-        for _ in 0..content_padding {
-            line.push(EMPTY_TERMINAL_CHARACTER);
-        }
-        for _ in 0..corner_padding {
-            line.push(EMPTY_TERMINAL_CHARACTER);
-        }
+        line.extend((0..content_padding).map(|_| EMPTY_TERMINAL_CHARACTER));
+        line.extend((0..corner_padding).map(|_| EMPTY_TERMINAL_CHARACTER));
         line.append(&mut foreground_color(self.right_vertical(), None));
         let mut occupied_columns = entry_start + full_width_entry_length;
         let (mut scroll_part, scroll_length) = self

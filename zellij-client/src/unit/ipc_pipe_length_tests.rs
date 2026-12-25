@@ -44,7 +44,7 @@ fn a_pipe_path_is_measured_in_characters_and_the_hint_is_for_powershell() {
 
 #[test]
 fn the_startup_check_measures_the_socket_directory_joined_with_a_session_id() {
-    let sock_dir = Path::new("/run/user/1000/zellij/contract_version_1");
+    let sock_dir = Path::new("/run/user/1000/tessera/contract_version_1");
     assert!(sock_dir_ipc_pipe_length_error(sock_dir).is_none());
 
     // The longest socket directory that still fits a session id, and one byte more.

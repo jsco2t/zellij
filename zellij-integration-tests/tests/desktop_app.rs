@@ -53,7 +53,7 @@ fn zellij_binary() -> Option<PathBuf> {
     }
     let test = std::env::current_exe().ok()?;
     let profile_dir = test.parent()?.parent()?;
-    Some(profile_dir.join("zellij")).filter(|path| path.is_file())
+    Some(profile_dir.join("tessera")).filter(|path| path.is_file())
 }
 
 fn start_xvfb() -> Option<(Child, String)> {
@@ -113,7 +113,7 @@ impl Desktop {
     fn start() -> Option<Desktop> {
         let Some(binary) = zellij_binary() else {
             return unavailable(&format!(
-                "no zellij executable next to the test (build it with `cargo xtask integration-test` or set {})",
+                "no tessera executable next to the test (build it with `cargo xtask integration-test` or set {})",
                 BINARY_ENV
             ));
         };
@@ -133,10 +133,10 @@ impl Desktop {
             .prefix("zd")
             .tempdir_in("/tmp")
             .expect("a temporary folder");
-        for folder in ["sock", "home", "cache", "data", "config/zellij", "runtime"] {
+        for folder in ["sock", "home", "cache", "data", "config/tessera", "runtime"] {
             std::fs::create_dir_all(root.path().join(folder)).unwrap();
         }
-        std::fs::write(root.path().join("config/zellij/config.kdl"), CONFIG).unwrap();
+        std::fs::write(root.path().join("config/tessera/config.kdl"), CONFIG).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(
             root.path().join("runtime"),
@@ -220,7 +220,7 @@ impl Desktop {
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("ZELLIJ_CONFIG_DIR", root.join("config/zellij"))
+            .env("ZELLIJ_CONFIG_DIR", root.join("config/tessera"))
             .env("XDG_RUNTIME_DIR", root.join("runtime"))
             .env("DISPLAY", &self.display)
             .env("SHELL", "/bin/sh")
@@ -250,7 +250,7 @@ impl Desktop {
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
-            .expect("the zellij executable starts");
+            .expect("the tessera executable starts");
         self.apps.push(child);
         index
     }
@@ -346,7 +346,7 @@ impl Desktop {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .expect("zellij attach runs");
+            .expect("tessera attach runs");
         assert!(status.success(), "the background session {} started", name);
         self.wait_for_state("the app to see the background session", |state| {
             state.live_sessions.iter().any(|live| live == name)
@@ -358,7 +358,7 @@ impl Desktop {
             .command(&["list-sessions", "--short"])
             .env("ZELLIJ_SOCKET_DIR", self.socket_dir())
             .output()
-            .expect("zellij list-sessions runs");
+            .expect("tessera list-sessions runs");
         String::from_utf8_lossy(&output.stdout)
             .lines()
             .map(|line| line.trim().to_owned())
@@ -409,7 +409,7 @@ impl Desktop {
     }
 
     fn panel_shows(&self, view: &str) -> bool {
-        let title = format!("Zellij · {}", view);
+        let title = format!("Tessera · {}", view);
         self.panel_pane_lines()
             .map(|lines| lines.iter().any(|line| line.contains(&title)))
             .unwrap_or(false)
@@ -623,7 +623,7 @@ fn the_app_opens_one_window_on_a_new_session_and_keeps_its_panel_session_hidden(
     assert_eq!(
         desktop.running_sessions(),
         vec![session],
-        "an older zellij reading the socket folder finds only the real session"
+        "an older tessera reading the socket folder finds only the real session"
     );
 }
 
@@ -961,7 +961,7 @@ fn clicking_a_notification_opens_a_window_on_its_session() {
             .any(|window| window.session.as_deref() == Some("elsewhere"))
     };
     let deadline = Instant::now() + LIMIT;
-    while !desktop.state().map_or(false, |state| has_window(&state)) {
+    while !desktop.state().is_some_and(|state| has_window(&state)) {
         assert!(
             Instant::now() < deadline,
             "timed out waiting for a window on the notified session\nlast state: {:?}\n{}",
@@ -975,8 +975,7 @@ fn clicking_a_notification_opens_a_window_on_its_session() {
             vec![Value::U32(id), Value::str("default")],
         ));
         let retry_at = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < retry_at
-            && !desktop.state().map_or(false, |state| has_window(&state))
+        while Instant::now() < retry_at && !desktop.state().is_some_and(|state| has_window(&state))
         {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -1017,7 +1016,7 @@ fn the_tray_icon_registers_and_its_menu_works() {
     }
     desktop.click_menu(MENU_HIDE_PERMANENTLY);
     desktop.wait_for_state("the icon to be hidden", |state| !state.tray_icon);
-    let config = desktop.root.path().join("config/zellij/config.kdl");
+    let config = desktop.root.path().join("config/tessera/config.kdl");
     desktop.wait_for("the hidden icon to be saved in the config file", || {
         std::fs::read_to_string(&config)
             .map(|text| text.contains("attention") && text.contains("tray_icon false"))
@@ -1039,7 +1038,7 @@ fn toggle_tray_icon_from_the_cli_hides_and_shows_the_real_icon() {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .expect("zellij action runs");
+            .expect("tessera action runs");
         assert!(status.success());
     };
     toggle(&desktop);
@@ -1103,11 +1102,11 @@ fn a_standalone_window_is_listed_brought_forward_and_closed_by_the_app() {
     assert_eq!(
         send_app_request_to(
             &desktop.control_socket(),
-            &AppRequest::OpenWindow(OpenWindowRequest {
+            &AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                 session: Some("solo".to_owned()),
                 create: false,
                 ..Default::default()
-            })
+            }))
         ),
         Ok(AppReply::Done)
     );
@@ -1141,7 +1140,7 @@ fn the_desktop_entry_is_installed_and_removed_from_the_cli() {
             "on",
         )
         .output()
-        .expect("zellij runs");
+        .expect("tessera runs");
     assert!(
         output.status.success(),
         "{}\n{}",
@@ -1171,7 +1170,7 @@ fn the_desktop_entry_is_installed_and_removed_from_the_cli() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .expect("zellij runs");
+        .expect("tessera runs");
     assert!(status.success());
     assert!(!entries[0].exists());
 }
@@ -1187,12 +1186,12 @@ fn a_new_session_window_starts_in_the_chosen_folder() {
     assert_eq!(
         send_app_request_to(
             &desktop.control_socket(),
-            &AppRequest::OpenWindow(zellij_utils::app_control::OpenWindowRequest {
+            &AppRequest::OpenWindow(Box::new(zellij_utils::app_control::OpenWindowRequest {
                 session: Some("in-folder".to_owned()),
                 create: true,
                 cwd: Some(folder.clone()),
                 ..Default::default()
-            })
+            }))
         ),
         Ok(AppReply::Done)
     );
@@ -1222,12 +1221,12 @@ fn a_window_on_an_unnamed_new_session_starts_in_the_chosen_folder() {
     assert_eq!(
         send_app_request_to(
             &desktop.control_socket(),
-            &AppRequest::OpenWindow(OpenWindowRequest {
+            &AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                 session: None,
                 create: true,
                 cwd: Some(folder.clone()),
                 ..Default::default()
-            })
+            }))
         ),
         Ok(AppReply::Done)
     );
@@ -1267,7 +1266,7 @@ fn the_cli_setup_actions_refuse_what_the_setup_screen_would_not_offer() {
             "off",
         )
         .output()
-        .expect("zellij runs");
+        .expect("tessera runs");
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -1285,13 +1284,13 @@ fn the_cli_setup_actions_refuse_what_the_setup_screen_would_not_offer() {
     let output = desktop
         .command(&["setup", "--keybinding-preset", "unlock-first"])
         .output()
-        .expect("zellij runs");
+        .expect("tessera runs");
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let config = std::fs::read_to_string(desktop.root.path().join("config/zellij/config.kdl"))
+    let config = std::fs::read_to_string(desktop.root.path().join("config/tessera/config.kdl"))
         .expect("the config file was written");
     assert!(
         config.contains("keybinds preset=\"unlock-first\""),
@@ -1301,7 +1300,7 @@ fn the_cli_setup_actions_refuse_what_the_setup_screen_would_not_offer() {
     let output = desktop
         .command(&["setup", "--keybinding-preset", "no-such-preset"])
         .output()
-        .expect("zellij runs");
+        .expect("tessera runs");
     assert!(!output.status.success());
 }
 
@@ -1414,7 +1413,7 @@ impl Desktop {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .expect("zellij attach runs");
+            .expect("tessera attach runs");
         assert!(status.success(), "the background session {} started", name);
         self.wait_for(&format!("{} to answer", name), || self.answers(name));
     }
@@ -1431,11 +1430,11 @@ impl Desktop {
             assert_eq!(
                 send_app_request_to(
                     &self.control_socket(),
-                    &AppRequest::OpenWindow(OpenWindowRequest {
+                    &AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                         session: Some((*session).to_owned()),
                         create: false,
                         ..Default::default()
-                    })
+                    }))
                 ),
                 Ok(AppReply::Done)
             );
@@ -1450,7 +1449,7 @@ impl Desktop {
 
     fn configure_windows(&self, window_section: &str) {
         std::fs::write(
-            self.root.path().join("config/zellij/config.kdl"),
+            self.root.path().join("config/tessera/config.kdl"),
             format!("{}terminal {{\n{}\n}}\n", CONFIG, window_section),
         )
         .unwrap();
@@ -1460,7 +1459,7 @@ impl Desktop {
 impl Desktop {
     fn configure(&self, extra: &str) {
         std::fs::write(
-            self.root.path().join("config/zellij/config.kdl"),
+            self.root.path().join("config/tessera/config.kdl"),
             format!("{}{}", CONFIG, extra),
         )
         .unwrap();
@@ -1813,7 +1812,7 @@ impl Desktop {
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
-            .expect("the zellij executable starts");
+            .expect("the tessera executable starts");
         self.apps.push(child);
         index
     }
@@ -1826,14 +1825,14 @@ impl Desktop {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("the zellij cli runs");
+            .expect("the tessera cli runs");
         let deadline = Instant::now() + LIMIT;
         while child.try_wait().unwrap().is_none() {
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 let output = child.wait_with_output().unwrap();
                 panic!(
-                    "`zellij {}` hung\nstderr: {}",
+                    "`tessera {}` hung\nstderr: {}",
                     args.join(" "),
                     String::from_utf8_lossy(&output.stderr)
                 );
@@ -1974,7 +1973,7 @@ fn panes_of_the_app_name_zellij_and_not_the_terminal_the_app_was_started_from() 
     );
     desktop.wait_for_file(
         &report,
-        &format!("zellij|{}|||", zellij_utils::consts::VERSION),
+        &format!("tessera|{}|||", zellij_utils::consts::VERSION),
     );
 }
 
@@ -2025,11 +2024,11 @@ fn copying_still_reaches_the_system_clipboard_after_the_window_is_closed_and_reo
     assert_eq!(
         send_app_request_to(
             &desktop.control_socket(),
-            &AppRequest::OpenWindow(OpenWindowRequest {
+            &AppRequest::OpenWindow(Box::new(OpenWindowRequest {
                 session: Some(session.clone()),
                 create: false,
                 ..Default::default()
-            })
+            }))
         ),
         Ok(AppReply::Done)
     );
@@ -2228,10 +2227,11 @@ mod xdnd {
                 },
                 // Refuse anything else (ICCCM), so no requestor waits on us.
                 Event::SelectionRequest(request) => answer(&conn, &request, x11rb::NONE)?,
-                Event::ClientMessage(message) if message.type_ == atoms.XdndStatus => {
-                    if message.data.as_data32()[1] & 1 == 0 {
-                        bail!("the window rejected the drop");
-                    }
+                Event::ClientMessage(message)
+                    if message.type_ == atoms.XdndStatus
+                        && message.data.as_data32()[1] & 1 == 0 =>
+                {
+                    bail!("the window rejected the drop");
                 },
                 Event::ClientMessage(message) if message.type_ == atoms.XdndFinished => {
                     if message.data.as_data32()[1] & 1 == 0 {
@@ -2306,7 +2306,7 @@ fn a_file_dropped_on_the_window_is_pasted_into_the_pane_as_its_escaped_path() {
     let state = desktop
         .root
         .path()
-        .join("data/zellij")
+        .join("data/tessera")
         .join(STATE_FILE_NAME);
     update_at(&state, |state| {
         state.set(Flag::SetupNeverShow);
@@ -2338,7 +2338,7 @@ fn a_file_dropped_on_the_window_is_pasted_into_the_pane_as_its_escaped_path() {
     desktop.wait_for_screen(
         &session,
         "the escaped path alone at the prompt",
-        &prompt_holds_just_the_path,
+        prompt_holds_just_the_path,
     );
     // Catch a late duplicate paste.
     std::thread::sleep(Duration::from_millis(500));

@@ -279,7 +279,7 @@ c: fg=table_cell_unselected.base bold
    │...................bbbcccccccccccccccccc....................│
 11 │                   <c> - Settings                           │
    │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
+12 │                   <a> - About Tessera                      │
    │...................bbbcccccccccccccccccc....................│
 13 │                                                            │
    │............................................................│
@@ -629,7 +629,7 @@ c: fg=table_cell_unselected.base bold
    │...................bbbcccccccccccccccccc....................│
 11 │                   <c> - Settings                           │
    │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
+12 │                   <a> - About Tessera                      │
    │...................bbbcccccccccccccccccc....................│
 13 │                                                            │
    │............................................................│
@@ -971,7 +971,7 @@ c: fg=table_cell_unselected.base bold
    │...................bbbcccccccccccccccccc....................│
 11 │                   <c> - Settings                           │
    │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
+12 │                   <a> - About Tessera                      │
    │...................bbbcccccccccccccccccc....................│
 13 │                                                            │
    │............................................................│

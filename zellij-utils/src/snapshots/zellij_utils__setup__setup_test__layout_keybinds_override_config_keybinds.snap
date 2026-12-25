@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 1007
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -91,6 +90,7 @@ Config {
         },
     },
     options: Options {
+        window_title_hostname: None,
         simplified_ui: None,
         theme: None,
         theme_dark: None,
@@ -132,8 +132,6 @@ Config {
         grapheme_clusters: None,
         mirror_resizes_source_pane: None,
         live_view_release_key: None,
-        web_server: None,
-        web_sharing: None,
         stacked_resize: None,
         stacked_pane_list: None,
         stacked_pane_list_orientation: None,
@@ -153,12 +151,6 @@ Config {
         osc133_command_selection: None,
         word_separators: None,
         host_notification_protocol: None,
-        web_server_ip: None,
-        web_server_port: None,
-        web_server_cert: None,
-        web_server_key: None,
-        enforce_https_for_localhost: None,
-        dangerously_allow_web_serving_without_a_certificate: None,
         post_command_discovery_hook: None,
         client_async_worker_tasks: None,
         nested_session_handling: None,
@@ -285,6 +277,20 @@ Config {
                 ),
                 initial_cwd: None,
             },
+            "sidebar": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "bars",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {
+                        "role": "sidebar",
+                    },
+                ),
+                initial_cwd: None,
+            },
             "status-bar": RunPlugin {
                 _allow_exec_host_cmd: false,
                 location: Zellij(
@@ -382,16 +388,6 @@ Config {
             },
         ),
     ],
-    web_client: WebClientConfig {
-        font: "monospace",
-        theme: None,
-        cursor_blink: false,
-        cursor_inactive_style: None,
-        cursor_style: None,
-        mac_option_is_meta: true,
-        base_url: None,
-        font_size: None,
-    },
     context_menu: ContextMenuConfig {
         pane: [
             Item {
@@ -682,7 +678,7 @@ Config {
                 toggled_label: None,
             },
             Item {
-                label: "Open in a Zellij terminal",
+                label: "Open in a Tessera terminal",
                 actions: [
                     Action(
                         OpenSessionInTerminal,

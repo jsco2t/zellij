@@ -34,6 +34,7 @@ fn every_tip_name_is_known() {
 
 #[test]
 fn status_bar_every_mode_with_each_preset() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for preset in [Preset::Default, Preset::UnlockFirst] {
         for mode in ALL_MODES {
@@ -51,6 +52,7 @@ fn status_bar_every_mode_with_each_preset() {
 
 #[test]
 fn status_bar_every_mode_in_other_looks() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, simplified_ui) in [
         (Theme::EightBit, false),
@@ -76,6 +78,7 @@ fn status_bar_every_mode_in_other_looks() {
 
 #[test]
 fn status_bar_width_sweep() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (preset, mode) in [
         (Preset::Default, InputMode::Normal),
@@ -109,6 +112,7 @@ fn status_bar_width_sweep() {
 
 #[test]
 fn status_bar_without_keybindings() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for mode in [InputMode::Normal, InputMode::Pane, InputMode::Locked] {
         let scene = Scene::default().with(|s| {
@@ -261,6 +265,7 @@ fn message_scenes() -> Vec<(&'static str, Scene, Vec<Event>)> {
 
 #[test]
 fn status_bar_messages_one_line() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (title, scene, events) in message_scenes() {
         for theme in [Theme::Rgb, Theme::EightBit] {
@@ -279,6 +284,7 @@ fn status_bar_messages_one_line() {
 
 #[test]
 fn status_bar_messages_classic() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (title, scene, events) in message_scenes() {
         for theme in [Theme::Rgb, Theme::EightBit] {
@@ -301,6 +307,7 @@ fn status_bar_messages_classic() {
 
 #[test]
 fn classic_status_bar_every_mode() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for preset in [Preset::Default, Preset::UnlockFirst] {
         for (theme, simplified_ui) in [
@@ -331,6 +338,7 @@ fn classic_status_bar_every_mode() {
 
 #[test]
 fn classic_status_bar_width_sweep() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (preset, mode, simplified_ui) in [
         (Preset::Default, InputMode::Normal, false),
@@ -370,6 +378,7 @@ fn classic_status_bar_width_sweep() {
 
 #[test]
 fn classic_status_bar_tips() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for tip in TIP_NAMES {
         for (theme, preset) in [
@@ -396,6 +405,7 @@ fn classic_status_bar_tips() {
 
 #[test]
 fn status_bar_hover() {
+    let _host = crate::test_host::bind();
     let mut report = Report::new();
     for (theme, mode, simplified_ui) in [
         (Theme::Rgb, InputMode::Normal, false),

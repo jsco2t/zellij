@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "context-menu"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -8,3 +10,6 @@ license.workspace = true
 [dependencies]
 zellij-tile = { path = "../../zellij-tile" }
 zellij-utils = { workspace = true }
+
+[lib]
+path = "src/main.rs"

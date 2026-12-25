@@ -19,18 +19,24 @@ fn new_grid() -> Grid {
     Grid::new(
         ROWS,
         COLS,
-        Rc::new(RefCell::new(Palette::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(LinkHandler::new())),
-        Rc::new(RefCell::new(None)),
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        false,
-        true,
-        true,
-        true,
-        false,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes: Rc::new(RefCell::new(HashMap::new())),
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size: Rc::new(RefCell::new(None)),
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug: false,
+            arrow_fonts: true,
+            styled_underlines: true,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks: true,
+            explicitly_disable_kitty_keyboard_protocol: false,
+        },
     )
 }
 
@@ -48,19 +54,23 @@ fn new_output(structured: bool) -> Output {
         });
     }
     Output::new(
-        Rc::new(RefCell::new(SixelImageStore::default())),
-        Rc::new(RefCell::new(Some(SizeInPixels {
-            height: 20,
-            width: 10,
-        }))),
-        true,
-        true,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        Rc::new(RefCell::new(HashMap::new())),
-        structured_render_clients,
+        crate::output::OutputResources {
+            sixel_image_store: Rc::new(RefCell::new(SixelImageStore::default())),
+            character_cell_size: Rc::new(RefCell::new(Some(SizeInPixels {
+                height: 20,
+                width: 10,
+            }))),
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+            kitty_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            kitty_local_media: Rc::new(RefCell::new(HashMap::new())),
+            kitty_host_state: Rc::new(RefCell::new(HashMap::new())),
+            sixel_host_capabilities: Rc::new(RefCell::new(HashMap::new())),
+            structured_render_clients,
+        },
+        crate::output::OutputCapabilities {
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+        },
     )
 }
 
@@ -218,7 +228,7 @@ fn serialize_screen(grid: &mut Grid, structured: bool) -> Duration {
 #[test]
 #[ignore]
 fn grapheme_cluster_throughput() {
-    let cases: [(&str, fn(&mut Rng) -> String); 5] = [
+    let cases: [GraphemeCase<'_>; 5] = [
         ("ascii_sgr", ascii_block),
         ("cjk", cjk_block),
         ("emoji", emoji_block),
@@ -256,3 +266,5 @@ fn table_stats_line(grid: &mut Grid, peak_table_bytes: usize) -> String {
         peak_table_bytes, after_clear
     )
 }
+
+type GraphemeCase<'a> = (&'a str, fn(&mut Rng) -> String);

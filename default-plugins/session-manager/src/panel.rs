@@ -47,6 +47,16 @@ pub struct DisplayArea {
 
 #[derive(Default)]
 pub struct Panel {
+    pub browser: session_manager::browser::BrowserModel,
+    pub attention_index: session_manager::attention::AttentionIndex,
+    pub animation_only: bool,
+    pub tree_drawn: bool,
+    pub tree_layout: Option<std::rc::Rc<Vec<crate::session_tree::TreeRow>>>,
+    #[cfg(test)]
+    pub tree_builds: usize,
+    pub simplified_markers: bool,
+    pub tree_paint: session_manager::attention::FrameCache,
+    pub preview_paint: String,
     pub size: Option<PanelSize>,
     pub is_popup: bool,
     pub popup_focused: bool,
@@ -67,7 +77,6 @@ pub struct Panel {
     pub attention: Option<GlobalAttention>,
     pub previous_session: Option<String>,
     pub remote_sessions: BTreeMap<String, crate::remote::RemoteSessionRef>,
-    pub shared_sessions: BTreeMap<String, bool>,
     pub current_session: Option<String>,
     pub preview_pan: PreviewPan,
 }
@@ -200,11 +209,15 @@ pub fn pan_move_for_key(key: &KeyWithModifier) -> Option<PanMove> {
     }
 }
 
-fn status_marker(status: AttentionStatus) -> &'static str {
+fn status_marker(status: AttentionStatus, now: u64, simplified: bool) -> &'static str {
     if status.is_idle() {
         " "
     } else {
-        status.symbol()
+        session_manager::attention::Mark {
+            status,
+            muted: false,
+        }
+        .text(now, simplified)
     }
 }
 
@@ -222,14 +235,117 @@ fn style_marker(text: Text, status: AttentionStatus) -> Text {
     }
 }
 
-fn top_status<'a>(items: impl Iterator<Item = &'a GlobalAttentionItem>) -> AttentionStatus {
-    items
-        .map(|item| item.item.attention.effective_status())
-        .max()
-        .unwrap_or_default()
-}
-
 impl Panel {
+    fn tree_viewport(
+        &self,
+        cache: &crate::ui::components::UnifiedResultsRenderCache,
+        expand_exited: bool,
+        selected: Option<usize>,
+        max_rows: usize,
+    ) -> (
+        std::rc::Rc<Vec<crate::session_tree::TreeRow>>,
+        Option<usize>,
+        usize,
+        usize,
+    ) {
+        use crate::ui::components::CachedRowKind;
+        let sessions: Vec<_> = cache
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r.original_index,
+                    r.session_name.clone(),
+                    matches!(r.kind, CachedRowKind::Resurrectable),
+                )
+            })
+            .collect();
+        let recent = if expand_exited {
+            0
+        } else {
+            crate::session_tree::RECENT_EXITED
+        };
+        let rows = self
+            .tree
+            .flatten_cached(&sessions, expand_exited, recent, cache.revision);
+        let cursor = self.tree.cursor_position(&rows, selected);
+        let capacity = if max_rows < 2 {
+            0
+        } else {
+            max_rows.saturating_sub(2).max(1)
+        };
+        let mut offset = self.tree.offset.min(rows.len().saturating_sub(capacity));
+        if self.tree.follow {
+            if let Some(cursor) = cursor {
+                offset =
+                    scroll_with_margin(offset, cursor, capacity, rows.len(), CARD_SCROLL_MARGIN);
+            }
+        }
+        (rows, cursor, offset, capacity)
+    }
+
+    pub fn visible_tree_working(
+        &self,
+        cache: &crate::ui::components::UnifiedResultsRenderCache,
+        expand_exited: bool,
+        selected: Option<usize>,
+        max_rows: usize,
+    ) -> bool {
+        let (rows, _, offset, capacity) =
+            self.tree_viewport(cache, expand_exited, selected, max_rows);
+        rows.iter()
+            .skip(offset)
+            .take(capacity)
+            .any(|row| self.tree_mark(row).working())
+    }
+
+    fn session_mark(&self, name: &str) -> session_manager::attention::Mark {
+        match self.remote_sessions.get(name) {
+            Some(remote) => self
+                .attention_index
+                .session(Some(&remote.url), &remote.session),
+            None => self.attention_index.session(None, name),
+        }
+    }
+
+    fn tree_mark(&self, row: &crate::session_tree::TreeRow) -> session_manager::attention::Mark {
+        use crate::session_tree::TreeNode;
+        let (host, session) = self
+            .remote_sessions
+            .get(&row.session)
+            .map(|r| (Some(r.url.as_str()), r.session.as_str()))
+            .unwrap_or((None, row.session.as_str()));
+        let pane_id = |pane: &crate::session_tree::TreePane| {
+            if pane.is_plugin {
+                PaneId::Plugin(pane.id)
+            } else {
+                PaneId::Terminal(pane.id)
+            }
+        };
+        match row.node {
+            TreeNode::Session => self.session_mark(&row.session),
+            TreeNode::Tab(index) => self.attention_index.tab(
+                host,
+                session,
+                self.tree
+                    .children
+                    .get(&row.session)
+                    .and_then(|tabs| tabs.get(index))
+                    .into_iter()
+                    .flat_map(|tab| tab.panes.iter())
+                    .map(pane_id),
+            ),
+            TreeNode::Pane(tab, pane) => self
+                .tree
+                .children
+                .get(&row.session)
+                .and_then(|tabs| tabs.get(tab))
+                .and_then(|tab| tab.panes.get(pane))
+                .map(|pane| self.attention_index.pane(host, session, &pane_id(pane)))
+                .unwrap_or_default(),
+            _ => Default::default(),
+        }
+    }
     pub fn is_open(&self) -> bool {
         self.size.is_some()
     }
@@ -388,13 +504,13 @@ impl Panel {
         };
         let content_width = table
             .width
-            .max(graphemes::display_width(&self.card_empty_text()))
+            .max(graphemes::display_width(self.card_empty_text()))
             .max(footer_width + 2)
             .max(
-                graphemes::display_width(&CARD_TITLE)
+                graphemes::display_width(CARD_TITLE)
                     + CARD_SHORTCUT_WIDTH
                     + 3
-                    + graphemes::display_width(&" × "),
+                    + graphemes::display_width(" × "),
             );
         let width = (content_width + 2 + 2 * CARD_PADDING).min(CARD_MAX_WIDTH);
         let header_rows = if table.grid.is_some() { 1 } else { 0 };
@@ -583,7 +699,7 @@ fn card_columns(columns: &[SessionSuggestionColumn]) -> Vec<CardColumn> {
 }
 
 fn pad(text: &str, width: usize) -> String {
-    let current = graphemes::display_width(&text);
+    let current = graphemes::display_width(text);
     if current >= width {
         text.to_owned()
     } else {
@@ -693,7 +809,7 @@ fn layout_card_grid(
     let width = (0..column_count)
         .map(|i| {
             grid.iter()
-                .map(|r| graphemes::display_width(&r[i].content()))
+                .map(|r| graphemes::display_width(r[i].content()))
                 .max()
                 .unwrap_or(0)
         })
@@ -725,39 +841,54 @@ pub(crate) fn scroll_with_margin(
     offset.min(total.saturating_sub(rows))
 }
 
+fn cache_text(
+    out: &mut String,
+    text: Text,
+    x: usize,
+    y: usize,
+    width: Option<usize>,
+    height: Option<usize>,
+) {
+    out.push_str(
+        &zellij_tile::ui_components::serialize_text_with_coordinates(&text, x, y, width, height),
+    );
+}
+
 pub fn render_session_tree(
     panel: &mut Panel,
     cache: &crate::ui::components::UnifiedResultsRenderCache,
     expand_exited: bool,
     selected_index: Option<usize>,
-    max_rows: usize,
-    max_cols: usize,
-    x: usize,
-    y: usize,
+    viewport: crate::panel::TreeViewport,
 ) {
+    let crate::panel::TreeViewport {
+        rows: max_rows,
+        cols: max_cols,
+        x,
+        y,
+    } = viewport;
+    if panel.animation_only && !panel.tree_paint.bytes.is_empty() {
+        zellij_tile::component_print!("{}", panel.tree_paint.render(crate::inbox::now_ms()));
+        return;
+    }
+    #[cfg(test)]
+    {
+        panel.tree_builds += 1;
+    }
+    panel.tree_drawn = true;
+    panel.tree_paint = Default::default();
+    let now = crate::inbox::now_ms();
+    let mut paint = String::new();
+    let mut animated_rows = vec![];
     use crate::session_tree::TreeNode;
     use crate::ui::components::CachedRowKind;
     panel.tree.row_targets.clear();
     panel.tree.marker_targets.clear();
-    let sessions: Vec<(usize, String, bool)> = cache
-        .rows
-        .iter()
-        .map(|r| {
-            (
-                r.original_index,
-                r.session_name.clone(),
-                matches!(r.kind, CachedRowKind::Resurrectable),
-            )
-        })
-        .collect();
-    let recent = if expand_exited {
-        0
-    } else {
-        crate::session_tree::RECENT_EXITED
-    };
-    let rows = panel.tree.flatten_grouped(&sessions, expand_exited, recent);
+    let (rows, cursor, offset, capacity) =
+        panel.tree_viewport(cache, expand_exited, selected_index, max_rows);
     if rows.is_empty() || max_rows < 2 {
-        panel.tree.rows = rows;
+        panel.tree.rows = rows.as_ref().clone();
+        panel.tree_layout = Some(rows);
         return;
     }
     let cached: BTreeMap<usize, &crate::ui::components::CachedRowData> =
@@ -767,36 +898,21 @@ pub fn render_session_tree(
         .as_ref()
         .map(|s| s.suggestions.iter().map(|s| (s.name.as_str(), s)).collect())
         .unwrap_or_default();
-    let cursor = panel.tree.cursor_position(&rows, selected_index);
-    let capacity = max_rows.saturating_sub(2).max(1);
     panel.tree.page_rows = capacity;
-    let mut offset = panel.tree.offset.min(rows.len().saturating_sub(capacity));
-    if std::mem::take(&mut panel.tree.follow) {
-        if let Some(cursor) = cursor {
-            offset = scroll_with_margin(offset, cursor, capacity, rows.len(), CARD_SCROLL_MARGIN);
-        }
-    }
+    panel.tree.follow = false;
     panel.tree.offset = offset;
     let visible = rows.len().saturating_sub(offset).min(capacity);
-    let attention = panel.attention.clone();
+
     let previous_session = panel.previous_session.clone();
     let current_session = panel.current_session.clone();
     let remote_sessions = panel.remote_sessions.clone();
-    let shared_sessions = panel.shared_sessions.clone();
-    let session_status = |name: &str| {
-        attention
-            .as_ref()
-            .and_then(|g| match remote_sessions.get(name) {
-                Some(remote) => g.sessions.iter().find(|s| {
-                    s.host_url() == Some(remote.url.as_str()) && s.name == remote.session
-                }),
-                None => g.session(name),
-            })
-            .map(|s| s.attention.status)
-            .unwrap_or_default()
-    };
+    let session_status = |name: &str| panel.session_mark(name).status;
     let session_name_text = |row: &crate::ui::components::CachedRowData| {
-        let marker = status_marker(session_status(&row.session_name));
+        let marker = status_marker(
+            session_status(&row.session_name),
+            now,
+            panel.simplified_markers,
+        );
         let mut text = format!("{} {}", marker, row.session_name);
         if current_session.as_deref() == Some(row.session_name.as_str()) {
             text.push(' ');
@@ -806,8 +922,6 @@ pub fn render_session_tree(
         }
         if matches!(row.kind, CachedRowKind::Resurrectable) {
             text.push_str(" · ended");
-        } else if shared_sessions.get(&row.session_name) == Some(&true) {
-            text.push_str(" · shared");
         }
         text
     };
@@ -849,20 +963,28 @@ pub fn render_session_tree(
         .map(|r| graphemes::display_width(&folder_text(&r.session_name)))
         .max()
         .unwrap_or(0)
-        .max(graphemes::display_width(&"Folder"));
+        .max(graphemes::display_width("Folder"));
     let branch_width = cache
         .rows
         .iter()
         .map(|r| graphemes::display_width(&branch_text(&r.session_name)))
         .max()
         .unwrap_or(0)
-        .max(graphemes::display_width(&"Branch"));
+        .max(graphemes::display_width("Branch"));
     let total_session_width = name_width + 2 + folder_width + 2 + branch_width;
     let abbreviate = total_session_width + 2 + 24 + 3 > max_cols;
     let header_x = x + 3 + name_width + 2;
 
-    print_text_with_coordinates(Text::from("Folder").dim_all(), header_x, y, None, None);
-    print_text_with_coordinates(
+    cache_text(
+        &mut paint,
+        Text::from("Folder").dim_all(),
+        header_x,
+        y,
+        None,
+        None,
+    );
+    cache_text(
+        &mut paint,
         Text::from("Branch").dim_all(),
         header_x + folder_width + 2,
         y,
@@ -870,6 +992,8 @@ pub fn render_session_tree(
         None,
     );
     let mut items = vec![];
+    let mut row_targets = vec![];
+    let mut marker_targets = vec![];
     for (offset_index, row) in rows[offset..offset + visible].iter().enumerate() {
         let mut name_range = 0..0;
         let mut text = match row.node {
@@ -988,15 +1112,10 @@ pub fn render_session_tree(
                     if pane_count == 1 { "pane" } else { "panes" }
                 );
                 let active = tab.map(|t| t.active).unwrap_or(false);
-                let status = top_status(
-                    attention
-                        .iter()
-                        .flat_map(|g| g.items.iter())
-                        .filter(|i| i.session == row.session && i.item.tab_name == name),
-                );
+                let status = panel.tree_mark(row).status;
                 let line = format!(
                     "{} {}{}{}",
-                    status_marker(status),
+                    status_marker(status, now, panel.simplified_markers),
                     name,
                     suffix,
                     if active { " active" } else { "" }
@@ -1019,18 +1138,10 @@ pub fn render_session_tree(
                     .and_then(|tab| tab.panes.get(pane_index));
                 let title = pane.map(|p| p.title.clone()).unwrap_or_default();
                 let focused = pane.map(|p| p.focused).unwrap_or(false);
-                let status = pane
-                    .filter(|p| !p.is_plugin)
-                    .and_then(|p| {
-                        attention.as_ref().and_then(|g| {
-                            g.find(&row.session, &PaneId::Terminal(p.id))
-                                .map(|i| i.item.attention.effective_status())
-                        })
-                    })
-                    .unwrap_or_default();
+                let status = panel.tree_mark(row).status;
                 let line = format!(
                     "{} {}{}",
-                    status_marker(status),
+                    status_marker(status, now, panel.simplified_markers),
                     title,
                     if focused { " focused" } else { "" }
                 );
@@ -1049,23 +1160,51 @@ pub fn render_session_tree(
         {
             text = text.italic_range(name_range);
         }
+        animated_rows.push(
+            text.content()
+                .starts_with(session_manager::attention::frame(
+                    now,
+                    panel.simplified_markers,
+                )),
+        );
         items.push(NestedListItem::new(text).indent(row.depth));
         let row_y = y + 1 + offset_index;
-        panel
-            .tree
-            .row_targets
-            .push((row_y, x..x + max_cols, flat_index));
+        row_targets.push((row_y, x..x + max_cols, flat_index));
         if row.expandable {
-            panel
-                .tree
-                .marker_targets
-                .push((row_y, x + row.depth * 2 + 1, flat_index));
+            marker_targets.push((row_y, x + row.depth * 2 + 1, flat_index));
         }
     }
-    print_nested_list_with_coordinates(items, x, y + 1, Some(max_cols), Some(visible));
+    panel.tree.row_targets = row_targets;
+    panel.tree.marker_targets = marker_targets;
+    paint.push_str(&format!(
+        "\u{1b}Pznested_list;{}/{}/{}/{};",
+        x,
+        y + 1,
+        max_cols,
+        visible
+    ));
+    let mut marker_ranges = vec![];
+    let initial_marker = session_manager::attention::encoded_frame(now, panel.simplified_markers);
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            paint.push(';');
+        }
+        let serialized = item.serialize();
+        if animated_rows[index] {
+            if let Some(body) = serialized.rfind('$').map(|p| p + 1) {
+                if serialized[body..].starts_with(&initial_marker) {
+                    let start = paint.len() + body;
+                    marker_ranges.push(start..start + initial_marker.len());
+                }
+            }
+        }
+        paint.push_str(&serialized);
+    }
+    paint.push_str("\u{1b}\\");
     if offset > 0 {
         let text = format!("↑ [+{}]", offset);
-        print_text_with_coordinates(
+        cache_text(
+            &mut paint,
             Text::from(text.as_str()).color_range(1, ..),
             (x + max_cols).saturating_sub(graphemes::display_width(&text)),
             y,
@@ -1076,7 +1215,8 @@ pub fn render_session_tree(
     let below = rows.len().saturating_sub(offset + visible);
     if below > 0 {
         let text = format!("↓ [+{}]", below);
-        print_text_with_coordinates(
+        cache_text(
+            &mut paint,
             Text::from(text.as_str()).color_range(1, ..),
             (x + max_cols).saturating_sub(graphemes::display_width(&text)),
             y + 1 + visible,
@@ -1084,7 +1224,23 @@ pub fn render_session_tree(
             None,
         );
     }
-    panel.tree.rows = rows;
+    if !panel
+        .tree_layout
+        .as_ref()
+        .map(|old| std::rc::Rc::ptr_eq(old, &rows))
+        .unwrap_or(false)
+    {
+        panel.tree.rows = rows.as_ref().clone();
+        panel.tree_layout = Some(rows);
+    }
+    panel.tree_paint = session_manager::attention::FrameCache {
+        bytes: paint,
+        markers: marker_ranges,
+        emphasis: vec![],
+        simplified: panel.simplified_markers,
+        encoding: session_manager::attention::MarkerEncoding::TextProtocol,
+    };
+    zellij_tile::component_print!("{}", panel.tree_paint.bytes);
 }
 
 pub fn render_preview(
@@ -1095,12 +1251,20 @@ pub fn render_preview(
     height: usize,
     pannable: bool,
 ) {
+    if panel.animation_only {
+        zellij_tile::component_print!("{}", panel.preview_paint);
+        return;
+    }
+    let mut paint = String::new();
+    macro_rules! print {($($args:tt)*)=>{paint.push_str(&format!($($args)*))};}
     panel.preview_area = Some((x, y, width, height));
+    panel.preview_paint.clear();
     if width < 10 || height < 3 {
         return;
     }
     if panel.preview_session.is_none() {
-        render_empty_preview(x, y, width, height);
+        panel.preview_paint = render_empty_preview(x, y, width, height);
+        zellij_tile::component_print!("{}", panel.preview_paint);
         return;
     }
     let session_name = panel.preview_session.clone().unwrap_or_default();
@@ -1124,7 +1288,7 @@ pub fn render_preview(
     let filler = inner_width.saturating_sub(graphemes::display_width(&title));
     let top = format!("┌{}{}┐", title, "─".repeat(filler));
     let top_text = Text::from(top).color_range(2, 1..1 + title.chars().count());
-    print_text_with_coordinates(top_text, x, y, Some(width), None);
+    cache_text(&mut paint, top_text, x, y, Some(width), None);
     let mut body: Vec<String> = vec![];
     let mut details: Vec<Text> = vec![];
     let mut summary: Option<String> = None;
@@ -1219,7 +1383,7 @@ pub fn render_preview(
             x + 1,
             " ".repeat(inner_width)
         );
-        print_text_with_coordinates(detail, x + 1, row_y, Some(inner_width), None);
+        cache_text(&mut paint, detail, x + 1, row_y, Some(inner_width), None);
     }
     let bottom = match summary {
         Some(summary) if inner_width > 4 => {
@@ -1231,12 +1395,24 @@ pub fn render_preview(
         },
         _ => Text::from(format!("└{}┘", "─".repeat(inner_width))),
     };
-    print_text_with_coordinates(bottom, x, y + height.saturating_sub(1), Some(width), None);
+    cache_text(
+        &mut paint,
+        bottom,
+        x,
+        y + height.saturating_sub(1),
+        Some(width),
+        None,
+    );
+    panel.preview_paint = paint;
+    zellij_tile::component_print!("{}", panel.preview_paint);
 }
 
-fn render_empty_preview(x: usize, y: usize, width: usize, height: usize) {
+fn render_empty_preview(x: usize, y: usize, width: usize, height: usize) -> String {
+    let mut paint = String::new();
+    macro_rules! print {($($args:tt)*)=>{paint.push_str(&format!($($args)*))};}
     let inner_width = width.saturating_sub(2);
-    print_text_with_coordinates(
+    cache_text(
+        &mut paint,
         Text::from(format!("┌{}┐", "─".repeat(inner_width))),
         x,
         y,
@@ -1251,7 +1427,8 @@ fn render_empty_preview(x: usize, y: usize, width: usize, height: usize) {
             " ".repeat(inner_width)
         );
     }
-    print_text_with_coordinates(
+    cache_text(
+        &mut paint,
         Text::from(format!("└{}┘", "─".repeat(inner_width))),
         x,
         y + height.saturating_sub(1),
@@ -1259,10 +1436,11 @@ fn render_empty_preview(x: usize, y: usize, width: usize, height: usize) {
         None,
     );
     let message = EMPTY_PREVIEW_TEXT;
-    let message_width = graphemes::display_width(&message).min(inner_width);
+    let message_width = graphemes::display_width(message).min(inner_width);
     let message_x = x + 1 + inner_width.saturating_sub(message_width) / 2;
     let message_y = y + height.saturating_sub(1) / 2;
-    print_text_with_coordinates(
+    cache_text(
+        &mut paint,
         Text::from(message),
         message_x,
         message_y,
@@ -1273,13 +1451,15 @@ fn render_empty_preview(x: usize, y: usize, width: usize, height: usize) {
     let hint_width = graphemes::display_width(&hint).min(inner_width);
     let hint_x = x + 1 + inner_width.saturating_sub(hint_width) / 2;
     let keys_start = EMPTY_PREVIEW_HINT.chars().count();
-    print_text_with_coordinates(
+    cache_text(
+        &mut paint,
         Text::from(hint).color_range(3, keys_start..),
         hint_x,
         message_y + 1,
         Some(hint_width),
         None,
     );
+    paint
 }
 
 fn push_fitting_clusters(
@@ -1359,7 +1539,7 @@ pub(crate) fn fit_ansi_from(line: &str, skip: usize, width: usize) -> String {
             match chars.next() {
                 Some('[') => {
                     let mut sequence = String::from("\u{1b}[");
-                    while let Some(c) = chars.next() {
+                    for c in chars.by_ref() {
                         sequence.push(c);
                         if ('@'..='~').contains(&c) {
                             break;
@@ -1421,7 +1601,7 @@ pub fn strip_ansi(line: &str) -> String {
         if c == '\u{1b}' {
             match chars.next() {
                 Some('[') => {
-                    while let Some(c) = chars.next() {
+                    for c in chars.by_ref() {
                         if ('@'..='~').contains(&c) {
                             break;
                         }
@@ -1466,7 +1646,7 @@ mod tests {
             name: name.to_owned(),
             is_running: running,
             last_used_secs_ago: 120,
-            folder: Some("/home/someone/projects/zellij/".to_owned()),
+            folder: Some("/home/someone/projects/tessera/".to_owned()),
             folder_relation: relation,
             branch: Some("main".to_owned()),
             matching_columns: vec!["directory".to_owned()],
@@ -1518,7 +1698,10 @@ mod tests {
             Some("main"),
         );
         assert_eq!(row_text(&table, 0), vec![" ", "Folder", "Branch", " "]);
-        assert_eq!(row_text(&table, 1), vec!["api", "zellij", "main", "2m ago"]);
+        assert_eq!(
+            row_text(&table, 1),
+            vec!["api", "tessera", "main", "2m ago"]
+        );
     }
 
     #[test]
@@ -1537,7 +1720,7 @@ mod tests {
                     .as_ref()
                     .unwrap()
                     .iter()
-                    .map(|row| graphemes::display_width(&row[i].content()))
+                    .map(|row| graphemes::display_width(row[i].content()))
                     .max()
                     .unwrap_or(0)
             })
@@ -1557,8 +1740,8 @@ mod tests {
             68,
             None,
         );
-        assert_eq!(row_text(&table, 1)[1], "zellij");
-        assert!(row_text(&table, 2)[1].ends_with("zellij"));
+        assert_eq!(row_text(&table, 1)[1], "tessera");
+        assert!(row_text(&table, 2)[1].ends_with("tessera"));
         assert!(row_text(&table, 2)[1].contains('/'));
         assert!(row_text(&table, 3)[1].contains('/'));
         assert!(!row_text(&table, 2)[1].contains("subfolder"));
@@ -1662,7 +1845,7 @@ mod tests {
             vec!["no-folder", "—", "main", "2m ago"]
         );
         let no_branch_row = row_text(&table, 2);
-        assert!(no_branch_row[1].ends_with("zellij"), "{:?}", no_branch_row);
+        assert!(no_branch_row[1].ends_with("tessera"), "{:?}", no_branch_row);
         assert_eq!(no_branch_row[2], "—");
         assert_eq!(row_text(&table, 3), vec!["neither", "—", "—", "0s ago"]);
     }
@@ -1790,4 +1973,137 @@ mod tests {
         pan.apply(PanMove::Reset, 0);
         assert_eq!(pan.place(&wide, 2, 10).skip_columns, 0);
     }
+}
+
+#[cfg(test)]
+mod dynamic_tree_tests {
+    use super::*;
+    #[test]
+    fn working_tree_replays_owned_frames_without_rebuilding_the_tree() {
+        for simplified in [false, true] {
+            let mut panel = Panel {
+                simplified_markers: simplified,
+                ..Panel::default()
+            };
+
+            let global = GlobalAttention::build(
+                "here",
+                vec![(
+                    "peer".into(),
+                    SessionAttention {
+                        status: AttentionStatus::Working,
+                        ..Default::default()
+                    },
+                )],
+            );
+            panel.attention_index.update(&global);
+            let mut cache = crate::ui::components::UnifiedResultsRenderCache::default();
+            cache.rebuild(&[crate::single_screen::UnifiedSearchResult::ActiveSession {
+                score: 0,
+                indices: vec![],
+                session_name: "peer".into(),
+                connected_users: 1,
+                tab_count: 1,
+                pane_count: 1,
+                is_current_session: false,
+                creation_time: Default::default(),
+            }]);
+            render_session_tree(
+                &mut panel,
+                &cache,
+                false,
+                Some(0),
+                crate::panel::TreeViewport {
+                    rows: 20,
+                    cols: 80,
+                    x: 0,
+                    y: 0,
+                },
+            );
+            assert!(
+                panel.tree_paint.has_working(),
+                "actual session-tree rendering must register an animated marker"
+            );
+            let first = panel.tree_paint.render(0);
+            let second = panel.tree_paint.render(100);
+            let third = panel.tree_paint.render(200);
+            assert_ne!(first, second);
+            assert_ne!(second, third);
+            panel.animation_only = true;
+            for _ in 0..3 {
+                render_session_tree(
+                    &mut panel,
+                    &cache,
+                    false,
+                    Some(0),
+                    crate::panel::TreeViewport {
+                        rows: 20,
+                        cols: 80,
+                        x: 0,
+                        y: 0,
+                    },
+                );
+            }
+            assert_eq!(
+                panel.tree_builds, 1,
+                "animation paints must not rebuild model or lookup maps"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod prepaint_animation_tests {
+    use super::*;
+    #[test]
+    fn initial_and_scrolled_working_rows_are_projected_before_any_ui_output() {
+        let mut panel = Panel::default();
+        let global = GlobalAttention::build(
+            "here",
+            vec![(
+                "busy".into(),
+                SessionAttention {
+                    status: AttentionStatus::Working,
+                    ..Default::default()
+                },
+            )],
+        );
+        panel.attention_index.update(&global);
+        let mut cache = crate::ui::components::UnifiedResultsRenderCache::default();
+        let row = |name: &str| crate::single_screen::UnifiedSearchResult::ActiveSession {
+            score: 0,
+            indices: vec![],
+            session_name: name.into(),
+            connected_users: 1,
+            tab_count: 1,
+            pane_count: 1,
+            is_current_session: false,
+            creation_time: Default::default(),
+        };
+        cache.rebuild(&[row("idle"), row("busy")]);
+        assert!(
+            panel.visible_tree_working(&cache, false, None, 5),
+            "initial working data must arm before a prior paint exists"
+        );
+        assert!(
+            !panel.visible_tree_working(&cache, false, None, 3),
+            "offscreen work must not keep animation running"
+        );
+        panel.tree.follow = true;
+        panel.tree.node_session = "busy".into();
+        assert!(
+            panel.visible_tree_working(&cache, false, Some(1), 3),
+            "scroll revealing work must arm without another metadata update"
+        );
+        assert!(!panel.tree_drawn);
+        assert!(panel.tree_paint.bytes.is_empty());
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct TreeViewport {
+    pub x: usize,
+    pub y: usize,
+    pub rows: usize,
+    pub cols: usize,
 }

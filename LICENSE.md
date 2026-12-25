@@ -19,3 +19,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Tessera provenance and acknowledgment (additive; the original MIT license above is unchanged)
+
+Tessera is a fork of Zellij, built on the excellent work of the Zellij authors
+and contributors. We gratefully acknowledge their foundational work.
+Upstream project: https://github.com/zellij-org/zellij.
+
+Tessera modifications are distributed under the MIT license above. This
+acknowledgment does not replace or obscure the upstream copyright notice,
+permission notice, or disclaimer. Third-party notices and licenses remain
+applicable; see THIRD_PARTY_LICENSES.md and LICENSING.md.

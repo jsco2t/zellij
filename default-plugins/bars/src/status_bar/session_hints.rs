@@ -194,6 +194,9 @@ pub fn now_ms() -> u64 {
 }
 
 #[cfg(test)]
+type ModeKeybinds<'a> = Vec<(InputMode, Vec<(&'a str, Vec<Action>)>)>;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::str::FromStr;
@@ -313,10 +316,7 @@ mod tests {
         vec![Action::SwitchToMode { input_mode: mode }]
     }
 
-    fn mode_info(
-        mode: InputMode,
-        keybinds: Vec<(InputMode, Vec<(&str, Vec<Action>)>)>,
-    ) -> ModeInfo {
+    fn mode_info(mode: InputMode, keybinds: ModeKeybinds<'_>) -> ModeInfo {
         ModeInfo {
             mode,
             keybinds: keybinds

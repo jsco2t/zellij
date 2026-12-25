@@ -3,9 +3,9 @@ source: default-plugins/bars/src/render_tests/compact_bar.rs
 expression: report.finish()
 ---
 == Rgb, simplified_ui false, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -20,9 +20,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -39,9 +39,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 57
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 58
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -58,9 +58,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 67
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 68
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -79,8 +79,8 @@ n: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == Rgb, simplified_ui false, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -98,9 +98,9 @@ m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui false, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -115,9 +115,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -133,9 +133,9 @@ k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 55
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 56
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -151,9 +151,9 @@ k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 65
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 66
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -171,8 +171,8 @@ m: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == Rgb, simplified_ui false, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -189,9 +189,9 @@ l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -203,9 +203,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -216,9 +216,9 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 53
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 54
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -231,8 +231,8 @@ h: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == Rgb, simplified_ui true, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -245,9 +245,9 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == Rgb, simplified_ui true, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -259,9 +259,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -271,9 +271,9 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 51
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 52
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -285,8 +285,8 @@ g: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == Rgb, simplified_ui true, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -298,9 +298,9 @@ g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -315,9 +315,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -334,9 +334,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 57
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 58
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -353,9 +353,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 67
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 68
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -374,8 +374,8 @@ n: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == EightBit, simplified_ui false, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -393,9 +393,9 @@ m: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui false, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -410,9 +410,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -428,9 +428,9 @@ k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 55
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 56
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -446,9 +446,9 @@ k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 65
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 66
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -466,8 +466,8 @@ m: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == EightBit, simplified_ui false, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -484,9 +484,9 @@ l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -498,9 +498,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -511,9 +511,9 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 53
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 54
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -526,8 +526,8 @@ h: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == EightBit, simplified_ui true, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -540,9 +540,9 @@ h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == EightBit, simplified_ui true, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -554,9 +554,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -566,9 +566,9 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 51
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 52
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -580,8 +580,8 @@ g: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == EightBit, simplified_ui true, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -593,9 +593,9 @@ g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -610,9 +610,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -629,9 +629,9 @@ l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 57
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 58
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -648,9 +648,9 @@ l: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 m: fg=ribbon_hover.bg bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 67
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnnn│
+== hovering line 0 column 68
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijeffffffffgkllllllllmnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -669,8 +669,8 @@ n: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == RgbWithHover, simplified_ui false, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                        │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnnn│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                       │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeffffffffghiiiiiiiijkllllllllmeffffffffgnnnnnnnnnnnnnnnnnnnnnn│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -688,9 +688,9 @@ m: fg=ribbon_hover.bg bg=text_unselected.bg bold
 n: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui false, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghlllllllllllllllllllllllll│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeefgggggggghijjjjjjjjkfgggggggghfgggggggghllllllllllllllllllllllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -705,9 +705,9 @@ j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 k: fg=ribbon_selected.bg bg=text_unselected.bg bold
 l: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -723,9 +723,9 @@ k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 55
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 56
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -741,9 +741,9 @@ k: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 l: fg=ribbon_hover.bg bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 65
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmmm│
+== hovering line 0 column 66
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkklmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -761,8 +761,8 @@ m: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == RgbWithHover, simplified_ui false, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                          │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmmm│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                         │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccdeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefmmmmmmmmmmmmmmmmmmmmmmmm│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -779,9 +779,9 @@ l: fg=ribbon_hover.bg bg=text_unselected.bg bold
 m: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, Normal
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -793,9 +793,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 37
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 38
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggeeeeeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -806,9 +806,9 @@ f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 53
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+== hovering line 0 column 54
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggggggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -821,8 +821,8 @@ h: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == RgbWithHover, simplified_ui true, Normal, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                                │
-   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ Tessera (outer ▸ my-session)  NORMAL  Tab #1  Tab #2  Tab #3  Tab #4                               │
+   │aaaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffgggggggghhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -835,9 +835,9 @@ h: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
 == RgbWithHover, simplified_ui true, Pane
-== hovering line 0 column 8
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+== hovering line 0 column 9
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccddeeeeeeffffffffggggggggffffffffhhhhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -849,9 +849,9 @@ g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 h: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 35
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 36
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffddddddddgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -861,9 +861,9 @@ e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
 f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 g: fg=text_unselected.bg bg=text_unselected.bg
 
-== hovering line 0 column 51
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffggggggggggggggggggggggggggggggggg│
+== hovering line 0 column 52
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffffffffffgggggggggggggggggggggggggggggggg│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -875,8 +875,8 @@ g: fg=text_unselected.bg bg=text_unselected.bg
 
 
 == RgbWithHover, simplified_ui true, Pane, dragging Tab #3
- 0 │ Zellij (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                  │
-   │aaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ Tessera (outer ▸ my-session)  PANE  Tab #1  Tab #2  Tab #3  Tab #4                                 │
+   │aaaaaaaaabbbbbbbbbccccccccccaaccccccddddddddeeeeeeeeffffffffgggggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.base bg=text_unselected.bg italic
@@ -888,9 +888,9 @@ g: fg=ribbon_hover.base bg=ribbon_hover.bg bold
 h: fg=text_unselected.bg bg=text_unselected.bg
 
 == hovering collapsed tab markers
-== hovering line 0 column 36
- 0 │ Zellij (my-session) NORMAL  ← +5  Tab #6  Tab #7  +5 →       │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghijjjjjjjjkcddddddellllll│
+== hovering line 0 column 37
+ 0 │ Tessera (my-session) NORMAL  ← +5  Tab #6  Tab #7  +5 →      │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghijjjjjjjjkcddddddelllll│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.e2 bg=text_unselected.bg bold

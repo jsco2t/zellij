@@ -82,7 +82,7 @@ impl Canvas {
 
     fn shade(&mut self, inside: impl Fn(f32, f32) -> bool) {
         let step = 1.0 / SUPERSAMPLES as f32;
-        let total = (SUPERSAMPLES * SUPERSAMPLES) as u32;
+        let total = SUPERSAMPLES * SUPERSAMPLES;
         for y in 0..self.height {
             for x in 0..self.width {
                 let mut hits = 0u32;
@@ -708,7 +708,7 @@ mod tests {
                 .map(|y| at(&bitmap, bitmap.width - 1, y))
                 .collect();
             assert_eq!(left, right, "{:?}", character);
-            assert!(left.iter().any(|alpha| *alpha == OPAQUE));
+            assert!(left.contains(&OPAQUE));
         }
     }
 
@@ -722,7 +722,7 @@ mod tests {
                 .map(|x| at(&bitmap, x, bitmap.height - 1))
                 .collect();
             assert_eq!(top, bottom, "{:?}", character);
-            assert!(top.iter().any(|alpha| *alpha == OPAQUE));
+            assert!(top.contains(&OPAQUE));
         }
     }
 

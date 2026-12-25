@@ -1,3 +1,7 @@
+type RecordingScreenFixture = (
+    Screen,
+    Arc<Mutex<HashMap<ClientId, Vec<ServerToClientMsg>>>>,
+);
 use super::{
     screen_thread_main, CopyOptions, Screen, ScreenInstruction, MAX_REMEMBERED_PANES_NEVER_CREATED,
 };
@@ -8,10 +12,9 @@ use crate::{
     thread_bus::Bus, ClientId, ServerInstruction, SessionMetaData, ThreadSenders,
 };
 use insta::assert_snapshot;
-use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use zellij_utils::cli::CliAction;
-use zellij_utils::data::{Event, EventType, Resize, Style, WebSharing};
+use zellij_utils::data::{Event, EventType, Resize, Style};
 use zellij_utils::errors::{prelude::*, ErrorContext};
 use zellij_utils::input::actions::Action;
 use zellij_utils::input::command::{RunCommand, TerminalAction};
@@ -91,18 +94,24 @@ fn take_snapshots_and_cursor_coordinates_from_render_events<'a>(
     let mut grid = Grid::new(
         screen_size.rows,
         screen_size.cols,
-        Rc::new(RefCell::new(Palette::default())),
-        terminal_emulator_color_codes,
-        Rc::new(RefCell::new(LinkHandler::new())),
-        character_cell_size,
-        sixel_image_store,
-        Rc::new(RefCell::new(KittyImageStore::default())),
-        Style::default(),
-        debug,
-        arrow_fonts,
-        styled_underlines,
-        osc8_hyperlinks,
-        explicitly_disable_kitty_keyboard_protocol,
+        crate::panes::grid::GridResources {
+            terminal_emulator_colors: Rc::new(RefCell::new(Palette::default())),
+            terminal_emulator_color_codes,
+            link_handler: Rc::new(RefCell::new(LinkHandler::new())),
+            character_cell_size,
+            sixel_image_store,
+            kitty_image_store: Rc::new(RefCell::new(KittyImageStore::default())),
+        },
+        crate::panes::grid::GridAppearance {
+            style: Style::default(),
+            debug,
+            arrow_fonts,
+            styled_underlines,
+        },
+        crate::panes::grid::GridProtocols {
+            osc8_hyperlinks,
+            explicitly_disable_kitty_keyboard_protocol,
+        },
     );
     let snapshots: Vec<(Option<(usize, usize)>, String)> = all_events
         .filter_map(|server_instruction| {
@@ -143,15 +152,18 @@ fn send_cli_action_to_server(
     for action in actions {
         route_action(
             action,
-            client_id,
-            None,
-            None,
+            crate::route::ActionOrigin {
+                client_id,
+                cli_client_id: None,
+                pane_id: None,
+                is_cli_client: false,
+                origin_pane_id: None,
+            },
             senders.clone(),
             default_shell.clone(),
             None,
             default_mode,
             None,
-            false,
         )
         .unwrap();
     }
@@ -171,15 +183,18 @@ fn route_arbitrary_action_to_server(
         .unwrap_or(InputMode::Normal);
     route_action(
         action,
-        client_id,
-        None,
-        None,
+        crate::route::ActionOrigin {
+            client_id,
+            cli_client_id: None,
+            pane_id: None,
+            is_cli_client: false,
+            origin_pane_id: None,
+        },
         senders,
         None,
         None,
         default_mode,
         None,
-        false,
     )
     .unwrap();
 }
@@ -217,7 +232,7 @@ impl ServerOsApi for FakeInputOutput {
             .lock()
             .unwrap()
             .entry(id)
-            .or_insert_with(Vec::new)
+            .or_default()
             .extend_from_slice(buf);
         Ok(buf.len())
     }
@@ -238,7 +253,7 @@ impl ServerOsApi for FakeInputOutput {
             .lock()
             .unwrap()
             .entry(client_id)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(msg);
         Ok(())
     }
@@ -336,8 +351,11 @@ fn create_new_screen_with_capture(
         ..Default::default()
     };
     let max_panes = None;
-    let mut mode_info = ModeInfo::default();
-    mode_info.session_name = Some("zellij-test".into());
+    let mode_info = ModeInfo {
+        session_name: Some("zellij-test".into()),
+        ..ModeInfo::default()
+    };
+
     let draw_pane_frames = PaneFrameStyle::None;
     let auto_layout = true;
     let copy_options = CopyOptions::default();
@@ -355,52 +373,47 @@ fn create_new_screen_with_capture(
     let arrow_fonts = true;
     let explicitly_disable_kitty_keyboard_protocol = false;
     let stacked_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let visual_bell = true;
     let mouse_scroll_resize = true;
     let screen = Screen::new(
         bus,
         &client_attributes,
-        max_panes,
         mode_info,
-        draw_pane_frames,
-        auto_layout,
-        session_is_mirrored,
-        copy_options,
-        debug,
-        default_layout,
-        default_layout_name,
-        default_shell,
-        session_serialization,
-        serialize_pane_viewport,
-        scrollback_lines_to_serialize,
-        styled_underlines,
-        osc8_hyperlinks,
-        arrow_fonts,
-        layout_dir,
-        explicitly_disable_kitty_keyboard_protocol,
-        support_kitty_graphics_protocol,
-        stacked_resize,
-        false,
-        StackListOrientation::default(),
-        None,
-        false,
-        web_sharing,
-        advanced_mouse_actions,
-        true,
-        DEFAULT_WORD_SEPARATORS.to_owned(),
-        mouse_scroll_resize,
-        true,
-        mouse_hover_effects,
-        true,
-        visual_bell,
-        false, // focus_follows_mouse
-        false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
-        NestedSessionHandling::default(),
+        crate::screen::ScreenInitSettings {
+            max_panes,
+            pane_frame_style: draw_pane_frames,
+            auto_layout,
+            session_is_mirrored,
+            copy_options,
+            debug,
+            default_layout,
+            default_layout_name,
+            default_shell,
+            session_serialization,
+            serialize_pane_viewport,
+            scrollback_lines_to_serialize,
+            styled_underlines,
+            osc8_hyperlinks,
+            arrow_fonts,
+            layout_dir,
+            explicitly_disable_kitty_keyboard_protocol,
+            support_kitty_graphics_protocol,
+            stacked_resize,
+            stacked_pane_list: false,
+            stacked_pane_list_orientation: StackListOrientation::default(),
+            default_editor: None,
+            advanced_mouse_actions,
+            osc133_command_selection: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
+            mouse_scroll_resize,
+            scroll_mode_sync: true,
+            mouse_hover_effects,
+            mouse_hover_tips: true,
+            visual_bell,
+            focus_follows_mouse: false,
+            mouse_click_through: false,
+            nested_session_handling: NestedSessionHandling::default(),
+        },
         "test-session-id".to_string(),
     );
     (
@@ -453,12 +466,15 @@ impl MockScreen {
         let client_attributes = self.client_attributes.clone();
         let screen_bus = Bus::new(
             vec![self.screen_receiver.take().unwrap()],
-            Some(&self.to_screen.clone()),
-            Some(&self.to_pty.clone()),
-            Some(&self.to_plugin.clone()),
-            Some(&self.to_server.clone()),
-            Some(&self.to_pty_writer.clone()),
-            Some(&self.to_background_jobs.clone()),
+            crate::thread_bus::ThreadSenders {
+                to_screen: (Some(&self.to_screen.clone())).cloned(),
+                to_pty: (Some(&self.to_pty.clone())).cloned(),
+                to_plugin: (Some(&self.to_plugin.clone())).cloned(),
+                to_server: (Some(&self.to_server.clone())).cloned(),
+                to_pty_writer: (Some(&self.to_pty_writer.clone())).cloned(),
+                to_background_jobs: (Some(&self.to_background_jobs.clone())).cloned(),
+                ..Default::default()
+            },
             Some(Box::new(self.os_input.clone())),
         )
         .should_silently_fail();
@@ -471,12 +487,14 @@ impl MockScreen {
                 set_var("ZELLIJ_SESSION_NAME", "zellij-test");
                 screen_thread_main(
                     screen_bus,
-                    None,
+                    crate::screen::ScreenThreadSettings {
+                        max_panes: None,
+                        config,
+                        debug,
+                        default_layout: Box::default(),
+                        default_keybinds,
+                    },
                     client_attributes,
-                    config,
-                    debug,
-                    Box::new(Layout::default()),
-                    default_keybinds,
                     "test-session-id".to_string(),
                     live_view_captures,
                 )
@@ -490,7 +508,8 @@ impl MockScreen {
         let mut floating_pane_ids = vec![];
         let mut plugin_ids = HashMap::new();
         plugin_ids.insert(
-            RunPluginOrAlias::from_url("file:/path/to/fake/plugin", &None, None, None).unwrap(),
+            RunPluginOrAlias::from_url("zellij:fixture-plugin-for-tests", &None, None, None)
+                .unwrap(),
             vec![1],
         );
         for i in 0..pane_count {
@@ -515,7 +534,7 @@ impl MockScreen {
             None,                         // initial_panes
             false,
             should_change_focus_to_new_tab,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
         ));
         let _ = self.to_screen.send(ScreenInstruction::ApplyLayout(
@@ -526,7 +545,7 @@ impl MockScreen {
             plugin_ids,
             tab_index,
             true,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
             None,
         ));
@@ -539,12 +558,15 @@ impl MockScreen {
         let client_attributes = self.client_attributes.clone();
         let screen_bus = Bus::new(
             vec![self.screen_receiver.take().unwrap()],
-            Some(&self.to_screen.clone()),
-            Some(&self.to_pty.clone()),
-            Some(&self.to_plugin.clone()),
-            Some(&self.to_server.clone()),
-            Some(&self.to_pty_writer.clone()),
-            Some(&self.to_background_jobs.clone()),
+            crate::thread_bus::ThreadSenders {
+                to_screen: (Some(&self.to_screen.clone())).cloned(),
+                to_pty: (Some(&self.to_pty.clone())).cloned(),
+                to_plugin: (Some(&self.to_plugin.clone())).cloned(),
+                to_server: (Some(&self.to_server.clone())).cloned(),
+                to_pty_writer: (Some(&self.to_pty_writer.clone())).cloned(),
+                to_background_jobs: (Some(&self.to_background_jobs.clone())).cloned(),
+                ..Default::default()
+            },
             Some(Box::new(self.os_input.clone())),
         )
         .should_silently_fail();
@@ -556,12 +578,14 @@ impl MockScreen {
                 set_var("ZELLIJ_SESSION_NAME", "zellij-test");
                 screen_thread_main(
                     screen_bus,
-                    None,
+                    crate::screen::ScreenThreadSettings {
+                        max_panes: None,
+                        config,
+                        debug: false,
+                        default_layout: Box::default(),
+                        default_keybinds,
+                    },
                     client_attributes,
-                    config,
-                    false,
-                    Box::new(Layout::default()),
-                    default_keybinds,
                     "test-session-id".to_string(),
                     live_view_captures,
                 )
@@ -579,12 +603,15 @@ impl MockScreen {
         let client_attributes = self.client_attributes.clone();
         let screen_bus = Bus::new(
             vec![self.screen_receiver.take().unwrap()],
-            Some(&self.to_screen.clone()),
-            Some(&self.to_pty.clone()),
-            Some(&self.to_plugin.clone()),
-            Some(&self.to_server.clone()),
-            Some(&self.to_pty_writer.clone()),
-            Some(&self.to_background_jobs.clone()),
+            crate::thread_bus::ThreadSenders {
+                to_screen: (Some(&self.to_screen.clone())).cloned(),
+                to_pty: (Some(&self.to_pty.clone())).cloned(),
+                to_plugin: (Some(&self.to_plugin.clone())).cloned(),
+                to_server: (Some(&self.to_server.clone())).cloned(),
+                to_pty_writer: (Some(&self.to_pty_writer.clone())).cloned(),
+                to_background_jobs: (Some(&self.to_background_jobs.clone())).cloned(),
+                ..Default::default()
+            },
             Some(Box::new(self.os_input.clone())),
         )
         .should_silently_fail();
@@ -597,12 +624,14 @@ impl MockScreen {
                 set_var("ZELLIJ_SESSION_NAME", "zellij-test");
                 screen_thread_main(
                     screen_bus,
-                    None,
+                    crate::screen::ScreenThreadSettings {
+                        max_panes: None,
+                        config,
+                        debug,
+                        default_layout: Box::default(),
+                        default_keybinds,
+                    },
                     client_attributes,
-                    config,
-                    debug,
-                    Box::new(Layout::default()),
-                    default_keybinds,
                     "test-session-id".to_string(),
                     live_view_captures,
                 )
@@ -620,7 +649,8 @@ impl MockScreen {
                 name: "fixture_plugin_for_tests".to_owned(),
                 configuration: Some(Default::default()),
                 run_plugin: Some(RunPlugin {
-                    location: RunPluginLocation::parse("file:/path/to/fake/plugin", None).unwrap(),
+                    location: RunPluginLocation::parse("zellij:fixture-plugin-for-tests", None)
+                        .unwrap(),
                     configuration: PluginUserConfiguration::default(),
                     ..Default::default()
                 }),
@@ -648,7 +678,7 @@ impl MockScreen {
             None,                         // initial_panes
             false,
             should_change_focus_to_new_tab,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
         ));
         let _ = self.to_screen.send(ScreenInstruction::ApplyLayout(
@@ -659,7 +689,7 @@ impl MockScreen {
             plugin_ids,
             tab_index,
             true,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
             None,
         ));
@@ -687,7 +717,7 @@ impl MockScreen {
             None,                         // initial_panes
             false,
             should_change_focus_to_new_tab,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
         ));
         let _ = self.to_screen.send(ScreenInstruction::ApplyLayout(
@@ -698,7 +728,7 @@ impl MockScreen {
             plugin_ids,
             0,
             true,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
             None,
         ));
@@ -706,18 +736,20 @@ impl MockScreen {
     }
     pub fn new_tab_with_plugins(&mut self, plugin_pane_ids: Vec<u32>) {
         // Build a layout where each child is a plugin pane
-        let fake_plugin_url = "file:/path/to/fake/plugin";
+        let fake_plugin_url = "zellij:fixture-plugin-for-tests";
         let run_plugin = RunPluginOrAlias::from_url(fake_plugin_url, &None, None, None).unwrap();
-        let mut tab_layout = TiledPaneLayout::default();
-        tab_layout.children_split_direction = SplitDirection::Vertical;
-        tab_layout.children = plugin_pane_ids
-            .iter()
-            .map(|_| {
-                let mut child = TiledPaneLayout::default();
-                child.run = Some(Run::Plugin(run_plugin.clone()));
-                child
-            })
-            .collect();
+        let tab_layout = TiledPaneLayout {
+            children_split_direction: SplitDirection::Vertical,
+            children: plugin_pane_ids
+                .iter()
+                .map(|_| TiledPaneLayout {
+                    run: Some(Run::Plugin(run_plugin.clone())),
+                    ..TiledPaneLayout::default()
+                })
+                .collect(),
+            ..TiledPaneLayout::default()
+        };
+
         let pane_ids = vec![]; // no terminal panes
         let mut plugin_ids = HashMap::new();
         plugin_ids.insert(run_plugin, plugin_pane_ids);
@@ -735,7 +767,7 @@ impl MockScreen {
             None,                         // initial_panes
             false,
             should_change_focus_to_new_tab,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
         ));
         let _ = self.to_screen.send(ScreenInstruction::ApplyLayout(
@@ -746,7 +778,7 @@ impl MockScreen {
             plugin_ids,
             tab_index,
             true,
-            (self.main_client_id, false),
+            self.main_client_id,
             None,
             None,
         ));
@@ -768,6 +800,7 @@ impl MockScreen {
         SessionMetaData {
             senders: self.session_metadata.senders.clone(),
             default_shell: self.session_metadata.default_shell.clone(),
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -775,7 +808,7 @@ impl MockScreen {
             background_jobs_thread: None,
             session_configuration: self.session_metadata.session_configuration.clone(),
             current_input_modes: self.session_metadata.current_input_modes.clone(),
-            web_sharing: WebSharing::Off,
+
             config_file_path: self.session_metadata.config_file_path.clone(),
             config_file: self.session_metadata.config_file.clone(),
             applied_env: self.session_metadata.applied_env.clone(),
@@ -832,6 +865,7 @@ impl MockScreen {
                 should_silently_fail: true,
             },
             default_shell: None,
+            before_screen_join: None,
             screen_thread: None,
             pty_thread: None,
             plugin_thread: None,
@@ -839,7 +873,7 @@ impl MockScreen {
             background_jobs_thread: None,
             session_configuration: Default::default(),
             current_input_modes: HashMap::new(),
-            web_sharing: WebSharing::Off,
+
             config_file_path: None,
             config_file: Default::default(),
             applied_env: Default::default(),
@@ -855,10 +889,13 @@ impl MockScreen {
 
         let os_input = FakeInputOutput::default();
         let config_options = Options::default();
-        let mut config = Config::default();
-        config.mousebinds = zellij_utils::input::config_settings::default_config()
-            .mousebinds
-            .clone();
+        let mut config = Config {
+            mousebinds: zellij_utils::input::config_settings::default_config()
+                .mousebinds
+                .clone(),
+            ..Config::default()
+        };
+
         config.options.pane_frame_style = Some(PaneFrameStyle::Full);
         config.options.stacked_pane_list = Some(false);
         let main_client_id = 1;
@@ -998,14 +1035,16 @@ fn new_tab(screen: &mut Screen, pid: u32, tab_index: usize) {
         .expect("TEST");
     screen
         .apply_layout(
-            TiledPaneLayout::default(),
-            vec![], // floating panes layout
-            new_terminal_ids,
-            vec![], // new floating terminal ids
-            new_plugin_ids,
+            crate::tab::LayoutApplication {
+                layout: TiledPaneLayout::default(),
+                floating_panes_layout: vec![],
+                new_terminal_ids,
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids,
+            },
             tab_index,
             true,
-            (client_id, false),
+            client_id,
             None,
         )
         .expect("TEST");
@@ -1120,25 +1159,22 @@ pub fn switch_to_tab_name() {
     new_tab(&mut screen, 1, 1);
     new_tab(&mut screen, 2, 2);
 
-    assert_eq!(
-        screen
+    assert!(
+        !screen
             .switch_active_tab_name("Tab #1".to_string(), 1)
             .expect("TEST"),
-        false,
         "Active tab switched to tab by name"
     );
-    assert_eq!(
+    assert!(
         screen
             .switch_active_tab_name("Tab #2".to_string(), 1)
             .expect("TEST"),
-        true,
         "Active tab switched to tab by name"
     );
-    assert_eq!(
+    assert!(
         screen
             .switch_active_tab_name("Tab #3".to_string(), 1)
             .expect("TEST"),
-        true,
         "Active tab switched to tab by name"
     );
 }
@@ -1647,14 +1683,16 @@ fn switch_to_tab_with_fullscreen() {
         let active_tab = screen.get_active_tab_mut(1).unwrap();
         active_tab
             .new_pane(
-                PaneId::Terminal(2),
-                None,
-                None,
+                crate::tab::PaneCreation {
+                    pid: PaneId::Terminal(2),
+                    initial_pane_title: None,
+                    invoked_with: None,
+                    blocking_notification: None,
+                },
                 false,
                 true,
                 NewPanePlacement::default(),
                 Some(1),
-                None,
             )
             .unwrap();
         active_tab.toggle_active_pane_fullscreen(1);
@@ -1837,14 +1875,16 @@ fn attach_after_first_tab_closed() {
         let active_tab = screen.get_active_tab_mut(1).unwrap();
         active_tab
             .new_pane(
-                PaneId::Terminal(2),
-                None,
-                None,
+                crate::tab::PaneCreation {
+                    pid: PaneId::Terminal(2),
+                    initial_pane_title: None,
+                    invoked_with: None,
+                    blocking_notification: None,
+                },
                 false,
                 true,
                 NewPanePlacement::default(),
                 Some(1),
-                None,
             )
             .unwrap();
         active_tab.toggle_active_pane_fullscreen(1);
@@ -1853,7 +1893,7 @@ fn attach_after_first_tab_closed() {
 
     screen.close_tab_by_id(0).expect("TEST");
     screen.remove_client(1).expect("TEST");
-    screen.add_client(1, false).expect("TEST");
+    screen.add_client(1).expect("TEST");
 }
 
 #[test]
@@ -1868,9 +1908,12 @@ fn open_new_floating_pane_with_custom_coordinates() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -1883,7 +1926,6 @@ fn open_new_floating_pane_with_custom_coordinates() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -1905,9 +1947,12 @@ fn open_new_floating_pane_with_custom_coordinates_exceeding_viewport() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -1920,7 +1965,6 @@ fn open_new_floating_pane_with_custom_coordinates_exceeding_viewport() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -1942,9 +1986,12 @@ fn floating_pane_auto_centers_horizontally_with_only_width() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -1957,7 +2004,6 @@ fn floating_pane_auto_centers_horizontally_with_only_width() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -1979,9 +2025,12 @@ fn floating_pane_auto_centers_vertically_with_only_height() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -1994,7 +2043,6 @@ fn floating_pane_auto_centers_vertically_with_only_height() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -2016,9 +2064,12 @@ fn floating_pane_auto_centers_both_axes_with_only_size() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -2031,7 +2082,6 @@ fn floating_pane_auto_centers_both_axes_with_only_size() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -2053,9 +2103,12 @@ fn floating_pane_respects_explicit_coordinates_with_size() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -2068,7 +2121,6 @@ fn floating_pane_respects_explicit_coordinates_with_size() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -2090,9 +2142,12 @@ fn floating_pane_centers_with_percentage_width() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -2105,7 +2160,6 @@ fn floating_pane_centers_with_percentage_width() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -2132,9 +2186,12 @@ fn floating_pane_centers_large_pane_safely() {
     let active_tab = screen.get_active_tab_mut(1).unwrap();
     active_tab
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(Some(FloatingPaneCoordinates {
@@ -2147,7 +2204,6 @@ fn floating_pane_centers_large_pane_safely() {
                 border_style: None,
             })),
             Some(1),
-            None,
         )
         .unwrap();
     let active_pane = active_tab.get_active_pane(1).unwrap();
@@ -2262,9 +2318,12 @@ pub fn mouse_hover_effect() {
         rows: 20,
     };
     let client_id = 1;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     std::thread::sleep(std::time::Duration::from_millis(100)); // give time for actions to be
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -2300,9 +2359,12 @@ pub fn disabled_mouse_hover_effect() {
         rows: 20,
     };
     let client_id = 1;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.set_advanced_hover_effects(false);
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -2447,14 +2509,16 @@ fn screen_with_an_unselectable_plugin_pane_in_the_first_of_two_tabs(
     new_tab(&mut screen, 2, 1);
     let tab = screen.get_indexed_tab_mut(0).unwrap();
     tab.new_pane(
-        PaneId::Plugin(7),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(7),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::default(),
         Some(client_id),
-        None,
     )
     .unwrap();
     tab.set_pane_selectable(PaneId::Plugin(7), false);
@@ -2637,9 +2701,12 @@ fn group_panes_following_focus() {
         for i in 2..5 {
             active_tab
                 .new_pane(
-                    PaneId::Terminal(i),
-                    None,
-                    None,
+                    crate::tab::PaneCreation {
+                        pid: PaneId::Terminal(i),
+                        initial_pane_title: None,
+                        invoked_with: None,
+                        blocking_notification: None,
+                    },
                     false,
                     true,
                     NewPanePlacement::Tiled {
@@ -2648,7 +2715,6 @@ fn group_panes_following_focus() {
                         border_style: None,
                     },
                     Some(client_id),
-                    None,
                 )
                 .unwrap();
         }
@@ -2678,7 +2744,7 @@ fn group_panes_following_focus() {
             .unwrap()
             .move_focus_up(client_id)
             .unwrap();
-        let _ = screen.add_active_pane_to_group_if_marking(&client_id);
+        screen.add_active_pane_to_group_if_marking(&client_id);
         assert_eq!(screen.current_pane_group.borrow().clone_inner().get(&client_id), Some(&vec![PaneId::Terminal(4), PaneId::Terminal(3)]), "Pane Id of newly focused pane not added to group after the group marking was toggled off");
     }
 }
@@ -2699,9 +2765,12 @@ fn break_group_with_mouse() {
         for i in 2..5 {
             active_tab
                 .new_pane(
-                    PaneId::Terminal(i),
-                    None,
-                    None,
+                    crate::tab::PaneCreation {
+                        pid: PaneId::Terminal(i),
+                        initial_pane_title: None,
+                        invoked_with: None,
+                        blocking_notification: None,
+                    },
                     false,
                     true,
                     NewPanePlacement::Tiled {
@@ -2710,7 +2779,6 @@ fn break_group_with_mouse() {
                         border_style: None,
                     },
                     Some(client_id),
-                    None,
                 )
                 .unwrap();
         }
@@ -2928,9 +2996,12 @@ pub fn send_cli_ctrl_w_reaches_pty_writer() {
 pub fn send_cli_resize_action_to_screen() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -2965,9 +3036,12 @@ pub fn send_cli_resize_action_to_screen() {
 pub fn send_cli_focus_next_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -2998,9 +3072,12 @@ pub fn send_cli_focus_next_pane_action() {
 pub fn send_cli_focus_previous_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3031,13 +3108,16 @@ pub fn send_cli_focus_previous_pane_action() {
 pub fn send_cli_focus_last_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-    ];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+        ],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3080,9 +3160,12 @@ pub fn send_cli_focus_last_pane_action() {
 pub fn send_cli_move_focus_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3115,9 +3198,12 @@ pub fn send_cli_move_focus_pane_action() {
 pub fn send_cli_move_focus_or_tab_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3150,9 +3236,12 @@ pub fn send_cli_move_focus_or_tab_pane_action() {
 pub fn send_cli_move_pane_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3185,9 +3274,12 @@ pub fn send_cli_move_pane_action() {
 pub fn send_cli_dump_screen_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3221,9 +3313,12 @@ pub fn send_cli_dump_screen_action() {
 pub fn send_cli_edit_scrollback_action() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3276,9 +3371,12 @@ pub fn send_cli_edit_scrollback_action() {
 pub fn send_cli_scroll_up_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3317,9 +3415,12 @@ pub fn send_cli_scroll_up_action() {
 pub fn send_cli_scroll_down_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3364,9 +3465,12 @@ pub fn send_cli_scroll_down_action() {
 pub fn send_cli_scroll_to_bottom_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3414,9 +3518,12 @@ pub fn send_cli_scroll_to_bottom_action() {
 pub fn send_cli_scroll_to_top_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3456,9 +3563,12 @@ pub fn send_cli_scroll_to_top_action() {
 pub fn send_cli_page_scroll_up_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3498,9 +3608,12 @@ pub fn send_cli_page_scroll_up_action() {
 pub fn send_cli_page_scroll_down_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3550,9 +3663,12 @@ pub fn send_cli_page_scroll_down_action() {
 pub fn send_cli_half_page_scroll_up_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3591,9 +3707,12 @@ pub fn send_cli_half_page_scroll_up_action() {
 pub fn send_cli_half_page_scroll_down_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3650,9 +3769,12 @@ pub fn send_cli_half_page_scroll_down_action() {
 pub fn send_cli_toggle_full_screen_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3682,9 +3804,12 @@ pub fn send_cli_toggle_full_screen_action() {
 pub fn send_cli_toggle_pane_frames_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -3720,9 +3845,12 @@ pub fn send_cli_toggle_active_tab_sync_action() {
     let mut mock_screen = MockScreen::new(size);
     let pty_writer_receiver = mock_screen.pty_writer_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_writer_thread = log_actions_in_thread!(
@@ -3764,9 +3892,12 @@ pub fn send_cli_new_pane_action_with_default_parameters() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -3813,7 +3944,7 @@ pub fn send_cli_new_pane_action_with_default_parameters() {
 }
 
 #[test]
-pub fn web_new_pane_in_tab_action_targets_requested_tab() {
+pub fn new_pane_in_tab_action_targets_requested_tab() {
     let size = Size {
         cols: 121,
         rows: 20,
@@ -3830,8 +3961,7 @@ pub fn web_new_pane_in_tab_action_targets_requested_tab() {
         pty_receiver
     );
 
-    // This is exactly the Action the web control bridge produces for the
-    // browser `NewPaneInTab { tab_id }` payload.
+    // The action explicitly identifies the tab to receive the new pane.
     let action = Action::NewTiledPane {
         direction: None,
         command: None,
@@ -3877,9 +4007,12 @@ pub fn send_cli_new_pane_action_with_split_direction() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -3935,9 +4068,12 @@ pub fn send_cli_new_pane_action_with_command_and_cwd() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -3985,10 +4121,7 @@ pub fn send_cli_new_pane_action_with_command_and_cwd() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PtyInstruction::SpawnTerminal(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PtyInstruction::SpawnTerminal(..)))
         .cloned();
 
     assert_snapshot!(format!("{:?}", new_pane_instruction));
@@ -4077,9 +4210,12 @@ pub fn send_cli_new_pane_action_with_floating_pane_and_coordinates() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -4135,9 +4271,12 @@ pub fn send_cli_edit_action_with_default_parameters() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -4180,9 +4319,12 @@ pub fn send_cli_edit_action_with_line_number() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -4225,9 +4367,12 @@ pub fn send_cli_edit_action_with_split_direction() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -4264,9 +4409,12 @@ pub fn send_cli_edit_action_with_split_direction() {
 pub fn send_cli_switch_mode_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -4290,10 +4438,7 @@ pub fn send_cli_switch_mode_action() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            ServerInstruction::ChangeMode(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, ServerInstruction::ChangeMode(..)))
         .cloned();
 
     assert_snapshot!(format!("{:?}", switch_mode_action));
@@ -4303,9 +4448,12 @@ pub fn send_cli_switch_mode_action() {
 pub fn send_cli_toggle_pane_embed_or_float() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -4354,9 +4502,12 @@ pub fn send_cli_toggle_pane_embed_or_float() {
 pub fn send_cli_toggle_floating_panes() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -4394,9 +4545,12 @@ pub fn send_cli_toggle_floating_panes() {
 pub fn send_cli_close_pane_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.drop_all_pty_messages();
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4427,9 +4581,12 @@ pub fn send_cli_close_pane_action() {
 pub fn send_cli_new_tab_action_default_params() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -4459,13 +4616,9 @@ pub fn send_cli_new_tab_action_default_params() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     mock_screen.teardown(vec![plugin_thread, screen_thread]);
     let received_plugin_instructions = received_plugin_instructions.lock().unwrap();
-    let new_tab_action =
-        received_plugin_instructions
-            .iter()
-            .find(|instruction| match instruction {
-                PluginInstruction::NewTab(..) => true,
-                _ => false,
-            });
+    let new_tab_action = received_plugin_instructions
+        .iter()
+        .find(|instruction| matches!(instruction, PluginInstruction::NewTab(..)));
     assert_snapshot!(format!("{:#?}", new_tab_action));
 }
 
@@ -4473,9 +4626,12 @@ pub fn send_cli_new_tab_action_default_params() {
 pub fn send_cli_new_tab_action_with_name_and_layout() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -4512,13 +4668,7 @@ pub fn send_cli_new_tab_action_with_name_and_layout() {
         .unwrap()
         .iter()
         .rev()
-        .find(|i| {
-            if let PluginInstruction::NewTab(..) = i {
-                return true;
-            } else {
-                return false;
-            }
-        })
+        .find(|i| matches!(i, PluginInstruction::NewTab(..)))
         .unwrap()
         .clone();
     let output = format!("{:#?}", new_tab_instruction);
@@ -4531,12 +4681,18 @@ pub fn send_cli_new_tab_action_with_name_and_layout() {
 pub fn send_cli_next_tab_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4569,12 +4725,18 @@ pub fn send_cli_next_tab_action() {
 pub fn send_cli_previous_tab_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4605,12 +4767,18 @@ pub fn send_cli_previous_tab_action() {
 pub fn send_cli_goto_tab_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4641,12 +4809,18 @@ pub fn send_cli_goto_tab_action() {
 pub fn send_cli_close_tab_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4677,12 +4851,18 @@ pub fn send_cli_close_tab_action() {
 pub fn send_cli_rename_tab() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4708,10 +4888,7 @@ pub fn send_cli_rename_tab() {
         .find(|instruction| match instruction {
             PluginInstruction::Update(updates) => updates
                 .iter()
-                .find(|u| match u {
-                    (_, _, Event::TabUpdate(..)) => true,
-                    _ => false,
-                })
+                .find(|u| matches!(u, (_, _, Event::TabUpdate(..))))
                 .is_some(),
             _ => false,
         })
@@ -4723,12 +4900,18 @@ pub fn send_cli_rename_tab() {
 pub fn send_cli_undo_rename_tab() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let mut second_tab_layout = TiledPaneLayout::default();
-    second_tab_layout.children_split_direction = SplitDirection::Horizontal;
-    second_tab_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
+    let second_tab_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Horizontal,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(second_tab_layout);
     let session_metadata = mock_screen.clone_session_metadata();
@@ -4759,10 +4942,7 @@ pub fn send_cli_undo_rename_tab() {
         .find(|instruction| match instruction {
             PluginInstruction::Update(updates) => updates
                 .iter()
-                .find(|u| match u {
-                    (_, _, Event::TabUpdate(..)) => true,
-                    _ => false,
-                })
+                .find(|u| matches!(u, (_, _, Event::TabUpdate(..))))
                 .is_some(),
             _ => false,
         })
@@ -4793,10 +4973,7 @@ pub fn send_cli_query_tab_names_action() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            ServerInstruction::Log(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, ServerInstruction::Log(..)))
         .cloned();
     assert_snapshot!(format!("{:#?}", log_tab_names_instruction));
 }
@@ -4823,7 +5000,7 @@ pub fn send_cli_launch_or_focus_plugin_action() {
         in_place: false,
         close_replaced_pane: false,
         move_to_focused_tab: true,
-        url: "file:/path/to/fake/plugin".to_owned(),
+        url: "zellij:fixture-plugin-for-tests".to_owned(),
         configuration: Default::default(),
         skip_plugin_cache: false,
         tab_id: None,
@@ -4836,10 +5013,7 @@ pub fn send_cli_launch_or_focus_plugin_action() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PtyInstruction::FillPluginCwd(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PtyInstruction::FillPluginCwd(..)))
         .cloned();
 
     assert_snapshot!(format!("{:#?}", pty_fill_plugin_cwd_instruction));
@@ -4859,7 +5033,9 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded() {
     let existing_plugin_pane = TiledPaneLayout {
         run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
             _allow_exec_host_cmd: false,
-            location: RunPluginLocation::File(PathBuf::from("/path/to/fake/plugin")),
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
             configuration: Default::default(),
             ..Default::default()
         }))),
@@ -4886,7 +5062,7 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded() {
         in_place: false,
         close_replaced_pane: false,
         move_to_focused_tab: true,
-        url: "file:/path/to/fake/plugin".to_owned(),
+        url: "zellij:fixture-plugin-for-tests".to_owned(),
         configuration: Default::default(),
         skip_plugin_cache: false,
         tab_id: None,
@@ -4899,10 +5075,7 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PluginInstruction::Load(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PluginInstruction::Load(..)))
         .is_some();
     assert!(
         !plugin_load_instruction_sent,
@@ -4942,7 +5115,9 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded_for_
             configuration: Some(Default::default()),
             run_plugin: Some(RunPlugin {
                 _allow_exec_host_cmd: false,
-                location: RunPluginLocation::File(PathBuf::from("/path/to/fake/plugin")),
+                location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                    "fixture-plugin-for-tests",
+                )),
                 configuration: Default::default(),
                 ..Default::default()
             }),
@@ -4984,10 +5159,7 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded_for_
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PluginInstruction::Load(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PluginInstruction::Load(..)))
         .is_some();
     assert!(
         !plugin_load_instruction_sent,
@@ -5013,9 +5185,12 @@ pub fn send_cli_launch_or_focus_plugin_action_when_plugin_is_already_loaded_for_
 #[test]
 pub fn screen_can_suppress_pane() {
     let size = Size { cols: 80, rows: 20 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_server_instructions = Arc::new(Mutex::new(vec![]));
@@ -5046,10 +5221,16 @@ pub fn screen_can_suppress_pane() {
 pub fn screen_can_break_pane_to_a_new_tab() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("pane_to_break_free".to_owned());
-    let mut pane_to_stay = TiledPaneLayout::default();
-    pane_to_stay.name = Some("pane_to_stay".to_owned());
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("pane_to_break_free".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
+    let pane_to_stay = TiledPaneLayout {
+        name: Some("pane_to_stay".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free, pane_to_stay];
     let mut mock_screen = MockScreen::new(size);
@@ -5080,7 +5261,7 @@ pub fn screen_can_break_pane_to_a_new_tab() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5145,10 +5326,16 @@ pub fn screen_cannot_break_last_selectable_pane_to_a_new_tab() {
 pub fn screen_can_break_floating_pane_to_a_new_tab() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("tiled_pane".to_owned());
-    let mut floating_pane = FloatingPaneLayout::default();
-    floating_pane.name = Some("floating_pane_to_eject".to_owned());
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("tiled_pane".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
+    let floating_pane = FloatingPaneLayout {
+        name: Some("floating_pane_to_eject".to_owned()),
+        ..FloatingPaneLayout::default()
+    };
+
     let mut floating_panes_layout = vec![floating_pane];
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free];
@@ -5181,7 +5368,7 @@ pub fn screen_can_break_floating_pane_to_a_new_tab() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5213,24 +5400,29 @@ pub fn screen_can_break_floating_pane_to_a_new_tab() {
 #[test]
 pub fn screen_can_break_multiple_stacked_panes_to_a_new_tab() {
     let size = Size { cols: 80, rows: 20 };
-    let mut stacked_parent = TiledPaneLayout::default();
-    stacked_parent.children_are_stacked = true;
-    stacked_parent.children = vec![
-        TiledPaneLayout {
-            name: Some("pane_to_stay".to_owned()),
-            ..Default::default()
-        },
-        TiledPaneLayout {
-            name: Some("pane_to_break_1".to_owned()),
-            ..Default::default()
-        },
-        TiledPaneLayout {
-            name: Some("pane_to_break_2".to_owned()),
-            ..Default::default()
-        },
-    ];
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children = vec![stacked_parent];
+    let stacked_parent = TiledPaneLayout {
+        children_are_stacked: true,
+        children: vec![
+            TiledPaneLayout {
+                name: Some("pane_to_stay".to_owned()),
+                ..Default::default()
+            },
+            TiledPaneLayout {
+                name: Some("pane_to_break_1".to_owned()),
+                ..Default::default()
+            },
+            TiledPaneLayout {
+                name: Some("pane_to_break_2".to_owned()),
+                ..Default::default()
+            },
+        ],
+        ..TiledPaneLayout::default()
+    };
+
+    let initial_layout = TiledPaneLayout {
+        children: vec![stacked_parent],
+        ..TiledPaneLayout::default()
+    };
 
     let mut mock_screen = MockScreen::new(size);
     std::thread::sleep(std::time::Duration::from_millis(100)); // give time for the async render
@@ -5267,7 +5459,7 @@ pub fn screen_can_break_multiple_stacked_panes_to_a_new_tab() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5303,16 +5495,24 @@ pub fn screen_can_break_multiple_stacked_panes_to_a_new_tab() {
 pub fn screen_can_break_plugin_pane_to_a_new_tab() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("plugin_pane_to_break_free".to_owned());
-    pane_to_break_free.run = Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-        _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from("/path/to/fake/plugin")),
-        configuration: Default::default(),
-        ..Default::default()
-    })));
-    let mut pane_to_stay = TiledPaneLayout::default();
-    pane_to_stay.name = Some("pane_to_stay".to_owned());
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("plugin_pane_to_break_free".to_owned()),
+        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
+            configuration: Default::default(),
+            ..Default::default()
+        }))),
+        ..TiledPaneLayout::default()
+    };
+
+    let pane_to_stay = TiledPaneLayout {
+        name: Some("pane_to_stay".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free, pane_to_stay];
     let mut mock_screen = MockScreen::new(size);
@@ -5342,7 +5542,7 @@ pub fn screen_can_break_plugin_pane_to_a_new_tab() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5375,16 +5575,24 @@ pub fn screen_can_break_plugin_pane_to_a_new_tab() {
 pub fn screen_can_break_floating_plugin_pane_to_a_new_tab() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("tiled_pane".to_owned());
-    let mut floating_pane = FloatingPaneLayout::default();
-    floating_pane.name = Some("floating_plugin_pane_to_eject".to_owned());
-    floating_pane.run = Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-        _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(PathBuf::from("/path/to/fake/plugin")),
-        configuration: Default::default(),
-        ..Default::default()
-    })));
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("tiled_pane".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
+    let floating_pane = FloatingPaneLayout {
+        name: Some("floating_plugin_pane_to_eject".to_owned()),
+        run: Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new(
+                "fixture-plugin-for-tests",
+            )),
+            configuration: Default::default(),
+            ..Default::default()
+        }))),
+        ..FloatingPaneLayout::default()
+    };
+
     let mut floating_panes_layout = vec![floating_pane];
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free];
@@ -5416,7 +5624,7 @@ pub fn screen_can_break_floating_plugin_pane_to_a_new_tab() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5449,10 +5657,16 @@ pub fn screen_can_break_floating_plugin_pane_to_a_new_tab() {
 pub fn screen_can_move_pane_to_a_new_tab_right() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("pane_to_break_free".to_owned());
-    let mut pane_to_stay = TiledPaneLayout::default();
-    pane_to_stay.name = Some("pane_to_stay".to_owned());
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("pane_to_break_free".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
+    let pane_to_stay = TiledPaneLayout {
+        name: Some("pane_to_stay".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free, pane_to_stay];
     let mut mock_screen = MockScreen::new(size);
@@ -5479,7 +5693,7 @@ pub fn screen_can_move_pane_to_a_new_tab_right() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5510,10 +5724,16 @@ pub fn screen_can_move_pane_to_a_new_tab_right() {
 pub fn screen_can_move_pane_to_a_new_tab_left() {
     let size = Size { cols: 80, rows: 20 };
     let mut initial_layout = TiledPaneLayout::default();
-    let mut pane_to_break_free = TiledPaneLayout::default();
-    pane_to_break_free.name = Some("pane_to_break_free".to_owned());
-    let mut pane_to_stay = TiledPaneLayout::default();
-    pane_to_stay.name = Some("pane_to_stay".to_owned());
+    let pane_to_break_free = TiledPaneLayout {
+        name: Some("pane_to_break_free".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
+    let pane_to_stay = TiledPaneLayout {
+        name: Some("pane_to_stay".to_owned()),
+        ..TiledPaneLayout::default()
+    };
+
     initial_layout.children_split_direction = SplitDirection::Vertical;
     initial_layout.children = vec![pane_to_break_free, pane_to_stay];
     let mut mock_screen = MockScreen::new(size);
@@ -5538,7 +5758,7 @@ pub fn screen_can_move_pane_to_a_new_tab_left() {
         Default::default(),
         1,
         true,
-        (1, false),
+        1,
         None,
         None,
     ));
@@ -5569,15 +5789,18 @@ pub fn screen_can_move_pane_to_a_new_tab_left() {
 pub fn send_cli_stack_panes_action() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-        TiledPaneLayout::default(),
-    ];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+            TiledPaneLayout::default(),
+        ],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -5698,15 +5921,18 @@ fn cli_stack_orientation_toggle_reports_completion() {
     });
     let result = route_action(
         Action::ToggleStackListOrientation,
-        999,
-        Some(999),
-        None,
+        crate::route::ActionOrigin {
+            client_id: 999,
+            cli_client_id: Some(999),
+            pane_id: None,
+            is_cli_client: true,
+            origin_pane_id: None,
+        },
         session_metadata.senders.clone(),
         None,
         None,
         InputMode::Normal,
         None,
-        true,
     );
     mock_screen.teardown(vec![server_thread, screen_thread]);
     let (_, completion) = result.unwrap();
@@ -5734,15 +5960,18 @@ pub fn set_pane_border_style_reports_an_unknown_pane() {
             pane_id: PaneId::Terminal(999).into(),
             border_style: Default::default(),
         },
-        client_id,
-        None,
-        None,
+        crate::route::ActionOrigin {
+            client_id,
+            cli_client_id: None,
+            pane_id: None,
+            is_cli_client: false,
+            origin_pane_id: None,
+        },
         session_metadata.senders.clone(),
         None,
         None,
         InputMode::Normal,
         None,
-        false,
     )
     .unwrap();
     let completion = completion.unwrap();
@@ -5886,41 +6115,16 @@ pub fn rename_tab_by_id_verifies_screen_state() {
 
 #[test]
 pub fn send_cli_rename_tab_by_id_action() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-
-    mock_screen.new_tab(TiledPaneLayout::default());
-
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    // Send CLI action
-    let cli_action = CliAction::RenameTabById {
+    let instruction = routed_screen_instruction(CliAction::RenameTabById {
         id: 1,
         name: "TestName".to_string(),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-
-    // Verify that CLI action was processed (no panics means routing worked)
-    // The action should complete successfully
-    assert!(true, "RenameTabById CLI action completed without errors");
+    });
+    match instruction {
+        ScreenInstruction::RenameTabWithId(1, name, _) => {
+            assert_eq!(name, b"TestName");
+        },
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
@@ -5976,39 +6180,11 @@ pub fn close_tab_by_id_verifies_screen_state() {
 
 #[test]
 pub fn send_cli_close_tab_by_id_action() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-
-    mock_screen.new_tab(TiledPaneLayout::default());
-    mock_screen.new_tab(TiledPaneLayout::default());
-
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    // Send CLI action
-    let cli_action = CliAction::CloseTabById { id: 1 };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-
-    std::thread::sleep(std::time::Duration::from_millis(100));
-
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-
-    // Verify that CLI action was processed (no panics means routing worked)
-    // The action should complete successfully
-    assert!(true, "CloseTabById CLI action completed without errors");
+    let instruction = routed_screen_instruction(CliAction::CloseTabById { id: 1 });
+    match instruction {
+        ScreenInstruction::CloseTabWithId(1, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
@@ -6070,10 +6246,7 @@ pub fn send_cli_new_pane_in_place_with_close_replaced_pane() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PtyInstruction::SpawnInPlaceTerminal(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PtyInstruction::SpawnInPlaceTerminal(..)))
         .cloned();
 
     assert_snapshot!(format!("{:#?}", spawn_in_place_instruction));
@@ -6123,10 +6296,7 @@ pub fn send_cli_edit_in_place_with_close_replaced_pane() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PtyInstruction::SpawnInPlaceTerminal(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PtyInstruction::SpawnInPlaceTerminal(..)))
         .cloned();
 
     assert_snapshot!(format!("{:#?}", spawn_in_place_instruction));
@@ -6156,7 +6326,7 @@ pub fn send_cli_launch_or_focus_plugin_in_place_with_close_replaced_pane() {
         in_place: true,
         close_replaced_pane: true,
         move_to_focused_tab: false,
-        url: "file:/path/to/fake/plugin".to_owned(),
+        url: "zellij:fixture-plugin-for-tests".to_owned(),
         configuration: Default::default(),
         skip_plugin_cache: false,
         tab_id: None,
@@ -6169,21 +6339,13 @@ pub fn send_cli_launch_or_focus_plugin_in_place_with_close_replaced_pane() {
         .lock()
         .unwrap()
         .iter()
-        .find(|instruction| match instruction {
-            PtyInstruction::FillPluginCwd(..) => true,
-            _ => false,
-        })
+        .find(|instruction| matches!(instruction, PtyInstruction::FillPluginCwd(..)))
         .cloned();
 
     assert_snapshot!(format!("{:#?}", fill_plugin_cwd_instruction));
 }
 
-fn create_new_screen_with_message_capture(
-    size: Size,
-) -> (
-    Screen,
-    Arc<Mutex<HashMap<ClientId, Vec<ServerToClientMsg>>>>,
-) {
+fn create_new_screen_with_message_capture(size: Size) -> RecordingScreenFixture {
     let mut bus: Bus<ScreenInstruction> = Bus::empty();
     let fake_os_input = FakeInputOutput::default();
     let messages = fake_os_input.server_to_client_messages.clone();
@@ -6193,8 +6355,11 @@ fn create_new_screen_with_message_capture(
         ..Default::default()
     };
     let max_panes = None;
-    let mut mode_info = ModeInfo::default();
-    mode_info.session_name = Some("zellij-test".into());
+    let mode_info = ModeInfo {
+        session_name: Some("zellij-test".into()),
+        ..ModeInfo::default()
+    };
+
     let draw_pane_frames = PaneFrameStyle::None;
     let auto_layout = true;
     let session_is_mirrored = true;
@@ -6212,51 +6377,46 @@ fn create_new_screen_with_message_capture(
     let arrow_fonts = true;
     let explicitly_disable_kitty_keyboard_protocol = false;
     let stacked_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let visual_bell = true;
     let screen = Screen::new(
         bus,
         &client_attributes,
-        max_panes,
         mode_info,
-        draw_pane_frames,
-        auto_layout,
-        session_is_mirrored,
-        copy_options,
-        debug,
-        default_layout,
-        default_layout_name,
-        default_shell,
-        session_serialization,
-        serialize_pane_viewport,
-        scrollback_lines_to_serialize,
-        styled_underlines,
-        osc8_hyperlinks,
-        arrow_fonts,
-        layout_dir,
-        explicitly_disable_kitty_keyboard_protocol,
-        true, // support_kitty_graphics_protocol
-        stacked_resize,
-        false,
-        StackListOrientation::default(),
-        None,
-        false,
-        web_sharing,
-        true,
-        true,
-        DEFAULT_WORD_SEPARATORS.to_owned(),
-        true,
-        true,
-        true,
-        true,
-        visual_bell,
-        false, // focus_follows_mouse
-        false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
-        NestedSessionHandling::default(),
+        crate::screen::ScreenInitSettings {
+            max_panes,
+            pane_frame_style: draw_pane_frames,
+            auto_layout,
+            session_is_mirrored,
+            copy_options,
+            debug,
+            default_layout,
+            default_layout_name,
+            default_shell,
+            session_serialization,
+            serialize_pane_viewport,
+            scrollback_lines_to_serialize,
+            styled_underlines,
+            osc8_hyperlinks,
+            arrow_fonts,
+            layout_dir,
+            explicitly_disable_kitty_keyboard_protocol,
+            support_kitty_graphics_protocol: true,
+            stacked_resize,
+            stacked_pane_list: false,
+            stacked_pane_list_orientation: StackListOrientation::default(),
+            default_editor: None,
+            advanced_mouse_actions: true,
+            osc133_command_selection: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
+            mouse_scroll_resize: true,
+            scroll_mode_sync: true,
+            mouse_hover_effects: true,
+            mouse_hover_tips: true,
+            visual_bell,
+            focus_follows_mouse: false,
+            mouse_click_through: false,
+            nested_session_handling: NestedSessionHandling::default(),
+        },
         "test-session-id".to_string(),
     );
     (seed_first_client_size(screen, size), messages)
@@ -6767,9 +6927,11 @@ fn close_pane_notifies_subscribers_via_instruction() {
     mock_screen.drop_all_pty_messages();
     let _session_metadata = mock_screen.clone_session_metadata();
 
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
 
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
 
@@ -7130,15 +7292,12 @@ fn integration_no_scrollback_when_not_requested() {
     let subscriber_msgs = msgs.get(&100).unwrap_or(&vec![]).clone();
 
     for msg in &subscriber_msgs {
-        match msg {
-            ServerToClientMsg::PaneRenderUpdate { scrollback, .. } => {
-                assert!(
-                    scrollback.is_none(),
-                    "Scrollback should be None when not requested. Got: {:?}",
-                    scrollback
-                );
-            },
-            _ => {},
+        if let ServerToClientMsg::PaneRenderUpdate { scrollback, .. } = msg {
+            assert!(
+                scrollback.is_none(),
+                "Scrollback should be None when not requested. Got: {:?}",
+                scrollback
+            );
         }
     }
 }
@@ -7214,580 +7373,229 @@ fn integration_subscriber_survives_after_regular_client_detach() {
 
 #[test]
 pub fn send_cli_scroll_up_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ScrollUp {
+    let instruction = routed_screen_instruction(CliAction::ScrollUp {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ScrollUp with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ScrollUpWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_scroll_down_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ScrollDown {
+    let instruction = routed_screen_instruction(CliAction::ScrollDown {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ScrollDown with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ScrollDownWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_scroll_to_top_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ScrollToTop {
+    let instruction = routed_screen_instruction(CliAction::ScrollToTop {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ScrollToTop with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ScrollToTopWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_scroll_to_bottom_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ScrollToBottom {
+    let instruction = routed_screen_instruction(CliAction::ScrollToBottom {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ScrollToBottom with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ScrollToBottomWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_page_scroll_up_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::PageScrollUp {
+    let instruction = routed_screen_instruction(CliAction::PageScrollUp {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "PageScrollUp with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::PageScrollUpWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_page_scroll_down_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::PageScrollDown {
+    let instruction = routed_screen_instruction(CliAction::PageScrollDown {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "PageScrollDown with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::PageScrollDownWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_half_page_scroll_up_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::HalfPageScrollUp {
+    let instruction = routed_screen_instruction(CliAction::HalfPageScrollUp {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "HalfPageScrollUp with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::HalfPageScrollUpWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_half_page_scroll_down_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::HalfPageScrollDown {
+    let instruction = routed_screen_instruction(CliAction::HalfPageScrollDown {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "HalfPageScrollDown with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::HalfPageScrollDownWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_resize_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::Resize {
+    let instruction = routed_screen_instruction(CliAction::Resize {
         resize: Resize::Increase,
         direction: Some(Direction::Left),
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "Resize with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ResizeWithPaneId(PaneId::Terminal(0), strategy, _) => {
+            assert_eq!(strategy.resize, Resize::Increase);
+            assert_eq!(strategy.direction, Some(Direction::Left));
+        },
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_move_pane_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::MovePane {
+    let instruction = routed_screen_instruction(CliAction::MovePane {
         direction: Some(Direction::Right),
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "MovePane with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::MovePaneWithPaneIdCli(
+            PaneId::Terminal(0),
+            Some(Direction::Right),
+            _,
+        ) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_move_pane_backwards_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::MovePaneBackwards {
+    let instruction = routed_screen_instruction(CliAction::MovePaneBackwards {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "MovePaneBackwards with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::MovePaneBackwardsWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_clear_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::Clear {
+    let instruction = routed_screen_instruction(CliAction::Clear {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "Clear with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ClearScreenWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_edit_scrollback_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::EditScrollback {
+    let instruction = routed_screen_instruction(CliAction::EditScrollback {
         pane_id: Some("terminal_0".to_string()),
         ansi: false,
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "EditScrollback with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::EditScrollbackWithPaneId(PaneId::Terminal(0), false, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_toggle_fullscreen_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ToggleFullscreen {
+    let instruction = routed_screen_instruction(CliAction::ToggleFullscreen {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ToggleFullscreen with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::ToggleFullscreenWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_toggle_pane_embed_or_floating_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::TogglePaneEmbedOrFloating {
+    let instruction = routed_screen_instruction(CliAction::TogglePaneEmbedOrFloating {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "TogglePaneEmbedOrFloating with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::TogglePaneEmbedOrFloatingWithPaneId(
+            PaneId::Terminal(0),
+            Some(10),
+            _,
+        ) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_close_pane_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
-    let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ClosePane {
+    let instruction = routed_screen_instruction(CliAction::ClosePane {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ClosePane with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::CloseFocusWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_rename_pane_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::RenamePane {
+    let instruction = routed_screen_instruction(CliAction::RenamePane {
         name: "targeted-name".to_string(),
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "RenamePane with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::RenamePaneWithPaneId(PaneId::Terminal(0), name, _) => {
+            assert_eq!(name, b"targeted-name");
+        },
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_undo_rename_pane_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::UndoRenamePane {
+    let instruction = routed_screen_instruction(CliAction::UndoRenamePane {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "UndoRenamePane with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::UndoRenamePaneWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_toggle_pane_pinned_with_pane_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::TogglePanePinned {
+    let instruction = routed_screen_instruction(CliAction::TogglePanePinned {
         pane_id: Some("terminal_0".to_string()),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "TogglePanePinned with pane_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::TogglePanePinnedWithPaneId(PaneId::Terminal(0), _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 fn render_requests(
@@ -7860,240 +7668,82 @@ pub fn toggle_pane_pinned_by_pane_id_reports_missing_pane() {
 
 #[test]
 pub fn send_cli_close_tab_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.new_tab(TiledPaneLayout::default());
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::CloseTab { tab_id: Some(1) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "CloseTab with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::CloseTab { tab_id: Some(1) });
+    match instruction {
+        ScreenInstruction::CloseTabWithId(1, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_rename_tab_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.new_tab(TiledPaneLayout::default());
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::RenameTab {
+    let instruction = routed_screen_instruction(CliAction::RenameTab {
         name: "targeted-tab".to_string(),
         tab_id: Some(1),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "RenameTab with tab_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::RenameTabWithId(1, name, _) => {
+            assert_eq!(name, b"targeted-tab");
+        },
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_undo_rename_tab_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.new_tab(TiledPaneLayout::default());
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::UndoRenameTab { tab_id: Some(0) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "UndoRenameTab with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::UndoRenameTab { tab_id: Some(0) });
+    match instruction {
+        ScreenInstruction::UndoRenameTabWithTabId(0, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_toggle_active_sync_tab_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ToggleActiveSyncTab { tab_id: Some(0) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ToggleActiveSyncTab with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::ToggleActiveSyncTab { tab_id: Some(0) });
+    match instruction {
+        ScreenInstruction::ToggleActiveSyncTabWithTabId(0, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_toggle_floating_panes_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::ToggleFloatingPanes { tab_id: Some(0) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "ToggleFloatingPanes with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::ToggleFloatingPanes { tab_id: Some(0) });
+    match instruction {
+        ScreenInstruction::ToggleFloatingPanesWithTabId(0, None, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_previous_swap_layout_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::PreviousSwapLayout { tab_id: Some(0) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "PreviousSwapLayout with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::PreviousSwapLayout { tab_id: Some(0) });
+    match instruction {
+        ScreenInstruction::PreviousSwapLayoutWithTabId(0, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_next_swap_layout_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::NextSwapLayout { tab_id: Some(0) };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "NextSwapLayout with tab_id CLI action completed without errors"
-    );
+    let instruction = routed_screen_instruction(CliAction::NextSwapLayout { tab_id: Some(0) });
+    match instruction {
+        ScreenInstruction::NextSwapLayoutWithTabId(0, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
 pub fn send_cli_move_tab_with_tab_id() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.new_tab(TiledPaneLayout::default());
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::MoveTab {
+    let instruction = routed_screen_instruction(CliAction::MoveTab {
         direction: Direction::Right,
         tab_id: Some(0),
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "MoveTab with tab_id CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::MoveTabWithTabId(0, Direction::Right, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 // ==========================================
@@ -8125,9 +7775,12 @@ pub fn move_tab_by_id_verifies_screen_state() {
 pub fn send_cli_dump_screen_action_with_ansi() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -8165,9 +7818,12 @@ pub fn send_cli_dump_screen_action_with_ansi() {
 pub fn send_cli_dump_screen_action_without_ansi_strips_codes() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -8205,9 +7861,12 @@ pub fn send_cli_dump_screen_action_without_ansi_strips_codes() {
 pub fn send_cli_edit_scrollback_action_with_ansi() {
     let size = Size { cols: 80, rows: 20 };
     let client_id = 10;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -8241,33 +7900,14 @@ pub fn send_cli_edit_scrollback_action_with_ansi() {
 
 #[test]
 pub fn send_cli_edit_scrollback_with_pane_id_and_ansi() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let client_id = 10;
-    let mut mock_screen = MockScreen::new(size);
-    let session_metadata = mock_screen.clone_session_metadata();
-    let screen_thread = mock_screen.run(None, vec![]);
-    let received_server_instructions = Arc::new(Mutex::new(vec![]));
-    let server_receiver = mock_screen.server_receiver.take().unwrap();
-    let server_thread = log_actions_in_thread!(
-        received_server_instructions,
-        ServerInstruction::KillSession,
-        server_receiver
-    );
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    let cli_action = CliAction::EditScrollback {
+    let instruction = routed_screen_instruction(CliAction::EditScrollback {
         pane_id: Some("terminal_0".to_string()),
         ansi: true,
-    };
-    send_cli_action_to_server(&session_metadata, cli_action, client_id);
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    mock_screen.teardown(vec![server_thread, screen_thread]);
-    assert!(
-        true,
-        "EditScrollback with pane_id and ansi CLI action completed without errors"
-    );
+    });
+    match instruction {
+        ScreenInstruction::EditScrollbackWithPaneId(PaneId::Terminal(0), true, _) => {},
+        other => panic!("unexpected CLI routing: {other:?}"),
+    }
 }
 
 #[test]
@@ -8646,9 +8286,12 @@ pub fn closing_tab_updates_input_modes_of_destination_tab_plugins() {
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     mock_screen.new_tab_with_plugins(vec![2]);
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
 
@@ -8836,9 +8479,12 @@ pub fn inactive_tab_plugins_get_fresh_state_on_activation() {
 pub fn send_cli_new_tab_action_with_layout_string() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -8873,13 +8519,7 @@ pub fn send_cli_new_tab_action_with_layout_string() {
         .unwrap()
         .iter()
         .rev()
-        .find(|i| {
-            if let PluginInstruction::NewTab(..) = i {
-                return true;
-            } else {
-                return false;
-            }
-        })
+        .find(|i| matches!(i, PluginInstruction::NewTab(..)))
         .unwrap()
         .clone();
     let output = format!("{:#?}", new_tab_instruction);
@@ -8892,9 +8532,12 @@ pub fn send_cli_new_tab_action_with_layout_string() {
 pub fn send_cli_new_tab_action_with_layout_string_and_name() {
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10;
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -8928,13 +8571,7 @@ pub fn send_cli_new_tab_action_with_layout_string_and_name() {
         .unwrap()
         .iter()
         .rev()
-        .find(|i| {
-            if let PluginInstruction::NewTab(..) = i {
-                return true;
-            } else {
-                return false;
-            }
-        })
+        .find(|i| matches!(i, PluginInstruction::NewTab(..)))
         .unwrap()
         .clone();
     let output = format!("{:#?}", new_tab_instruction);
@@ -8953,9 +8590,12 @@ pub fn send_cli_new_pane_action_with_tab_id() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -9018,9 +8658,12 @@ pub fn send_cli_new_floating_pane_action_with_tab_id() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -9082,9 +8725,12 @@ pub fn send_cli_edit_action_with_tab_id() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -9133,9 +8779,12 @@ pub fn send_cli_new_pane_action_with_tab_id_and_direction() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -9197,9 +8846,12 @@ pub fn send_cli_new_pane_action_with_tab_id_and_stacked() {
     let mut mock_screen = MockScreen::new(size);
     let pty_receiver = mock_screen.pty_receiver.take().unwrap();
     let session_metadata = mock_screen.clone_session_metadata();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let received_pty_instructions = Arc::new(Mutex::new(vec![]));
     let pty_thread = log_actions_in_thread!(
@@ -9313,7 +8965,7 @@ fn cli_rename_active_pane_single_char_via_screen() {
 #[test]
 fn cli_rename_focused_pane_single_char_via_rename_active_pane() {
     // Tests that single-char CLI rename via RenameActivePane (the path used
-    // by `zellij action rename-pane "x"` without --pane-id) correctly
+    // by `tessera action rename-pane "x"` without --pane-id) correctly
     // replaces the existing name.
     let size = Size {
         cols: 121,
@@ -9344,7 +8996,7 @@ fn cli_rename_focused_pane_single_char_via_rename_active_pane() {
 
 #[test]
 pub fn pty_bytes_and_hold_pane_buffered_before_new_pane() {
-    // Regression test: when a command exits very quickly (e.g. `zellij run -- echo hello`),
+    // Regression test: when a command exits very quickly (e.g. `tessera run -- echo hello`),
     // PtyBytes and HoldPane can arrive at the screen thread before NewPane because the async
     // reader and quit_cb run on separate threads. This test verifies that such early-arriving
     // events are buffered and replayed once NewPane is processed.
@@ -9506,8 +9158,11 @@ fn create_new_screen_with_forward_capture(size: Size) -> (Screen, ForwardCapture
         ..Default::default()
     };
     let max_panes = None;
-    let mut mode_info = ModeInfo::default();
-    mode_info.session_name = Some("zellij-test".into());
+    let mode_info = ModeInfo {
+        session_name: Some("zellij-test".into()),
+        ..ModeInfo::default()
+    };
+
     let draw_pane_frames = PaneFrameStyle::None;
     let auto_layout = true;
     let session_is_mirrored = true;
@@ -9525,51 +9180,46 @@ fn create_new_screen_with_forward_capture(size: Size) -> (Screen, ForwardCapture
     let arrow_fonts = true;
     let explicitly_disable_kitty_keyboard_protocol = false;
     let stacked_resize = true;
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let visual_bell = true;
     let screen = Screen::new(
         bus,
         &client_attributes,
-        max_panes,
         mode_info,
-        draw_pane_frames,
-        auto_layout,
-        session_is_mirrored,
-        copy_options,
-        debug,
-        default_layout,
-        default_layout_name,
-        default_shell,
-        session_serialization,
-        serialize_pane_viewport,
-        scrollback_lines_to_serialize,
-        styled_underlines,
-        osc8_hyperlinks,
-        arrow_fonts,
-        layout_dir,
-        explicitly_disable_kitty_keyboard_protocol,
-        true, // support_kitty_graphics_protocol
-        stacked_resize,
-        false,
-        StackListOrientation::default(),
-        None,
-        false,
-        web_sharing,
-        true,
-        true,
-        DEFAULT_WORD_SEPARATORS.to_owned(),
-        true,
-        true,
-        true,
-        true,
-        visual_bell,
-        false, // focus_follows_mouse
-        false, // mouse_click_through
-        web_server_ip,
-        web_server_port,
-        NestedSessionHandling::default(),
+        crate::screen::ScreenInitSettings {
+            max_panes,
+            pane_frame_style: draw_pane_frames,
+            auto_layout,
+            session_is_mirrored,
+            copy_options,
+            debug,
+            default_layout,
+            default_layout_name,
+            default_shell,
+            session_serialization,
+            serialize_pane_viewport,
+            scrollback_lines_to_serialize,
+            styled_underlines,
+            osc8_hyperlinks,
+            arrow_fonts,
+            layout_dir,
+            explicitly_disable_kitty_keyboard_protocol,
+            support_kitty_graphics_protocol: true,
+            stacked_resize,
+            stacked_pane_list: false,
+            stacked_pane_list_orientation: StackListOrientation::default(),
+            default_editor: None,
+            advanced_mouse_actions: true,
+            osc133_command_selection: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
+            mouse_scroll_resize: true,
+            scroll_mode_sync: true,
+            mouse_hover_effects: true,
+            mouse_hover_tips: true,
+            visual_bell,
+            focus_follows_mouse: false,
+            mouse_click_through: false,
+            nested_session_handling: NestedSessionHandling::default(),
+        },
         "test-session-id".to_string(),
     );
     (
@@ -9680,7 +9330,7 @@ fn handle_reply_writes_to_pane_pty_and_releases_slot() {
         "slot released so the next queued forward can dispatch"
     );
     assert!(
-        screen.pending_forwarded_queries.get(&token).is_none(),
+        !screen.pending_forwarded_queries.contains_key(&token),
         "token entry must have been removed from the map"
     );
 }
@@ -10160,7 +9810,7 @@ fn plugin_pane_reply_is_dropped_without_write() {
         "plugin-pane token must not produce a pty write"
     );
     assert!(
-        screen.pending_forwarded_queries.get(&77).is_none(),
+        !screen.pending_forwarded_queries.contains_key(&77),
         "map entry must still be cleared even when the reply is dropped"
     );
     assert!(
@@ -10385,19 +10035,21 @@ fn reattaching_a_client_restores_floating_pane_visibility_notifications() {
         .get_active_tab_mut(1)
         .unwrap()
         .new_pane(
-            PaneId::Plugin(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Plugin(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(None),
             Some(1),
-            None,
         )
         .unwrap();
 
     screen.remove_client(1).expect("TEST");
-    screen.add_client(1, false).expect("TEST");
+    screen.add_client(1).expect("TEST");
     screen.sync_plugin_visibility();
     let _ = capture.drain_visible_events();
     screen.get_active_tab_mut(1).unwrap().hide_floating_panes();
@@ -10421,14 +10073,16 @@ fn screen_with_floating_plugin(plugin_id: u32) -> (Screen, ThemeCapture) {
         .get_active_tab_mut(1)
         .unwrap()
         .new_pane(
-            PaneId::Plugin(plugin_id),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Plugin(plugin_id),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(None),
             Some(1),
-            None,
         )
         .unwrap();
     screen.sync_plugin_visibility();
@@ -10462,9 +10116,12 @@ fn a_plugin_behind_a_fullscreen_pane_is_told_it_is_hidden() {
     let tab = screen.get_active_tab_mut(1).unwrap();
     tab.hide_floating_panes();
     tab.new_pane(
-        PaneId::Plugin(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Plugin(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Tiled {
@@ -10473,7 +10130,6 @@ fn a_plugin_behind_a_fullscreen_pane_is_told_it_is_hidden() {
             border_style: None,
         },
         Some(1),
-        None,
     )
     .unwrap();
     screen.sync_plugin_visibility();
@@ -10495,7 +10151,7 @@ fn detaching_the_last_client_hides_the_plugins_and_reattaching_shows_them() {
     screen.remove_client(1).expect("TEST");
     assert!(capture.drain_visible_events().contains(&(Some(2), false)));
 
-    screen.add_client(1, false).expect("TEST");
+    screen.add_client(1).expect("TEST");
     screen.sync_plugin_visibility();
     assert!(capture.drain_visible_events().contains(&(Some(2), true)));
 }
@@ -10515,55 +10171,53 @@ fn create_new_screen_with_theme_capture(size: Size) -> (Screen, ThemeCapture) {
         size,
         ..Default::default()
     };
-    let mut mode_info = ModeInfo::default();
-    mode_info.session_name = Some("zellij-test".into());
+    let mode_info = ModeInfo {
+        session_name: Some("zellij-test".into()),
+        ..ModeInfo::default()
+    };
+
     let copy_options = CopyOptions::default();
     let default_layout = Box::new(Layout::default());
     let default_shell = PathBuf::from("my_default_shell");
-    let web_sharing = WebSharing::Off;
-    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-    let web_server_port = 8080;
     let screen = Screen::new(
         bus,
         &client_attributes,
-        None,
         mode_info,
-        PaneFrameStyle::None,
-        true,
-        true,
-        copy_options,
-        false,
-        default_layout,
-        None,
-        default_shell,
-        true,
-        false,
-        None,
-        true,
-        true,
-        true,
-        None,
-        false,
-        true,
-        true,
-        false,
-        StackListOrientation::default(),
-        None,
-        false,
-        web_sharing,
-        true,
-        true,
-        DEFAULT_WORD_SEPARATORS.to_owned(),
-        true,
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        web_server_ip,
-        web_server_port,
-        NestedSessionHandling::default(),
+        crate::screen::ScreenInitSettings {
+            max_panes: None,
+            pane_frame_style: PaneFrameStyle::None,
+            auto_layout: true,
+            session_is_mirrored: true,
+            copy_options,
+            debug: false,
+            default_layout,
+            default_layout_name: None,
+            default_shell,
+            session_serialization: true,
+            serialize_pane_viewport: false,
+            scrollback_lines_to_serialize: None,
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+            arrow_fonts: true,
+            layout_dir: None,
+            explicitly_disable_kitty_keyboard_protocol: false,
+            support_kitty_graphics_protocol: true,
+            stacked_resize: true,
+            stacked_pane_list: false,
+            stacked_pane_list_orientation: StackListOrientation::default(),
+            default_editor: None,
+            advanced_mouse_actions: true,
+            osc133_command_selection: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
+            mouse_scroll_resize: true,
+            scroll_mode_sync: true,
+            mouse_hover_effects: true,
+            mouse_hover_tips: true,
+            visual_bell: true,
+            focus_follows_mouse: false,
+            mouse_click_through: false,
+            nested_session_handling: NestedSessionHandling::default(),
+        },
         "test-session-id".to_string(),
     );
     (
@@ -10662,7 +10316,7 @@ fn color_palette_mode_query_short_circuits_to_dark_reply() {
     );
     assert!(
         capture.drain_forward_queries().is_empty(),
-        "must NOT forward to host — Zellij answers from cache"
+        "must NOT forward to host — Tessera answers from cache"
     );
     let writes = capture.drain_pty_writes();
     assert_eq!(writes.len(), 1, "exactly one pty reply expected");
@@ -10707,7 +10361,7 @@ fn color_palette_mode_query_falls_back_to_own_dark_theme_when_host_mode_unknown(
     );
     assert!(
         capture.drain_forward_queries().is_empty(),
-        "must NOT forward to host — Zellij answers from its own effective theme"
+        "must NOT forward to host — Tessera answers from its own effective theme"
     );
     let writes = capture.drain_pty_writes();
     assert_eq!(writes.len(), 1, "exactly one pty reply expected");
@@ -11347,49 +11001,50 @@ fn create_non_mirrored_screen(size: Size) -> Screen {
         size,
         ..Default::default()
     };
-    let mut mode_info = ModeInfo::default();
-    mode_info.session_name = Some("zellij-test".into());
+    let mode_info = ModeInfo {
+        session_name: Some("zellij-test".into()),
+        ..ModeInfo::default()
+    };
+
     let screen = Screen::new(
         bus,
         &client_attributes,
-        None, // max_panes
         mode_info,
-        PaneFrameStyle::None,
-        true,  // auto_layout
-        false, // session_is_mirrored
-        CopyOptions::default(),
-        false, // debug
-        Box::new(Layout::default()),
-        None, // default_layout_name
-        PathBuf::from("my_default_shell"),
-        true,  // session_serialization
-        false, // serialize_pane_viewport
-        None,  // scrollback_lines_to_serialize
-        true,  // styled_underlines
-        true,  // osc8_hyperlinks
-        true,  // arrow_fonts
-        None,  // layout_dir
-        false, // explicitly_disable_kitty_keyboard_protocol
-        true,  // support_kitty_graphics_protocol
-        true,  // stacked_resize
-        false,
-        StackListOrientation::default(),
-        None,
-        false,
-        WebSharing::Off,
-        true, // advanced_mouse_actions
-        true,
-        DEFAULT_WORD_SEPARATORS.to_owned(),
-        true, // mouse_scroll_resize
-        true,
-        true, // mouse_hover_effects
-        true,
-        true,  // visual_bell
-        false, // focus_follows_mouse
-        false, // mouse_click_through
-        IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-        8080,
-        NestedSessionHandling::default(),
+        crate::screen::ScreenInitSettings {
+            max_panes: None,
+            pane_frame_style: PaneFrameStyle::None,
+            auto_layout: true,
+            session_is_mirrored: false,
+            copy_options: CopyOptions::default(),
+            debug: false,
+            default_layout: Box::default(),
+            default_layout_name: None,
+            default_shell: PathBuf::from("my_default_shell"),
+            session_serialization: true,
+            serialize_pane_viewport: false,
+            scrollback_lines_to_serialize: None,
+            styled_underlines: true,
+            osc8_hyperlinks: true,
+            arrow_fonts: true,
+            layout_dir: None,
+            explicitly_disable_kitty_keyboard_protocol: false,
+            support_kitty_graphics_protocol: true,
+            stacked_resize: true,
+            stacked_pane_list: false,
+            stacked_pane_list_orientation: StackListOrientation::default(),
+            default_editor: None,
+            advanced_mouse_actions: true,
+            osc133_command_selection: true,
+            word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
+            mouse_scroll_resize: true,
+            scroll_mode_sync: true,
+            mouse_hover_effects: true,
+            mouse_hover_tips: true,
+            visual_bell: true,
+            focus_follows_mouse: false,
+            mouse_click_through: false,
+            nested_session_handling: NestedSessionHandling::default(),
+        },
         "test-session-id".to_string(),
     );
     seed_first_client_size(screen, size)
@@ -11427,14 +11082,16 @@ fn applying_a_layout_to_an_existing_tab_keeps_its_viewer_derived_size() {
 
     screen
         .apply_layout(
-            TiledPaneLayout::default(),
-            vec![],
-            vec![(2, None)],
-            vec![],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: TiledPaneLayout::default(),
+                floating_panes_layout: vec![],
+                new_terminal_ids: vec![(2, None)],
+                new_floating_terminal_ids: vec![],
+                new_plugin_ids: HashMap::new(),
+            },
             0,
             true,
-            (1, false),
+            1,
             None,
         )
         .expect("TEST");
@@ -11475,7 +11132,7 @@ fn recompute_tab_size_takes_independent_min_across_axes() {
     };
     let mut screen = create_new_screen(initial_size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(
         1,
@@ -11503,7 +11160,7 @@ fn recompute_tab_size_isolates_tabs_with_different_viewers() {
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.set_client_size(1, Size { cols: 80, rows: 24 });
     screen.set_client_size(
         2,
@@ -11538,7 +11195,7 @@ fn switching_tabs_recomputes_source_and_destination() {
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(1, Size { cols: 80, rows: 24 });
     screen.set_client_size(
@@ -11580,7 +11237,7 @@ fn creating_a_new_tab_recomputes_the_tab_its_creator_left() {
     };
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(1, Size { cols: 80, rows: 24 });
     screen.set_client_size(
@@ -11623,7 +11280,7 @@ fn break_pane_to_new_tab_recomputes_source_and_destination() {
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(1, Size { cols: 80, rows: 24 });
     screen.set_client_size(
@@ -11652,14 +11309,16 @@ fn break_pane_to_new_tab_recomputes_source_and_destination() {
         let active_tab = screen.get_active_tab_mut(1).unwrap();
         active_tab
             .new_pane(
-                PaneId::Terminal(99),
-                None,
-                None,
+                crate::tab::PaneCreation {
+                    pid: PaneId::Terminal(99),
+                    initial_pane_title: None,
+                    invoked_with: None,
+                    blocking_notification: None,
+                },
                 false,
                 true,
                 NewPanePlacement::default(),
                 Some(1),
-                None,
             )
             .unwrap();
     }
@@ -11689,7 +11348,7 @@ fn moving_panes_between_tabs_with_focus_change_recomputes_both() {
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(1, Size { cols: 80, rows: 24 });
     screen.set_client_size(
@@ -11719,14 +11378,16 @@ fn moving_panes_between_tabs_with_focus_change_recomputes_both() {
         let active_tab = screen.get_active_tab_mut(1).unwrap();
         active_tab
             .new_pane(
-                pane_to_move,
-                None,
-                None,
+                crate::tab::PaneCreation {
+                    pid: pane_to_move,
+                    initial_pane_title: None,
+                    invoked_with: None,
+                    blocking_notification: None,
+                },
                 false,
                 true,
                 NewPanePlacement::default(),
                 Some(1),
-                None,
             )
             .unwrap();
     }
@@ -11755,7 +11416,7 @@ fn detaching_client_grows_vacated_tab_back() {
     };
     let mut screen = create_new_screen(initial_size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     screen.set_client_size(
         1,
@@ -11831,22 +11492,6 @@ fn closing_a_tab_resizes_the_tab_it_returns_to() {
         large_size,
         "The tab we return to adopts the current client size"
     );
-}
-
-fn add_second_pane_to_active_tab(screen: &mut Screen, pid: u32) {
-    let active_tab = screen.get_active_tab_mut(1).unwrap();
-    active_tab
-        .new_pane(
-            PaneId::Terminal(pid),
-            None,
-            None,
-            false,
-            true,
-            NewPanePlacement::default(),
-            Some(1),
-            None,
-        )
-        .unwrap();
 }
 
 fn decode_nested_frame(bytes: &[u8]) -> Option<zellij_utils::nested_session::NestedSessionMessage> {
@@ -12150,7 +11795,7 @@ fn kitty_support_recomputed_on_client_detach() {
     };
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.update_kitty_graphics_support(1, false, false);
     screen.update_kitty_graphics_support(2, true, false);
     screen.remove_client(2).expect("TEST");
@@ -12172,7 +11817,7 @@ fn kitty_local_media_is_recorded_per_client_and_dropped_on_detach() {
     };
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.update_kitty_graphics_support(1, true, true);
     screen.update_kitty_graphics_support(2, true, false);
     assert_eq!(screen.kitty_local_media.borrow().get(&1), Some(&true));
@@ -12199,38 +11844,7 @@ fn kitty_local_media_is_refused_to_a_client_without_the_protocol() {
 }
 
 #[test]
-fn a_web_client_is_never_offered_local_media() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen.add_client(2, true).expect("TEST");
-    assert_eq!(screen.kitty_local_media.borrow().get(&2), Some(&false));
-}
-
-#[test]
-fn an_undeclared_web_client_is_refused_kitty_and_sixel() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen.add_client(2, true).expect("TEST");
-    assert_eq!(
-        screen.kitty_host_capabilities.borrow().get(&2),
-        Some(&KittyHostCapability::default())
-    );
-    assert_eq!(
-        screen.sixel_host_capabilities.borrow().get(&2),
-        Some(&false)
-    );
-}
-
-#[test]
-fn a_structured_web_client_keeps_graphics_declared_before_its_attach() {
+fn a_structured_client_keeps_graphics_declared_before_its_attach() {
     let size = Size {
         cols: 121,
         rows: 20,
@@ -12239,7 +11853,7 @@ fn a_structured_web_client_keeps_graphics_declared_before_its_attach() {
     new_tab(&mut screen, 1, 0);
     screen.update_kitty_graphics_support(2, true, false);
     screen.update_sixel_support(2, true);
-    screen.add_client(2, true).expect("TEST");
+    screen.add_client(2).expect("TEST");
     assert_eq!(
         screen.kitty_host_capabilities.borrow().get(&2),
         Some(&KittyHostCapability {
@@ -12257,14 +11871,14 @@ fn a_structured_web_client_keeps_graphics_declared_before_its_attach() {
 }
 
 #[test]
-fn a_structured_web_client_keeps_graphics_declared_after_its_attach() {
+fn a_structured_client_keeps_graphics_declared_after_its_attach() {
     let size = Size {
         cols: 121,
         rows: 20,
     };
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, true).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.update_kitty_graphics_support(2, true, false);
     screen.update_sixel_support(2, true);
     assert_eq!(
@@ -12276,30 +11890,6 @@ fn a_structured_web_client_keeps_graphics_declared_after_its_attach() {
     );
     assert_eq!(screen.kitty_local_media.borrow().get(&2), Some(&false));
     assert_eq!(screen.sixel_host_capabilities.borrow().get(&2), Some(&true));
-}
-
-#[test]
-fn a_structured_client_is_not_told_about_phone_layout_it_never_asked_for() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen.add_client(2, true).expect("TEST");
-    screen.add_client(3, true).expect("TEST");
-    screen.update_structured_render_support(3, true);
-
-    screen.report_mobile_state();
-
-    assert!(
-        screen.last_mobile_state_sent.contains_key(&2),
-        "a browser is still told the phone layout"
-    );
-    assert!(
-        !screen.last_mobile_state_sent.contains_key(&3),
-        "a window is a web client but not a phone, and is told nothing about one"
-    );
 }
 
 #[test]
@@ -12351,7 +11941,7 @@ fn sixel_support_recomputed_on_client_detach() {
     };
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.update_sixel_support(1, false);
     screen.update_sixel_support(2, true);
     screen.remove_client(2).expect("TEST");
@@ -12365,270 +11955,6 @@ fn sixel_support_recomputed_on_client_detach() {
 }
 
 #[test]
-fn fit_disabled_excludes_web_client_from_min_size() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(2, /* is_web_client */ true)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 80, rows: 20 });
-    screen.set_client_size(2, Size { cols: 40, rows: 10 });
-
-    screen
-        .set_mobile_render_preferences(2, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 80, rows: 20 },
-        "Fit-disabled web client is excluded from the min-size loop; tab stays at desktop size"
-    );
-}
-
-#[test]
-fn fit_disabled_ignores_client_on_another_tab() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    new_tab(&mut screen, 2, 1);
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 40, rows: 10 });
-    screen.set_client_size(
-        2,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-    );
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(1, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(1, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 40, rows: 10 },
-        "A client on another tab is not a reference: fit is forced on and the mobile size drives layout"
-    );
-}
-
-#[test]
-fn fit_disabled_tab_repins_on_desktop_resize() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 40, rows: 10 });
-    screen.set_client_size(
-        2,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-    );
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(1, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-        "Pre-condition: shared tab pinned to the initial desktop reference size"
-    );
-
-    // Desktop client resizes; the fit-disabled tab must re-pin to its new size.
-    screen.set_client_size(
-        2,
-        Size {
-            cols: 120,
-            rows: 40,
-        },
-    );
-    screen.recompute_fit_disabled_tabs().expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size {
-            cols: 120,
-            rows: 40,
-        },
-        "Tab re-pins to the new desktop reference size after a desktop resize"
-    );
-}
-
-#[test]
-fn fit_disabled_reverts_when_reference_client_switches_tab() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    new_tab(&mut screen, 2, 1);
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 40, rows: 10 });
-    screen.set_client_size(
-        2,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-    );
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(1, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-        "Pre-condition: tab is shared, so fit-disabled is honored"
-    );
-
-    // The reference client leaves the tab without disconnecting.
-    screen.switch_active_tab(1, None, true, 2).expect("TEST");
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert!(
-        screen.mobile_web_prefs.get(&1).map(|prefs| prefs.fit) == Some(true),
-        "Fit reverts once no client shares the tab, without any disconnect"
-    );
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 40, rows: 10 },
-        "The tab shrinks to the mobile size once nobody else is viewing it"
-    );
-}
-
-#[test]
-fn fit_disabled_allowed_when_only_other_client_is_web() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(1, /* is_web_client */ true)
-        .expect("TEST");
-    screen
-        .add_client(2, /* is_web_client */ true)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 80, rows: 20 });
-    screen.set_client_size(2, Size { cols: 40, rows: 10 });
-
-    screen
-        .set_mobile_render_preferences(2, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 80, rows: 20 },
-        "A web client counts as a reference; fit-disabled is honored and the tab stays at the reference size"
-    );
-}
-
-#[test]
-fn fit_disabled_without_desktop_client_forces_enabled() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(1, /* is_web_client */ true)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 40, rows: 10 });
-
-    screen
-        .set_mobile_render_preferences(1, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 40, rows: 10 },
-        "With no desktop client, fit is forced enabled and the mobile size drives layout"
-    );
-}
-
-#[test]
-fn desktop_disconnect_reverts_fit_disabled() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(2, /* is_web_client */ true)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 80, rows: 20 });
-    screen.set_client_size(2, Size { cols: 40, rows: 10 });
-
-    screen
-        .set_mobile_render_preferences(2, /* single_pane */ false, /* fit */ false)
-        .expect("TEST");
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 80, rows: 20 },
-        "Pre-condition: fit-disabled excludes the mobile client"
-    );
-
-    screen.remove_client(1).expect("TEST");
-
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size { cols: 40, rows: 10 },
-        "Desktop disconnect reverts the mobile client to fit-enabled; its size now drives layout"
-    );
-}
-
-#[test]
-fn single_pane_fullscreens_active_pane_and_reverts() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let client = 1;
-
-    screen
-        .set_mobile_render_preferences(client, /* single_pane */ true, /* fit */ true)
-        .expect("TEST");
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Single-pane fullscreens the active pane"
-    );
-    assert!(
-        screen.tabs.get(&0).unwrap().fullscreen_covers_ui(),
-        "Single-pane hides the tab bar and status bar"
-    );
-
-    screen
-        .set_mobile_render_preferences(client, /* single_pane */ false, /* fit */ true)
-        .expect("TEST");
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Disabling single-pane reverts the fullscreen"
-    );
-}
-
-#[test]
 fn focus_pane_by_id_is_per_client_and_does_not_steal_global_focus() {
     let initial_size = Size {
         cols: 200,
@@ -12637,9 +11963,7 @@ fn focus_pane_by_id_is_per_client_and_does_not_steal_global_focus() {
     let mut screen = create_non_mirrored_screen(initial_size);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.switch_active_tab(0, None, true, 1).expect("TEST");
     screen.switch_active_tab(1, None, true, 2).expect("TEST");
 
@@ -12672,474 +11996,6 @@ fn focus_pane_by_id_is_per_client_and_does_not_steal_global_focus() {
 }
 
 #[test]
-fn mobile_state_reports_single_pane_off_before_any_preference_is_sent() {
-    let size = Size { cols: 80, rows: 20 };
-    let (mut screen, messages) = create_new_screen_with_message_capture(size);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .add_client(2, /* is_web_client */ true)
-        .expect("TEST");
-
-    screen.log_and_report_session_state().expect("TEST");
-
-    let msgs = messages.lock().unwrap();
-    let payload = msgs
-        .get(&2)
-        .expect("TEST")
-        .iter()
-        .find_map(|msg| match msg {
-            ServerToClientMsg::MobileState { payload } => Some(payload.clone()),
-            _ => None,
-        })
-        .expect("A web client receives a MobileState push");
-
-    assert!(
-        !payload.render_prefs.single_pane,
-        "A client that never sent preferences has nothing fullscreened, so single-pane must be reported off"
-    );
-    assert!(
-        payload.render_prefs.fit,
-        "Such a client participates in the tab min-size rule, so fit is reported on"
-    );
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Nothing is fullscreened for a client that never sent preferences"
-    );
-}
-
-#[test]
-fn single_pane_demotes_after_desktop_unfullscreen() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let client = 1;
-
-    screen
-        .set_mobile_render_preferences(client, /* single_pane */ true, /* fit */ true)
-        .expect("TEST");
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Pre-condition: single-pane fullscreen active"
-    );
-
-    // Simulate a desktop-initiated un-fullscreen on the same tab.
-    screen.tabs.get_mut(&0).unwrap().unset_fullscreen();
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Fullscreen cleared by the simulated desktop action"
-    );
-
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Single-pane yields to the un-fullscreen instead of re-asserting it"
-    );
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&client)
-            .map(|prefs| prefs.single_pane),
-        Some(false),
-        "The client is demoted out of single-pane mode and reports it"
-    );
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&client)
-            .and_then(|prefs| prefs.fullscreened_pane),
-        None,
-        "The tracked fullscreen pane is cleared on demotion"
-    );
-}
-
-#[test]
-fn single_pane_demotion_disables_fit_when_tab_is_shared() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.set_client_size(1, Size { cols: 40, rows: 10 });
-    screen.set_client_size(
-        2,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-    );
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(1, /* single_pane */ true, /* fit */ true)
-        .expect("TEST");
-
-    // Simulate a desktop-initiated un-fullscreen on the shared tab.
-    screen.tabs.get_mut(&0).unwrap().unset_fullscreen();
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert_eq!(
-        screen.mobile_web_prefs.get(&1).map(|prefs| prefs.fit),
-        Some(false),
-        "Demotion also disables fit so the shared tab is not shrunk to the mobile size"
-    );
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().size,
-        Size {
-            cols: 160,
-            rows: 50,
-        },
-        "The shared tab keeps the desktop size after the demotion"
-    );
-}
-
-#[test]
-fn single_pane_demotes_when_desktop_opens_a_pane() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let mobile_client = 1;
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(
-            mobile_client,
-            /* single_pane */ true,
-            /* fit */ true,
-        )
-        .expect("TEST");
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Pre-condition: single-pane fullscreen active"
-    );
-
-    // The desktop client opens a pane in the shared tab, which drops fullscreen.
-    screen
-        .get_active_tab_mut(2)
-        .unwrap()
-        .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
-            false,
-            true,
-            NewPanePlacement::default(),
-            Some(2),
-            None,
-        )
-        .expect("TEST");
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "The pane the desktop client opened stays visible"
-    );
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&mobile_client)
-            .map(|prefs| prefs.single_pane),
-        Some(false),
-        "The mobile client is demoted rather than hiding the new pane"
-    );
-}
-
-#[test]
-fn single_pane_follows_focus_to_newly_added_pane() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let client = 1;
-
-    screen
-        .set_mobile_render_preferences(client, /* single_pane */ true, /* fit */ true)
-        .expect("TEST");
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().fullscreen_pane_id(),
-        Some(PaneId::Terminal(2)),
-        "Pre-condition: single-pane fullscreens the current active pane"
-    );
-
-    add_second_pane_to_active_tab(&mut screen, 3);
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "A pane added in single-pane mode keeps a pane fullscreened"
-    );
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().fullscreen_pane_id(),
-        Some(PaneId::Terminal(3)),
-        "The fullscreen follows focus to the newly added pane"
-    );
-    assert!(
-        screen.tabs.get(&0).unwrap().fullscreen_covers_ui(),
-        "The followed fullscreen still hides the tab bar and status bar"
-    );
-}
-
-#[test]
-fn single_pane_demotes_after_desktop_downgrades_to_regular_fullscreen() {
-    let initial_size = Size { cols: 80, rows: 20 };
-    let mut screen = create_new_screen(initial_size, true, true);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let client = 1;
-
-    screen
-        .set_mobile_render_preferences(client, /* single_pane */ true, /* fit */ true)
-        .expect("TEST");
-    let fullscreen_pane_id = screen.tabs.get(&0).unwrap().fullscreen_pane_id().unwrap();
-
-    // A desktop client toggles regular fullscreen, downgrading the no-ui fullscreen.
-    screen
-        .tabs
-        .get_mut(&0)
-        .unwrap()
-        .toggle_pane_fullscreen(fullscreen_pane_id);
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "The regular fullscreen the desktop client asked for is kept"
-    );
-    assert!(
-        !screen.tabs.get(&0).unwrap().fullscreen_covers_ui(),
-        "Single-pane does not re-assert the no-ui fullscreen"
-    );
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&client)
-            .map(|prefs| prefs.single_pane),
-        Some(false),
-        "The client is demoted out of single-pane mode"
-    );
-}
-
-#[test]
-fn single_pane_survives_the_mobile_client_opening_its_own_pane_in_a_shared_tab() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    add_second_pane_to_active_tab(&mut screen, 2);
-    let mobile_client = 1;
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(
-            mobile_client,
-            /* single_pane */ true,
-            /* fit */ true,
-        )
-        .expect("TEST");
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Pre-condition: single-pane fullscreen active"
-    );
-
-    // The mobile client opens a pane of its own, which takes its focus.
-    screen
-        .get_active_tab_mut(mobile_client)
-        .unwrap()
-        .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
-            false,
-            true,
-            NewPanePlacement::default(),
-            Some(mobile_client),
-            None,
-        )
-        .expect("TEST");
-    screen.log_and_report_session_state().expect("TEST");
-
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&mobile_client)
-            .map(|prefs| prefs.single_pane),
-        Some(true),
-        "A pane the mobile client opened itself does not demote it out of single-pane mode"
-    );
-    assert_eq!(
-        screen.tabs.get(&0).unwrap().fullscreen_pane_id(),
-        Some(PaneId::Terminal(3)),
-        "The fullscreen follows the mobile client to the pane it just opened"
-    );
-    assert!(
-        screen.tabs.get(&0).unwrap().fullscreen_covers_ui(),
-        "The followed fullscreen still hides the tab bar and status bar"
-    );
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&mobile_client)
-            .map(|prefs| prefs.fit),
-        Some(true),
-        "Fit is untouched because there was no demotion"
-    );
-}
-
-#[test]
-fn single_pane_follows_the_mobile_client_into_a_new_tab() {
-    let initial_size = Size {
-        cols: 200,
-        rows: 60,
-    };
-    let mut screen = create_non_mirrored_screen(initial_size);
-    new_tab(&mut screen, 1, 0);
-    let mobile_client = 1;
-    screen
-        .add_client(2, /* is_web_client */ false)
-        .expect("TEST");
-    screen.switch_active_tab(0, None, true, 1).expect("TEST");
-    screen.switch_active_tab(0, None, true, 2).expect("TEST");
-
-    screen
-        .set_mobile_render_preferences(
-            mobile_client,
-            /* single_pane */ true,
-            /* fit */ true,
-        )
-        .expect("TEST");
-    assert!(
-        screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "Pre-condition: single-pane fullscreen active"
-    );
-
-    new_tab(&mut screen, 2, 1);
-
-    assert_eq!(
-        screen
-            .mobile_web_prefs
-            .get(&mobile_client)
-            .map(|prefs| prefs.single_pane),
-        Some(true),
-        "Opening a tab keeps the mobile client in single-pane mode"
-    );
-    assert!(
-        !screen.tabs.get(&0).unwrap().is_fullscreen_active(),
-        "The tab the mobile client left is restored for the desktop client"
-    );
-    assert_eq!(
-        screen.tabs.get(&1).unwrap().fullscreen_pane_id(),
-        Some(PaneId::Terminal(2)),
-        "The pane of the new tab is fullscreened for the mobile client"
-    );
-    assert!(
-        screen.tabs.get(&1).unwrap().fullscreen_covers_ui(),
-        "The new tab's fullscreen still hides the tab bar and status bar"
-    );
-}
-
-#[test]
-fn attaching_web_client_lands_on_the_first_tab() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    new_tab(&mut screen, 2, 1);
-    assert_eq!(
-        screen.active_tab_ids.get(&1),
-        Some(&1),
-        "host client is on the second tab"
-    );
-
-    screen.add_client(2, true).expect("TEST");
-
-    assert_eq!(
-        screen.active_tab_ids.get(&2),
-        Some(&0),
-        "web client is on the first tab"
-    );
-}
-
-#[test]
-fn attaching_web_client_hides_the_floating_surface_of_the_first_tab() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    screen
-        .tabs
-        .get_mut(&0)
-        .unwrap()
-        .new_floating_pane(PaneId::Terminal(2), None, None, false, true, None, None)
-        .unwrap();
-    assert!(screen.tabs.get(&0).unwrap().are_floating_panes_visible());
-
-    screen.add_client(2, true).expect("TEST");
-
-    assert!(
-        !screen.tabs.get(&0).unwrap().are_floating_panes_visible(),
-        "the floating surface is hidden"
-    );
-    assert_eq!(
-        screen.get_active_pane_id(&2),
-        Some(PaneId::Terminal(1)),
-        "web client is focused on a tiled pane"
-    );
-}
-
-#[test]
-fn attaching_web_client_does_not_touch_the_floating_surface_of_other_tabs() {
-    let size = Size {
-        cols: 121,
-        rows: 20,
-    };
-    let mut screen = create_new_screen(size, true, true);
-    new_tab(&mut screen, 1, 0);
-    new_tab(&mut screen, 2, 1);
-    screen
-        .tabs
-        .get_mut(&1)
-        .unwrap()
-        .new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
-        .unwrap();
-
-    screen.add_client(2, true).expect("TEST");
-
-    assert!(
-        screen.tabs.get(&1).unwrap().are_floating_panes_visible(),
-        "the floating surface of the host tab is untouched"
-    );
-    assert_eq!(
-        screen.get_active_pane_id(&1),
-        Some(PaneId::Terminal(3)),
-        "host client keeps its floating focus"
-    );
-}
-
-#[test]
 fn attaching_terminal_client_follows_the_host_tab() {
     let size = Size {
         cols: 121,
@@ -13152,10 +12008,20 @@ fn attaching_terminal_client_follows_the_host_tab() {
         .tabs
         .get_mut(&1)
         .unwrap()
-        .new_floating_pane(PaneId::Terminal(3), None, None, false, true, None, None)
+        .new_floating_pane(
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
+            false,
+            true,
+            None,
+        )
         .unwrap();
 
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     assert_eq!(
         screen.active_tab_ids.get(&2),
@@ -13169,7 +12035,7 @@ fn attaching_terminal_client_follows_the_host_tab() {
 }
 
 #[test]
-fn attaching_web_watcher_follows_the_host_tab() {
+fn attaching_watcher_follows_the_host_tab() {
     let size = Size {
         cols: 121,
         rows: 20,
@@ -13179,7 +12045,7 @@ fn attaching_web_watcher_follows_the_host_tab() {
     new_tab(&mut screen, 2, 1);
 
     screen.add_watcher_client(2).expect("TEST");
-    screen.add_client(2, true).expect("TEST");
+    screen.add_client(2).expect("TEST");
 
     assert_eq!(
         screen.active_tab_ids.get(&2),
@@ -13193,9 +12059,12 @@ pub fn keep_scroll_position_when_exiting_scroll_mode() {
     // Regression: leaving Scroll mode must not snap the pane back to the bottom.
     let size = Size { cols: 80, rows: 10 };
     let client_id = 10; // fake client id should not appear in the screen's state
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let session_metadata = mock_screen.clone_session_metadata();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -13264,9 +12133,12 @@ pub fn focusing_a_scrolled_pane_enters_scroll_mode_with_locked_default() {
 // a desync where the status line flips but keys still resolve in the old mode. See #638.
 fn assert_focus_change_syncs_scroll_mode(default_mode: InputMode) {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.config.options.default_mode = Some(default_mode);
     // Drive the connected client: focus and mode both hang off it.
@@ -13381,9 +12253,12 @@ pub fn focusing_a_scrolled_pane_with_the_mouse_enters_scroll_mode() {
     // Same sync as the keyboard path, but the focus change comes from a mouse click. Any
     // mouse action that moves focus must sync the mode too. See #638.
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let session_metadata = mock_screen.clone_session_metadata();
@@ -13506,9 +12381,12 @@ fn fill_and_scroll_focused_pane(
 #[test]
 pub fn toggling_floating_panes_syncs_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let session_metadata = mock_screen.clone_session_metadata();
@@ -13566,9 +12444,12 @@ pub fn toggling_floating_panes_syncs_scroll_mode() {
 #[test]
 pub fn switching_tabs_syncs_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let session_metadata = mock_screen.clone_session_metadata();
@@ -13600,7 +12481,7 @@ pub fn switching_tabs_syncs_scroll_mode() {
         None,
         false,
         true,
-        (client_id, false),
+        client_id,
         None,
     ));
     let _ = mock_screen.to_screen.send(ScreenInstruction::ApplyLayout(
@@ -13611,7 +12492,7 @@ pub fn switching_tabs_syncs_scroll_mode() {
         HashMap::new(),
         1,
         true,
-        (client_id, false),
+        client_id,
         None,
         None,
     ));
@@ -13654,9 +12535,12 @@ pub fn switching_tabs_syncs_scroll_mode() {
 #[test]
 pub fn closing_focused_pane_syncs_scroll_mode_on_fallback_pane() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.drop_all_pty_messages();
     let client_id = mock_screen.main_client_id;
@@ -13705,9 +12589,12 @@ pub fn closing_focused_pane_syncs_scroll_mode_on_fallback_pane() {
 #[test]
 pub fn focus_pane_with_id_syncs_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let session_metadata = mock_screen.clone_session_metadata();
@@ -13759,9 +12646,12 @@ pub fn focus_pane_with_id_syncs_scroll_mode() {
 #[test]
 pub fn scrolling_syncs_scroll_mode_for_a_client_that_never_changed_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.config.options.default_mode = Some(InputMode::Locked);
     let client_id = mock_screen.main_client_id;
@@ -13803,9 +12693,12 @@ pub fn scrolling_syncs_scroll_mode_for_a_client_that_never_changed_mode() {
 #[test]
 pub fn scrolling_the_focused_pane_syncs_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let session_metadata = mock_screen.clone_session_metadata();
@@ -13871,9 +12764,12 @@ pub fn scrolling_the_focused_pane_syncs_scroll_mode() {
 #[test]
 pub fn scrolling_the_focused_pane_with_the_mouse_syncs_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -13919,9 +12815,12 @@ pub fn scrolling_the_focused_pane_with_the_mouse_syncs_scroll_mode() {
 #[test]
 pub fn scrolling_does_not_sync_scroll_mode_when_disabled_in_the_config() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.config.options.scroll_mode_sync = Some(false);
     let client_id = mock_screen.main_client_id;
@@ -14002,9 +12901,12 @@ pub fn scrolling_does_not_sync_scroll_mode_when_disabled_in_the_config() {
 #[test]
 pub fn scrolling_an_unfocused_pane_does_not_sync_scroll_mode() {
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     let client_id = mock_screen.main_client_id;
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -14146,7 +13048,7 @@ fn host_focus_loss_is_withheld_while_another_client_is_still_focused() {
         create_new_screen_with_capture(size, true, true, true, true);
     new_tab(&mut screen, 1, 0);
     screen.set_client_size(second_client_id, size);
-    screen.add_client(second_client_id, false).unwrap();
+    screen.add_client(second_client_id).unwrap();
     subscribe_pane_to_focus_events(&mut screen, first_client_id, 1);
     tty_stdin_bytes.lock().unwrap().clear();
 
@@ -14192,7 +13094,7 @@ fn host_focus_changes_of_clients_on_different_panes_are_independent() {
         create_new_screen_with_capture(size, true, true, true, false);
     new_tab(&mut screen, 1, 0);
     screen.set_client_size(second_client_id, size);
-    screen.add_client(second_client_id, false).unwrap();
+    screen.add_client(second_client_id).unwrap();
     {
         let active_tab = screen.get_active_tab_mut(first_client_id).unwrap();
         active_tab
@@ -14459,7 +13361,7 @@ fn each_client_is_spoken_to_in_the_protocol_of_its_own_host() {
         create_new_screen_with_capture(size, true, true, true, true);
     new_tab(&mut screen, 1, 0);
     screen.set_client_size(2, size);
-    screen.add_client(2, false).unwrap();
+    screen.add_client(2).unwrap();
     screen.set_client_host_terminal_env(1, kitty_env());
     screen.set_client_host_terminal_env(2, BTreeMap::new());
     while server_receiver.try_recv().is_ok() {}
@@ -14518,7 +13420,7 @@ fn a_departing_client_leaves_no_host_state_behind() {
         create_new_screen_with_capture(size, true, true, true, true);
     new_tab(&mut screen, 1, 0);
     screen.set_client_size(2, size);
-    screen.add_client(2, false).unwrap();
+    screen.add_client(2).unwrap();
     screen.set_client_host_terminal_env(2, kitty_env());
     screen.host_terminal_focus_changed(2, false);
     assert!(screen.client_host_focused.contains_key(&2));
@@ -14828,7 +13730,7 @@ fn clients_focused_on_different_panes_are_forwarded_their_own_osc_7() {
     };
     let (mut screen, server_receiver) = screen_with_two_panes_for_osc7(false);
     screen.set_client_size(2, size);
-    screen.add_client(2, false).unwrap();
+    screen.add_client(2).unwrap();
     screen
         .get_active_tab_mut(2)
         .unwrap()
@@ -14860,7 +13762,7 @@ fn a_departing_client_leaves_no_osc_7_state_behind() {
     };
     let (mut screen, server_receiver) = screen_with_one_pane_for_osc7();
     screen.set_client_size(2, size);
-    screen.add_client(2, false).unwrap();
+    screen.add_client(2).unwrap();
 
     emit_osc7_from_pane(&mut screen, 1, 1, "file://host/tmp");
     render_and_collect_osc7(&mut screen, &server_receiver);
@@ -15652,7 +14554,7 @@ fn client_mode_and_keybinds_entries_are_removed_on_disconnect() {
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.change_mode(InputMode::Tab, None, 1).expect("TEST");
     screen.change_mode(InputMode::Pane, None, 2).expect("TEST");
     assert!(screen.mode_info.contains_key(&2));
@@ -15678,7 +14580,7 @@ fn reconfiguring_one_client_keybinds_does_not_affect_another() {
     };
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     let original = keybinds_with_quit_on('a');
     screen.update_keybinds(original.clone(), 1);
     screen.update_keybinds(original.clone(), 2);
@@ -15716,7 +14618,7 @@ fn per_client_modes_are_kept_across_tabs() {
     let mut screen = create_new_screen(size, true, true);
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen
         .change_mode(InputMode::Normal, None, 2)
         .expect("TEST");
@@ -15760,9 +14662,12 @@ pub fn moving_focus_into_a_tab_whose_focused_pane_was_hidden_in_a_stack_list_doe
         .get_mut(&0)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             false,
             NewPanePlacement::Stacked {
@@ -15770,7 +14675,6 @@ pub fn moving_focus_into_a_tab_whose_focused_pane_was_hidden_in_a_stack_list_doe
                 borderless: None,
                 border_style: None,
             },
-            None,
             None,
         )
         .unwrap();
@@ -15956,13 +14860,15 @@ pub fn replacing_a_suppressed_pane_with_a_pane_from_another_tab_returns_it_to_it
         .get_mut(&0)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             true,
             false,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16068,20 +14974,22 @@ pub fn moving_a_plugin_to_the_tab_of_a_client_without_a_tab_keeps_the_plugin() {
     new_tab(&mut screen, 1, 0);
     new_tab(&mut screen, 2, 1);
     let run_plugin =
-        RunPluginOrAlias::from_url("file:/path/to/fake/plugin", &None, None, None).unwrap();
+        RunPluginOrAlias::from_url("zellij:fixture-plugin-for-tests", &None, None, None).unwrap();
     screen
         .tabs
         .get_mut(&1)
         .unwrap()
         .new_pane(
-            PaneId::Plugin(5),
-            None,
-            Some(zellij_utils::input::layout::Run::Plugin(run_plugin.clone())),
+            crate::tab::PaneCreation {
+                pid: PaneId::Plugin(5),
+                initial_pane_title: None,
+                invoked_with: Some(zellij_utils::input::layout::Run::Plugin(run_plugin.clone())),
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
             Some(1),
-            None,
         )
         .unwrap();
     assert!(screen.has_pane_with_pid(&PaneId::Plugin(5)));
@@ -16118,13 +15026,15 @@ pub fn breaking_panes_to_a_tab_index_uses_the_tab_position_not_the_tab_id() {
         .get_mut(&1)
         .unwrap()
         .new_pane(
-            pane_to_move,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: pane_to_move,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16170,13 +15080,15 @@ pub fn breaking_panes_to_a_tab_id_still_uses_the_tab_id() {
         .get_mut(&1)
         .unwrap()
         .new_pane(
-            pane_to_move,
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: pane_to_move,
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16209,13 +15121,15 @@ pub fn breaking_panes_to_a_tab_position_that_does_not_exist_leaves_them_in_place
         .get_mut(&2)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16249,13 +15163,15 @@ pub fn breaking_panes_to_a_tab_id_that_does_not_exist_leaves_them_in_place() {
         .get_mut(&1)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16618,13 +15534,15 @@ pub fn pane_from_another_floating_layer_returns_to_floating_when_replace_fails()
         .get_mut(&0)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(3),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(3),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             true,
             false,
             NewPanePlacement::default(),
-            None,
             None,
         )
         .unwrap();
@@ -16633,14 +15551,16 @@ pub fn pane_from_another_floating_layer_returns_to_floating_when_replace_fails()
         .get_mut(&1)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(4),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(4),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             true,
             NewPanePlacement::Floating(None),
             Some(1),
-            None,
         )
         .unwrap();
     screen.replace_pane_with_existing_pane(PaneId::Terminal(3), PaneId::Terminal(4), true, None);
@@ -16660,14 +15580,16 @@ pub fn returning_a_pane_to_a_missing_tab_places_it_in_another_tab() {
     new_tab(&mut screen, 2, 1);
     let tab = screen.tabs.get_mut(&1).unwrap();
     tab.new_pane(
-        PaneId::Terminal(4),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(4),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     let pane = tab.extract_pane(PaneId::Terminal(4), true).unwrap();
@@ -16829,8 +15751,7 @@ pub fn apply_layout_reports_a_pane_that_exists() {
         cols: 121,
         rows: 20,
     };
-    let unused_plugin =
-        RunPluginOrAlias::from_url("file:/path/to/unused/plugin", &None, None, None).unwrap();
+    let unused_plugin = RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap();
     let result = send_instructions_and_collect(
         size,
         true,
@@ -16845,7 +15766,7 @@ pub fn apply_layout_reports_a_pane_that_exists() {
                 None,
                 false,
                 false,
-                (1, false),
+                1,
                 None,
             ));
         },
@@ -16860,7 +15781,7 @@ pub fn apply_layout_reports_a_pane_that_exists() {
                 plugin_ids,
                 1,
                 false,
-                (1, false),
+                1,
                 Some(completion),
                 None,
             )
@@ -16887,14 +15808,16 @@ pub fn a_pane_that_fails_to_render_does_not_stop_the_screen_from_rendering() {
     new_tab(&mut screen, 2, 1);
     let tab = screen.tabs.get_mut(&1).unwrap();
     tab.new_pane(
-        PaneId::Terminal(3),
-        None,
-        None,
+        crate::tab::PaneCreation {
+            pid: PaneId::Terminal(3),
+            initial_pane_title: None,
+            invoked_with: None,
+            blocking_notification: None,
+        },
         false,
         true,
         NewPanePlacement::Floating(None),
         Some(1),
-        None,
     )
     .unwrap();
     let pane = tab.extract_pane(PaneId::Terminal(3), true).unwrap();
@@ -16936,14 +15859,16 @@ pub fn applying_a_layout_to_a_missing_tab_closes_each_terminal_once() {
     let (blocking_completion, mut blocking_receiver) = completion_and_receiver();
     screen
         .apply_layout(
-            TiledPaneLayout::default(),
-            vec![],
-            vec![(7, None), (8, None)],
-            vec![(9, None)],
-            HashMap::new(),
+            crate::tab::LayoutApplication {
+                layout: TiledPaneLayout::default(),
+                floating_panes_layout: vec![],
+                new_terminal_ids: vec![(7, None), (8, None)],
+                new_floating_terminal_ids: vec![(9, None)],
+                new_plugin_ids: HashMap::new(),
+            },
             99,
             false,
-            (1, false),
+            1,
             Some((7, blocking_completion)),
         )
         .unwrap();
@@ -17045,14 +15970,17 @@ fn a_popup_whose_plugin_fails_is_closed_and_unloaded() {
     screen
         .add_popup(
             42,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+            },
             crate::tab::PopupBehavior::prompt(),
-            20,
-            5,
-            None,
         )
         .unwrap();
     assert!(screen
@@ -17101,14 +16029,17 @@ fn a_click_outside_a_popup_that_closes_on_outside_click_unloads_it() {
         screen
             .add_popup(
                 plugin_id,
-                client_id,
-                tab_id,
+                crate::screen::popups::PopupTarget {
+                    client_id,
+                    tab_id,
+                    anchor_pane: None,
+                },
                 run_plugin_or_alias.clone(),
-                crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                crate::tab::PopupGeometry {
+                    placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                    size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+                },
                 behavior,
-                20,
-                5,
-                None,
             )
             .unwrap();
         screen.reveal_popup(plugin_id).unwrap();
@@ -17165,27 +16096,33 @@ fn closing_the_pane_a_popup_belongs_to_closes_the_popup() {
     screen
         .add_popup(
             42,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: Some(PaneId::Terminal(2)),
+            },
             run_plugin_or_alias.clone(),
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+            },
             crate::tab::PopupBehavior::prompt(),
-            20,
-            5,
-            Some(PaneId::Terminal(2)),
         )
         .unwrap();
     screen
         .add_popup(
             43,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: Some(PaneId::Terminal(1)),
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+            },
             crate::tab::PopupBehavior::prompt(),
-            20,
-            5,
-            Some(PaneId::Terminal(1)),
         )
         .unwrap();
     assert!(!screen.close_popups_with_missing_anchor());
@@ -17223,27 +16160,35 @@ fn closing_the_top_popup_from_a_key_leaves_information_popups_open() {
     screen
         .add_popup(
             50,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias.clone(),
-            crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::TopRight,
+                ),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 3 },
+            },
             crate::tab::PopupBehavior::info(),
-            20,
-            3,
-            None,
         )
         .unwrap();
     screen
         .add_popup(
             42,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+            },
             crate::tab::PopupBehavior::prompt(),
-            20,
-            5,
-            None,
         )
         .unwrap();
     let key = zellij_utils::data::KeyWithModifier::new(zellij_utils::data::BareKey::Char('a'));
@@ -17303,14 +16248,17 @@ fn switching_tabs_moves_information_popups_along_and_closes_focused_ones() {
         screen
             .add_popup(
                 plugin_id,
-                client_id,
-                first_tab_id,
+                crate::screen::popups::PopupTarget {
+                    client_id,
+                    tab_id: first_tab_id,
+                    anchor_pane: None,
+                },
                 run_plugin_or_alias.clone(),
-                placement,
+                crate::tab::PopupGeometry {
+                    placement,
+                    size: zellij_utils::pane_size::Size { cols: 20, rows: 3 },
+                },
                 behavior,
-                20,
-                3,
-                None,
             )
             .unwrap();
     }
@@ -17354,14 +16302,19 @@ fn switching_tabs_moves_a_popup_asking_for_permissions_along_with_its_focus() {
     screen
         .add_popup(
             50,
-            client_id,
-            first_tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id: first_tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::TopRight,
+                ),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 3 },
+            },
             crate::tab::PopupBehavior::info(),
-            20,
-            3,
-            None,
         )
         .unwrap();
     screen
@@ -17626,9 +16579,12 @@ fn a_plugin_prompt_without_a_visible_caller_pane_opens_over_the_focused_pane() {
         Some(PaneId::Plugin(77)),
         RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap(),
         None,
-        true,
-        false,
-        zellij_utils::data::OutsideClick::Block,
+        crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
     );
     let (client_id, behavior, anchor_pane, caller_args) = loaded_prompt_popup(&plugin_receiver);
     assert_eq!(client_id, 1);
@@ -17654,9 +16610,12 @@ fn a_plugin_prompt_honours_an_explicit_pane_and_a_notice_takes_no_anchor() {
         Some(zellij_utils::prompt::PromptPlacement::Pane(
             focused_pane.into(),
         )),
-        true,
-        false,
-        zellij_utils::data::OutsideClick::Block,
+        crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
     );
     let (_, _, anchor_pane, caller_args) = loaded_prompt_popup(&plugin_receiver);
     assert_eq!(anchor_pane, Some(focused_pane));
@@ -17673,9 +16632,12 @@ fn a_plugin_prompt_honours_an_explicit_pane_and_a_notice_takes_no_anchor() {
         Some(zellij_utils::prompt::PromptPlacement::Corner(
             zellij_utils::data::PopupCorner::TopRight,
         )),
-        false,
-        false,
-        zellij_utils::data::OutsideClick::Block,
+        crate::tab::PopupBehavior {
+            focused: false,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
     );
     let (_, behavior, anchor_pane, _) = loaded_prompt_popup(&plugin_receiver);
     assert_eq!(behavior, crate::tab::PopupBehavior::info());
@@ -17694,14 +16656,19 @@ fn a_popup_asking_for_permissions_reports_its_focus_to_the_server() {
     screen
         .add_popup(
             42,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::TopRight,
+                ),
+                size: zellij_utils::pane_size::Size { cols: 40, rows: 6 },
+            },
             crate::tab::PopupBehavior::info(),
-            40,
-            6,
-            None,
         )
         .unwrap();
     let focus_reports = || -> Vec<bool> {
@@ -17759,10 +16726,12 @@ fn plugin_popups_take_key_capture_and_outside_click_from_their_options() {
             9,
             1,
             run_plugin_or_alias.clone(),
-            2,
-            2,
-            30,
-            8,
+            zellij_utils::pane_size::Viewport {
+                y: 2,
+                x: 2,
+                cols: 30,
+                rows: 8,
+            },
             options,
         );
         let loaded: Vec<PopupBehavior> = plugin_receiver
@@ -17791,14 +16760,17 @@ fn changing_a_popups_focus_keeps_its_key_capture_and_outside_click() {
     screen
         .add_popup(
             42,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::At(Position::new(3, 3)),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::At(Position::new(3, 3)),
+                size: zellij_utils::pane_size::Size { cols: 20, rows: 5 },
+            },
             behavior,
-            20,
-            5,
-            None,
         )
         .unwrap();
     screen.set_popup_focused(42, false);
@@ -17840,9 +16812,12 @@ fn pipe_and_prompt_popups_take_key_capture_and_outside_click_from_the_request() 
             run_plugin_or_alias.clone(),
             focused_pane,
             zellij_utils::data::PipePopupPlacement::Mouse,
-            true,
-            capture_all_keys,
-            outside_click,
+            crate::tab::PopupBehavior {
+                focused: true,
+                capture_all_keys,
+                outside_click,
+                menu: false,
+            },
         );
         screen.open_prompt_popup(
             prompt_caller(),
@@ -17850,9 +16825,12 @@ fn pipe_and_prompt_popups_take_key_capture_and_outside_click_from_the_request() 
             focused_pane,
             run_plugin_or_alias.clone(),
             None,
-            true,
-            capture_all_keys,
-            outside_click,
+            crate::tab::PopupBehavior {
+                focused: true,
+                capture_all_keys,
+                outside_click,
+                menu: false,
+            },
         );
         let loaded: Vec<PopupBehavior> = plugin_receiver
             .try_iter()
@@ -17874,9 +16852,12 @@ fn a_plugin_prompt_for_a_user_who_is_not_attached_fails() {
         None,
         RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap(),
         None,
-        true,
-        false,
-        zellij_utils::data::OutsideClick::Block,
+        crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
     );
     let failed = plugin_receiver.try_iter().any(|(instruction, _)| {
         matches!(
@@ -17903,9 +16884,12 @@ fn stack_orientation_toggles_survive_session_serialization() {
         .get_active_tab_mut(1)
         .unwrap()
         .new_pane(
-            PaneId::Terminal(2),
-            None,
-            None,
+            crate::tab::PaneCreation {
+                pid: PaneId::Terminal(2),
+                initial_pane_title: None,
+                invoked_with: None,
+                blocking_notification: None,
+            },
             false,
             false,
             NewPanePlacement::Stacked {
@@ -17913,7 +16897,6 @@ fn stack_orientation_toggles_survive_session_serialization() {
                 borderless: None,
                 border_style: None,
             },
-            None,
             None,
         )
         .unwrap();
@@ -18861,6 +17844,13 @@ fn a_watcher_resize_resets_delivery_and_repaints_at_the_new_size() {
         structured_client_with(&screen, WATCHER_CLIENT, |state| state.overlay.is_dirty()),
         "the undelivered update must be waiting in the overlay"
     );
+    let pending_sideband = structured_client_with(&screen, WATCHER_CLIENT, |state| {
+        state.overlay.sideband().to_vec()
+    });
+    assert!(
+        !pending_sideband.is_empty(),
+        "the pending update must include sideband to preserve across resize"
+    );
 
     let resized = Size { cols: 80, rows: 24 };
     screen.set_watcher_size(WATCHER_CLIENT, resized);
@@ -18884,14 +17874,25 @@ fn a_watcher_resize_resets_delivery_and_repaints_at_the_new_size() {
             "the repaint that follows a resize must be the frame in flight"
         );
         assert!(
-            !state.overlay.is_dirty(),
-            "a resize must discard the pending overlay"
+            !state.overlay.holds_screen_changes(),
+            "a resize must discard the pending screen changes"
+        );
+        assert_eq!(
+            state.overlay.sideband(),
+            pending_sideband,
+            "a resize must preserve the pending sideband"
         );
         assert_eq!(
             state.size, resized,
             "the record must carry the watcher's new viewport"
         );
     });
+    screen
+        .handle_render_frame_ack(WATCHER_CLIENT, after_resize.seq)
+        .expect("TEST");
+    let kept = delivered_frame(&server_receiver, WATCHER_CLIENT)
+        .expect("the retained sideband must follow the resize repaint");
+    assert_eq!(kept.sideband, pending_sideband);
 }
 
 #[test]
@@ -18958,19 +17959,24 @@ fn a_watcher_that_stops_acknowledging_is_repainted_in_full_after_the_deadline() 
         delivered_frame(&server_receiver, WATCHER_CLIENT).is_none(),
         "the delivery attempt that finds the deadline expired sends nothing itself"
     );
-    structured_client_with(&screen, WATCHER_CLIENT, |state| {
+    let pending_sideband = structured_client_with(&screen, WATCHER_CLIENT, |state| {
         assert_eq!(
             state.in_flight, None,
             "the abandoned frame must no longer be in flight"
         );
         assert!(
-            !state.overlay.is_dirty(),
-            "the pending overlay must be discarded"
+            !state.overlay.holds_screen_changes(),
+            "the pending screen changes must be discarded"
+        );
+        assert!(
+            !state.overlay.sideband().is_empty(),
+            "the abandoned update's sideband must be preserved"
         );
         assert!(
             state.force_full_repaint,
             "the watcher must be marked for a full repaint"
         );
+        state.overlay.sideband().to_vec()
     });
     assert!(
         screen
@@ -18999,6 +18005,12 @@ fn a_watcher_that_stops_acknowledging_is_repainted_in_full_after_the_deadline() 
         Some(recovery.seq),
         "delivery must continue normally after the repaint"
     );
+    screen
+        .handle_render_frame_ack(WATCHER_CLIENT, recovery.seq)
+        .expect("TEST");
+    let kept = delivered_frame(&server_receiver, WATCHER_CLIENT)
+        .expect("the retained sideband must follow the recovery repaint");
+    assert_eq!(kept.sideband, pending_sideband);
 }
 
 #[test]
@@ -19301,8 +18313,8 @@ mod close_dialogue {
     #[test]
     fn the_quit_choice_says_how_many_other_clients_it_disconnects() {
         let mut h = harness();
-        h.screen.add_client(2, false).unwrap();
-        h.screen.add_client(3, false).unwrap();
+        h.screen.add_client(2).unwrap();
+        h.screen.add_client(3).unwrap();
         h.screen.confirm_quit(1);
         let asked = asked(&h.plugin_receiver);
         assert_eq!(
@@ -19649,7 +18661,7 @@ fn two_clients_with_different_frame_histories_each_get_their_own_scroll_hints() 
         rows: 20,
     };
     let (mut screen, _tty, server_receiver) = structured_screen_with_client(size, 1);
-    screen.add_client(2, false).expect("TEST");
+    screen.add_client(2).expect("TEST");
     screen.set_client_size(2, size);
     screen.update_structured_render_support(2, true);
     fill_active_pane(&mut screen, 1, 0..80);
@@ -19829,14 +18841,19 @@ fn screen_with_session_card(
     screen
         .add_popup(
             plugin_id,
-            client_id,
-            tab_id,
+            crate::screen::popups::PopupTarget {
+                client_id,
+                tab_id,
+                anchor_pane: None,
+            },
             run_plugin_or_alias,
-            crate::tab::PopupPlacement::Corner(zellij_utils::data::PopupCorner::TopRight),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::TopRight,
+                ),
+                size: zellij_utils::pane_size::Size { cols: 40, rows: 6 },
+            },
             crate::tab::PopupBehavior::info(),
-            40,
-            6,
-            None,
         )
         .unwrap();
     (screen, plugin_receiver)
@@ -20499,7 +19516,7 @@ mod session_rename {
             .senders
             .replace_to_plugin(SenderWithContext::new(to_plugin));
         new_tab(&mut screen, 1, 0);
-        screen.add_client(2, false).expect("TEST");
+        screen.add_client(2).expect("TEST");
         while plugin_receiver.try_recv().is_ok() {}
         Harness {
             screen,
@@ -21038,7 +20055,7 @@ fn events_mode_change_is_reported_without_a_full_snapshot() {
     let (mut screen, messages) = create_new_screen_with_message_capture(size);
     new_tab(&mut screen, 1, 0);
     if !screen.connected_clients.borrow().contains_key(&1) {
-        screen.add_client(1, false).unwrap();
+        screen.add_client(1).unwrap();
     }
     screen.subscribe_to_events(100, events_filter(false));
 
@@ -21085,11 +20102,14 @@ fn run_with_event_listener(
     };
     let mut mock_screen = MockScreen::new(size);
     mock_screen.drop_all_pty_messages();
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = (0..pane_count)
-        .map(|_| TiledPaneLayout::default())
-        .collect();
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: (0..pane_count)
+            .map(|_| TiledPaneLayout::default())
+            .collect(),
+        ..TiledPaneLayout::default()
+    };
+
     let received_background_jobs = mock_screen.received_background_jobs.clone();
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
     let server_receiver = mock_screen.server_receiver.take().unwrap();
@@ -21410,9 +20430,12 @@ fn diagnostics_forwarded_for(
 ) {
     use crate::diagnostics::DiagnosticsReplyTo;
     let size = Size { cols: 80, rows: 10 };
-    let mut initial_layout = TiledPaneLayout::default();
-    initial_layout.children_split_direction = SplitDirection::Vertical;
-    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let initial_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), TiledPaneLayout::default()],
+        ..TiledPaneLayout::default()
+    };
+
     let mut mock_screen = MockScreen::new(size);
     mock_screen.new_tab(TiledPaneLayout::default());
     let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
@@ -21581,4 +20604,839 @@ pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
         .collect();
     assert_eq!(names.first(), Some(&"screen"));
     assert!(names.contains(&"plugin"), "{names:?}");
+}
+
+fn contextual_help_run(
+    client_id: ClientId,
+    mode: InputMode,
+    tab_position: usize,
+) -> RunPluginOrAlias {
+    let configuration = BTreeMap::from([
+        ("role".to_string(), "contextual-help".to_string()),
+        ("owner_client".to_string(), client_id.to_string()),
+        ("origin_mode".to_string(), format!("{mode:?}")),
+        ("origin_tab".to_string(), tab_position.to_string()),
+        ("visit_token".to_string(), "1".to_string()),
+    ]);
+    RunPluginOrAlias::from_url("zellij:bars", &Some(configuration), None, None).unwrap()
+}
+
+#[test]
+fn contextual_help_click_revalidates_the_whole_current_binding_and_owner() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let client = 1;
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (to_plugin, _plugin_receiver): ChannelWithContext<PluginInstruction> =
+        channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(to_plugin));
+    new_tab(&mut screen, client, 0);
+    let tab = screen.get_active_tab(client).unwrap();
+    let tab_id = tab.id;
+    let position = tab.position;
+    let mode = screen.current_mode_for_client(client).0;
+    let key = KeyWithModifier::new(BareKey::Char('x'));
+    let actions = vec![
+        Action::Copy,
+        Action::SwitchToMode {
+            input_mode: InputMode::Normal,
+        },
+    ];
+    screen.default_keybinds = Arc::new(vec![(mode, vec![(key.clone(), actions.clone())])]);
+    screen
+        .client_keybinds
+        .insert(client, screen.default_keybinds.clone());
+    screen
+        .add_popup(
+            4321,
+            crate::screen::popups::PopupTarget {
+                client_id: client,
+                tab_id,
+                anchor_pane: None,
+            },
+            contextual_help_run(client, mode, position),
+            crate::tab::PopupGeometry {
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::BottomRight,
+                ),
+                size: zellij_utils::pane_size::Size { cols: 30, rows: 8 },
+            },
+            crate::tab::PopupBehavior::info(),
+        )
+        .unwrap();
+    let mut binding = ContextualHelpBinding { mode, key, actions };
+    assert!(
+        screen.contextual_help_actions(4321, client, &binding)
+            == Some((binding.actions.clone(), InputMode::Normal)),
+        "a current binding from the active own popup must be executable"
+    );
+    assert!(screen
+        .contextual_help_actions(4321, client + 1, &binding)
+        .is_none());
+    assert!(screen
+        .contextual_help_actions(9999, client, &binding)
+        .is_none());
+    binding.actions.pop();
+    assert!(
+        screen
+            .contextual_help_actions(4321, client, &binding)
+            .is_none(),
+        "different tails must not execute"
+    );
+    binding.actions.push(Action::SwitchToMode {
+        input_mode: InputMode::Normal,
+    });
+    binding.mode = InputMode::Resize;
+    assert!(screen
+        .contextual_help_actions(4321, client, &binding)
+        .is_none());
+    binding.mode = mode;
+    screen.client_keybinds.insert(client, Arc::new(vec![]));
+    assert!(
+        screen
+            .contextual_help_actions(4321, client, &binding)
+            .is_none(),
+        "removed bindings must not execute"
+    );
+}
+
+#[test]
+fn contextual_help_popup_rejects_wrong_origin_mode_or_tab() {
+    let client = 1;
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (to_plugin, _plugin_receiver): ChannelWithContext<PluginInstruction> =
+        channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(to_plugin));
+    new_tab(&mut screen, client, 0);
+    let tab = screen.get_active_tab(client).unwrap();
+    let tab_id = tab.id;
+    let position = tab.position;
+    for (id, run) in [
+        (
+            4322,
+            contextual_help_run(client, InputMode::Resize, position),
+        ),
+        (
+            4323,
+            contextual_help_run(client, InputMode::Normal, position + 1),
+        ),
+        (
+            4324,
+            contextual_help_run(client + 1, InputMode::Normal, position),
+        ),
+    ] {
+        screen
+            .add_popup(
+                id,
+                crate::screen::popups::PopupTarget {
+                    client_id: client,
+                    tab_id,
+                    anchor_pane: None,
+                },
+                run,
+                crate::tab::PopupGeometry {
+                    placement: crate::tab::PopupPlacement::Corner(
+                        zellij_utils::data::PopupCorner::BottomRight,
+                    ),
+                    size: zellij_utils::pane_size::Size { cols: 30, rows: 8 },
+                },
+                crate::tab::PopupBehavior::info(),
+            )
+            .unwrap();
+        assert!(
+            !screen
+                .get_active_tab(client)
+                .unwrap()
+                .popup_plugin_ids_for_client(client)
+                .contains(&id),
+            "stale contextual popup must not be created or retargeted"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_precreation_close_is_honored_by_the_screen_loop() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    for close_before_creation in [true, false] {
+        let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+        mock.config = Config::from_kdl(
+            r#"keybinds clear-defaults=true {
+            normal { bind "x" { Copy; SwitchToMode "Normal"; }; }
+        }"#,
+            Some(mock.config.clone()),
+        )
+        .unwrap();
+        let screen_thread = mock.run(None, vec![]);
+        let popup_id = 4325;
+        let close = ScreenInstruction::ClosePane(PaneId::Plugin(popup_id), None, None, None);
+        if close_before_creation {
+            mock.to_screen.send(close.clone()).unwrap();
+        }
+        mock.to_screen
+            .send(ScreenInstruction::AddPopup {
+                plugin_id: popup_id,
+                client_id: 1,
+                tab_id: 0,
+                run_plugin_or_alias: contextual_help_run(1, InputMode::Normal, 0),
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::BottomRight,
+                ),
+                behavior: crate::tab::PopupBehavior::info(),
+                width: 30,
+                height: 8,
+                anchor_pane: None,
+            })
+            .unwrap();
+        if !close_before_creation {
+            mock.to_screen.send(close).unwrap();
+        }
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        mock.to_screen
+            .send(ScreenInstruction::ResolveContextualHelpBinding {
+                popup_id,
+                client_id: 1,
+                binding: ContextualHelpBinding {
+                    mode: InputMode::Normal,
+                    key: KeyWithModifier::new(BareKey::Char('x')),
+                    actions: vec![
+                        Action::Copy,
+                        Action::SwitchToMode {
+                            input_mode: InputMode::Normal,
+                        },
+                    ],
+                },
+                response,
+            })
+            .unwrap();
+        let actions = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("screen processed the ordered requests");
+        mock.teardown(vec![screen_thread]);
+        assert!(
+            actions.is_none(),
+            "closed contextual help must not appear even when close precedes AddPopup"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_enabled_on_a_hidden_compact_bar_prevents_a_second_native_overlay() {
+    use zellij_utils::input::layout::SplitSize;
+    for enabled in [false, true] {
+        let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+        let (to_plugin, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+        screen
+            .bus
+            .senders
+            .replace_to_plugin(SenderWithContext::new(to_plugin));
+        let configuration = BTreeMap::from([
+            ("role".into(), "compact-bar".into()),
+            ("contextual_help".into(), enabled.to_string()),
+        ]);
+        let bar =
+            RunPluginOrAlias::from_url("zellij:bars", &Some(configuration), None, None).unwrap();
+        let layout = TiledPaneLayout {
+            children: vec![
+                TiledPaneLayout {
+                    run: Some(Run::Plugin(bar.clone())),
+                    split_size: Some(SplitSize::Fixed(1)),
+                    borderless: Some(true),
+                    ..Default::default()
+                },
+                TiledPaneLayout::default(),
+            ],
+            ..Default::default()
+        };
+        screen.new_tab(0, (vec![], vec![]), None, Some(1)).unwrap();
+        screen
+            .apply_layout(
+                crate::tab::LayoutApplication {
+                    layout,
+                    floating_panes_layout: vec![],
+                    new_terminal_ids: vec![(1, None)],
+                    new_floating_terminal_ids: vec![],
+                    new_plugin_ids: HashMap::from([(bar, vec![55])]),
+                },
+                0,
+                true,
+                1,
+                None,
+            )
+            .unwrap();
+        screen.mode_info.insert(
+            1,
+            ModeInfo {
+                mode: InputMode::Tmux,
+                base_mode: Some(InputMode::Normal),
+                ..Default::default()
+            },
+        );
+        screen.hide_bars(&[], 1);
+        let native_popup_requested =
+            receiver
+                .try_iter()
+                .any(|(instruction, _)| match instruction {
+                    PluginInstruction::LoadPopup {
+                        run_plugin_or_alias,
+                        ..
+                    } => super::hidden_bars::is_mode_hints_run(&Some(Run::Plugin(
+                        run_plugin_or_alias,
+                    ))),
+                    _ => false,
+                });
+        assert_eq!(
+            native_popup_requested, !enabled,
+            "only a disabled contextual feature should fall back to native hidden-bar hints"
+        );
+    }
+}
+
+#[test]
+fn contextual_help_size_requested_before_creation_is_used_on_the_first_frame() {
+    let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+    let receiver = mock.plugin_receiver.take().unwrap();
+    let screen_thread = mock.run(None, vec![]);
+    let popup_id = 4326;
+    mock.to_screen
+        .send(ScreenInstruction::BeginPopupCreation(popup_id))
+        .unwrap();
+    for (width, height) in [(40, 8), (66, 11)] {
+        mock.to_screen
+            .send(ScreenInstruction::SetPopupSize {
+                plugin_id: popup_id,
+                width,
+                height,
+            })
+            .unwrap();
+    }
+    mock.to_screen
+        .send(ScreenInstruction::AddPopup {
+            plugin_id: popup_id,
+            client_id: 1,
+            tab_id: 0,
+            run_plugin_or_alias: contextual_help_run(1, InputMode::Normal, 0),
+            placement: crate::tab::PopupPlacement::Corner(
+                zellij_utils::data::PopupCorner::BottomRight,
+            ),
+            behavior: crate::tab::PopupBehavior::info(),
+            width: 30,
+            height: 6,
+            anchor_pane: None,
+        })
+        .unwrap();
+    let (response_channel, barrier) = crossbeam::channel::bounded(1);
+    mock.to_screen
+        .send(ScreenInstruction::GetFocusedPaneInfo {
+            client_id: 1,
+            response_channel,
+        })
+        .unwrap();
+    barrier.recv_timeout(Duration::from_secs(5)).unwrap();
+    let sizes: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            PluginInstruction::Resize(id, cols, rows) if id == popup_id => Some((cols, rows)),
+            _ => None,
+        })
+        .collect();
+    mock.teardown(vec![screen_thread]);
+    assert!(
+        !sizes.is_empty(),
+        "the first render size must be sent to the plugin"
+    );
+    assert!(
+        sizes.iter().all(|size| *size == (66, 11)),
+        "the latest pre-creation size must be used before any popup frame is rendered"
+    );
+}
+
+fn contextual_retired_popup_pending_counts(reject_origin: bool) -> (usize, Vec<usize>) {
+    let mut mock = MockScreen::new(Size { cols: 80, rows: 24 });
+    let thread = mock.run(None, vec![]);
+    let count = |mock: &MockScreen| {
+        let (response, receiver) = crossbeam::channel::bounded(1);
+        mock.to_screen
+            .send(ScreenInstruction::InspectPendingPaneEvents(response))
+            .unwrap();
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap()
+    };
+    let baseline = count(&mock);
+    let mut counts = vec![];
+    for id in 4372..4375 {
+        mock.to_screen
+            .send(ScreenInstruction::BeginPopupCreation(id))
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::AddPopup {
+                plugin_id: id,
+                client_id: 1,
+                tab_id: 0,
+                run_plugin_or_alias: contextual_help_run(
+                    1,
+                    if reject_origin {
+                        InputMode::Resize
+                    } else {
+                        InputMode::Normal
+                    },
+                    0,
+                ),
+                placement: crate::tab::PopupPlacement::Corner(
+                    zellij_utils::data::PopupCorner::BottomRight,
+                ),
+                behavior: crate::tab::PopupBehavior::info(),
+                width: 30,
+                height: 6,
+                anchor_pane: None,
+            })
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::CloseContextualPopup(id))
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::SetPopupSize {
+                plugin_id: id,
+                width: 60,
+                height: 10,
+            })
+            .unwrap();
+        mock.to_screen
+            .send(ScreenInstruction::CloseContextualPopup(id))
+            .unwrap();
+        counts.push(count(&mock));
+    }
+    mock.teardown(vec![thread]);
+    (baseline, counts)
+}
+
+#[test]
+fn contextual_closed_popup_late_sizes_and_closes_leave_no_pending_state() {
+    let (baseline, counts) = contextual_retired_popup_pending_counts(false);
+    assert!(
+        counts.iter().all(|count| *count == baseline),
+        "retired popups must not accumulate pending state"
+    );
+}
+
+#[test]
+fn contextual_rejected_popup_late_sizes_and_closes_leave_no_pending_state() {
+    let (baseline, counts) = contextual_retired_popup_pending_counts(true);
+    assert!(
+        counts.iter().all(|count| *count == baseline),
+        "rejected popups must not accumulate pending state"
+    );
+}
+
+#[test]
+fn contextual_click_resolution_keeps_each_clients_authoritative_base_mode() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let (mut screen, _receiver) = screen_capturing_plugin_instructions();
+    let tab_id = screen.get_active_tab(1).unwrap().id;
+    let position = screen.get_active_tab(1).unwrap().position;
+    screen.active_tab_ids.insert(2, tab_id);
+    screen.set_client_size(2, Size { cols: 80, rows: 24 });
+    let key = KeyWithModifier::new(BareKey::Char('a'));
+    let actions = vec![Action::SwitchModeForAllClients {
+        input_mode: InputMode::Pane,
+    }];
+    screen.default_keybinds = Arc::new(vec![(
+        InputMode::Tmux,
+        vec![(key.clone(), actions.clone())],
+    )]);
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Tmux,
+        key,
+        actions: actions.clone(),
+    };
+    for (client, base) in [(1, InputMode::Normal), (2, InputMode::Locked)] {
+        screen.mode_info.insert(
+            client,
+            ModeInfo {
+                mode: InputMode::Tmux,
+                base_mode: Some(base),
+                ..Default::default()
+            },
+        );
+        screen
+            .client_keybinds
+            .insert(client, screen.default_keybinds.clone());
+        let popup = 4380 + client;
+        screen
+            .add_popup(
+                popup,
+                crate::screen::popups::PopupTarget {
+                    client_id: client,
+                    tab_id,
+                    anchor_pane: None,
+                },
+                contextual_help_run(client, InputMode::Tmux, position),
+                crate::tab::PopupGeometry {
+                    placement: crate::tab::PopupPlacement::Corner(
+                        zellij_utils::data::PopupCorner::BottomRight,
+                    ),
+                    size: zellij_utils::pane_size::Size { cols: 30, rows: 8 },
+                },
+                crate::tab::PopupBehavior::info(),
+            )
+            .unwrap();
+        assert!(
+            screen.contextual_help_actions(popup, client, &binding)
+                == Some((actions.clone(), base)),
+            "the shared plugin creator must not supply another client's base mode"
+        );
+    }
+}
+
+#[test]
+fn contextual_tab_switch_closes_its_popup_before_plugin_callbacks_and_keeps_other_info() {
+    use zellij_utils::data::{BareKey, ContextualHelpBinding, KeyWithModifier};
+    let (mut screen, receiver) = screen_capturing_plugin_instructions();
+    new_tab(&mut screen, 2, 1);
+    let tab = screen.get_active_tab(1).unwrap();
+    let (id, position) = (tab.id, tab.position);
+    let binding = ContextualHelpBinding {
+        mode: InputMode::Normal,
+        key: KeyWithModifier::new(BareKey::Char('x')),
+        actions: vec![Action::Copy],
+    };
+    screen.default_keybinds = Arc::new(vec![(
+        InputMode::Normal,
+        vec![(binding.key.clone(), binding.actions.clone())],
+    )]);
+    screen
+        .client_keybinds
+        .insert(1, screen.default_keybinds.clone());
+    for (popup, run) in [
+        (4390, contextual_help_run(1, InputMode::Normal, position)),
+        (
+            4391,
+            RunPluginOrAlias::from_url("zellij:prompt", &None, None, None).unwrap(),
+        ),
+    ] {
+        screen
+            .add_popup(
+                popup,
+                crate::screen::popups::PopupTarget {
+                    client_id: 1,
+                    tab_id: id,
+                    anchor_pane: None,
+                },
+                run,
+                crate::tab::PopupGeometry {
+                    placement: crate::tab::PopupPlacement::Corner(
+                        zellij_utils::data::PopupCorner::BottomRight,
+                    ),
+                    size: zellij_utils::pane_size::Size { cols: 30, rows: 6 },
+                },
+                crate::tab::PopupBehavior::info(),
+            )
+            .unwrap();
+    }
+    screen.switch_tab_prev(None, true, 1).unwrap();
+    let popups = screen
+        .get_active_tab(1)
+        .unwrap()
+        .popup_plugin_ids_for_client(1);
+    assert!(
+        !popups.contains(&4390),
+        "contextual help must not be adopted into another view before callbacks"
+    );
+    assert!(
+        popups.contains(&4391),
+        "other information popup lifecycle must be preserved"
+    );
+    assert!(screen.contextual_help_actions(4390, 1, &binding).is_none());
+    assert!(receiver
+        .try_iter()
+        .any(|(instruction, _)| matches!(instruction, PluginInstruction::Unload(4390))));
+}
+
+#[test]
+fn current_session_snapshot_stays_owned_and_fresh_when_advisory_scan_is_stale() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut first, _) = create_new_screen_with_message_capture(size);
+    let (mut second, _) = create_new_screen_with_message_capture(size);
+    first.session_id = "first-id".to_owned();
+    second.session_id = "second-id".to_owned();
+    assert!(first.current_session_info().is_none());
+    new_tab(&mut first, 1, 0);
+    new_tab(&mut second, 2, 0);
+    first.log_and_report_session_state().unwrap();
+    second.log_and_report_session_state().unwrap();
+    let stale = first.current_session_info().unwrap();
+    first.session_name = "renamed-live".to_owned();
+    first.log_and_report_session_state().unwrap();
+    let mut advisory = BTreeMap::new();
+    advisory.insert(first.session_name.clone(), stale);
+    advisory.insert(
+        second.session_name.clone(),
+        second.current_session_info().unwrap(),
+    );
+    first
+        .update_session_infos(advisory, BTreeMap::new(), None)
+        .unwrap();
+    let live = first.current_session_info().unwrap();
+    assert_eq!(live.name, "renamed-live");
+    assert_eq!(live.session_id.as_deref(), Some("first-id"));
+    assert_eq!(
+        second.current_session_info().unwrap().session_id.as_deref(),
+        Some("second-id")
+    );
+    first.session_id = "replacement-id".to_owned();
+    assert!(first.current_session_info().is_none());
+}
+
+#[test]
+fn global_rename_requests_nonfocused_hints_without_hidden_bars() {
+    for mode in [
+        InputMode::RenameTab,
+        InputMode::RenamePane,
+        InputMode::RenameSession,
+    ] {
+        let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+        new_tab(&mut screen, 1, 0);
+        let (sender, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+        screen
+            .bus
+            .senders
+            .replace_to_plugin(SenderWithContext::new(sender));
+        screen.mode_hints_when_bars_hidden = false;
+        screen
+            .change_mode(mode, Some(InputMode::Normal), 1)
+            .unwrap();
+        assert!(receiver.try_iter().any(|(instruction, _)| matches!(instruction,
+            PluginInstruction::LoadPopup { run_plugin_or_alias, client_id: 1, behavior, .. }
+            if !behavior.focused && !behavior.capture_all_keys
+                && super::hidden_bars::is_mode_hints_run(&Some(Run::Plugin(run_plugin_or_alias.clone())))
+        )), "{mode:?} needs an editing cue even with no bars or pane frames");
+    }
+}
+
+#[test]
+fn global_rename_hint_uses_exact_pane_and_editable_name_instead_of_shell_title() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen.rename_pane_targets.insert(1, PaneId::Terminal(1));
+    screen.mode_info.insert(
+        1,
+        ModeInfo {
+            mode: InputMode::RenamePane,
+            ..Default::default()
+        },
+    );
+    let pane = screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap();
+    pane.update_name("\0");
+    pane.handle_pty_bytes(b"\x1b]2;SHELL-FALLBACK\x07".to_vec());
+    assert_eq!(screen.get_active_pane_id(&1), Some(PaneId::Terminal(2)));
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename pane terminal_1: Enter name..."
+    );
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap()
+        .update_name("編集中");
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename pane terminal_1: 編集中"
+    );
+    screen.rename_pane_targets.insert(1, PaneId::Terminal(999));
+    assert!(
+        screen.rename_hint_for_client(1).is_none(),
+        "a vanished frozen target cannot retarget the focused pane"
+    );
+}
+
+#[test]
+fn global_rename_hint_uses_explicit_inactive_tab_and_never_retargets_a_missing_id() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen.tabs.get_mut(&0).unwrap().name.clear();
+    screen.rename_tab_targets.insert(1, 0);
+    screen.mode_info.insert(
+        1,
+        ModeInfo {
+            mode: InputMode::RenameTab,
+            ..Default::default()
+        },
+    );
+    assert_eq!(screen.get_active_tab(1).unwrap().id, 1);
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename tab #1 (id 0): Enter name..."
+    );
+    screen.tabs.get_mut(&0).unwrap().name = "文書".to_owned();
+    assert!(screen
+        .rename_hint_for_client(1)
+        .unwrap()
+        .text
+        .ends_with(": 文書"));
+    screen.rename_tab_targets.insert(1, 999);
+    assert!(screen.rename_hint_for_client(1).is_none());
+}
+
+#[test]
+fn global_rename_session_hint_keeps_authoritative_identity_and_client_specific_draft() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    new_tab(&mut screen, 1, 0);
+    screen.session_name = "actual-session".to_owned();
+    for (client, draft) in [(1, ""), (2, "新しい名前")] {
+        screen.mode_info.insert(
+            client,
+            ModeInfo {
+                mode: InputMode::RenameSession,
+                session_name: Some(draft.into()),
+                ..Default::default()
+            },
+        );
+        screen
+            .session_rename_drafts
+            .insert(client, draft.to_owned());
+    }
+    assert_eq!(
+        screen.rename_hint_for_client(1).unwrap().text,
+        "Rename session actual-session: Enter name..."
+    );
+    assert_eq!(
+        screen.rename_hint_for_client(2).unwrap().text,
+        "Rename session actual-session: 新しい名前"
+    );
+    assert_eq!(screen.session_name, "actual-session");
+    screen.mode_info.get_mut(&2).unwrap().mode = InputMode::Normal;
+    assert!(screen.rename_hint_for_client(2).is_none());
+}
+
+#[test]
+fn global_rename_hint_is_client_scoped_and_restores_the_single_held_hint_producer() {
+    let mut screen = create_new_screen(Size { cols: 80, rows: 24 }, true, true);
+    let (sender, receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(sender));
+    new_tab(&mut screen, 1, 0);
+    screen.active_tab_ids.insert(2, 0);
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .add_client(1, Some(ModeInfo::default()))
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .add_client(2, Some(ModeInfo::default()))
+        .unwrap();
+    screen.mode_info.insert(2, ModeInfo::default());
+    screen.tabs.get_mut(&0).unwrap().hold_pane(
+        PaneId::Terminal(1),
+        Some(0),
+        false,
+        RunCommand::default(),
+    );
+    screen.tabs.get_mut(&0).unwrap().clear_hint_text_cache();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let hints = |receiver: &Receiver<(PluginInstruction, ErrorContext)>| {
+        receiver
+            .try_iter()
+            .flat_map(|(instruction, _)| match instruction {
+                PluginInstruction::Update(events) => events,
+                _ => vec![],
+            })
+            .filter_map(|(_, client, event)| match event {
+                Event::HintText(text) => Some((client, text)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let initial = hints(&receiver);
+    let held = initial
+        .iter()
+        .find(|(client, _)| *client == Some(1))
+        .unwrap()
+        .1
+        .clone();
+    assert!(!held.is_empty());
+    screen
+        .change_mode(InputMode::RenamePane, Some(InputMode::Normal), 1)
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .get_pane_with_id_mut(PaneId::Terminal(1))
+        .unwrap()
+        .update_name("\0");
+    screen.update_mode_hints(1);
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let editing = hints(&receiver);
+    assert_eq!(editing.len(), 1);
+    assert_eq!(editing[0].0, Some(1));
+    assert_eq!(
+        editing[0].1.get(&0).unwrap().text,
+        "Rename pane terminal_1: Enter name..."
+    );
+    screen
+        .change_mode(InputMode::Normal, Some(InputMode::Normal), 1)
+        .unwrap();
+    screen
+        .tabs
+        .get_mut(&0)
+        .unwrap()
+        .emit_hint_text_if_changed()
+        .unwrap();
+    let restored = hints(&receiver);
+    assert_eq!(restored, vec![(Some(1), held)]);
+    assert!(!screen.mode_hints_requested.contains(&1));
+    assert!(screen.rename_hint_for_client(2).is_none());
+}
+
+// Check the CLI conversion and routing contract. Full screen effects have separate tests.
+fn routed_screen_instruction(action: CliAction) -> ScreenInstruction {
+    let mut screen = MockScreen::new(Size {
+        cols: 121,
+        rows: 20,
+    });
+    let metadata = screen.clone_session_metadata();
+    let receiver = screen.screen_receiver.take().unwrap();
+    // MockScreen queues its initial size before an action is dispatched.
+    for _ in receiver.try_iter() {}
+    let recorder = std::thread::spawn(move || {
+        let (instruction, _) = receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let captured = instruction.clone();
+        // Release the original completion token so route_action can return.
+        drop(instruction);
+        captured
+    });
+    send_cli_action_to_server(&metadata, action, 10);
+    let result = recorder.join();
+    screen.teardown(vec![]);
+    result.expect("the routing recorder must complete successfully")
 }

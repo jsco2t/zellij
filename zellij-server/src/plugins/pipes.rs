@@ -1,12 +1,11 @@
 use super::{PluginId, PluginInstruction};
+use crate::plugins::native_bridge::{apply_pending_popup_size, PluginRenderAsset};
 use crate::plugins::plugin_map::RunningPlugin;
-use crate::plugins::wasm_bridge::{apply_pending_popup_size, PluginRenderAsset};
-use crate::plugins::zellij_exports::{wasi_read_string, wasi_write_object};
 use std::collections::{HashMap, HashSet};
+use zellij_utils::components::Callback;
+use zellij_utils::data::{EventContext, RenderResponse};
 use zellij_utils::data::{PipeMessage, PipeSource};
-use zellij_utils::plugin_api::pipe_message::ProtobufPipeMessage;
 
-use prost::Message;
 use zellij_utils::errors::prelude::*;
 
 use crate::{thread_bus::ThreadSenders, ClientId};
@@ -147,9 +146,9 @@ impl PendingPipes {
         client_id: &ClientId,
     ) {
         if self.pipes.contains_key(pipe_id) {
-            self.pipes.get_mut(pipe_id).map(|pending_pipe_info| {
+            if let Some(pending_pipe_info) = self.pipes.get_mut(pipe_id) {
                 pending_pipe_info.add_processing_plugin(plugin_id, client_id)
-            });
+            };
         } else {
             self.pipes.insert(
                 pipe_id.to_owned(),
@@ -258,9 +257,8 @@ impl PendingPipeInfo {
         };
         self.currently_being_processed_by
             .remove(&(*plugin_id, *client_id));
-        let pipe_should_be_unblocked =
-            self.currently_being_processed_by.is_empty() && !self.is_explicitly_blocked;
-        pipe_should_be_unblocked
+
+        self.currently_being_processed_by.is_empty() && !self.is_explicitly_blocked
     }
     // returns true if this pipe should be unblocked
     pub fn unload_plugin(&mut self, plugin_id_to_unload: &PluginId) -> bool {
@@ -270,11 +268,7 @@ impl PendingPipeInfo {
             self.is_explicitly_blocked = false;
             self.blocked_by = None;
         }
-        if self.currently_being_processed_by.is_empty() && !self.is_explicitly_blocked {
-            true
-        } else {
-            false
-        }
+        self.currently_being_processed_by.is_empty() && !self.is_explicitly_blocked
     }
     // returns true if this pipe should be unblocked, having waited on one of
     // these
@@ -354,86 +348,37 @@ fn apply_pipe_message_to_plugin_inner(
     plugin_render_assets: &mut Vec<PluginRenderAsset>,
     senders: &ThreadSenders,
 ) -> Result<()> {
-    let instance = running_plugin.instance.clone();
-
-    let err_context = || format!("Failed to apply event to plugin {plugin_id}");
-    let protobuf_pipe_message: ProtobufPipeMessage = pipe_message
-        .clone()
-        .try_into()
-        .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?;
-    if running_plugin.built_against_0_45
-        && !zellij_utils::plugin_api::released_contract::pipe_message_decodable_by_0_45(
-            &protobuf_pipe_message,
-        )
-    {
+    if !running_plugin.lifetime.is_active() {
         return Ok(());
     }
-    match instance.get_typed_func::<(), i32>(&mut running_plugin.store, "pipe") {
-        Ok(pipe) => {
-            wasi_write_object(
-                running_plugin.store.data(),
-                &protobuf_pipe_message.encode_to_vec(),
-            )
-            .with_context(err_context)?;
-            let should_render = pipe
-                .call(&mut running_plugin.store, ())
-                .with_context(err_context)?;
-            let mut should_render = should_render == 1;
-            if apply_pending_popup_size(running_plugin) {
-                should_render = true;
-            }
-            let rows = running_plugin.rows;
-            let columns = running_plugin.columns;
-            if rows > 0 && columns > 0 && should_render {
-                let rendered_bytes = instance
-                    .get_typed_func::<(i32, i32), ()>(&mut running_plugin.store, "render")
-                    .and_then(|render| {
-                        render.call(&mut running_plugin.store, (rows as i32, columns as i32))
-                    })
-                    .map_err(|e| anyhow!(e))
-                    .and_then(|_| {
-                        wasi_read_string(running_plugin.store.data()).map_err(|e| anyhow!(e))
-                    })
-                    .with_context(err_context)?;
-                let pipes_to_block_or_unblock =
-                    pipes_to_block_or_unblock(running_plugin, Some(&pipe_message.source));
-                let plugin_render_asset = PluginRenderAsset::new(
-                    plugin_id,
-                    client_id,
-                    rendered_bytes.as_bytes().to_vec(),
-                )
-                .with_pipes(pipes_to_block_or_unblock)
-                .rendered_at(rows, columns);
-                plugin_render_assets.push(plugin_render_asset);
-            } else {
-                let pipes_to_block_or_unblock =
-                    pipes_to_block_or_unblock(running_plugin, Some(&pipe_message.source));
-                let plugin_render_asset = PluginRenderAsset::new(plugin_id, client_id, vec![])
-                    .with_pipes(pipes_to_block_or_unblock);
-                let _ = senders
-                    .send_to_plugin(PluginInstruction::UnblockCliPipes(vec![
-                        plugin_render_asset,
-                    ]))
-                    .context("failed to unblock input pipe");
-            }
+
+    let (render, _) = running_plugin.invoke(Callback::Pipe(
+        pipe_message.clone(),
+        EventContext {
+            slot_id: Some(plugin_id),
+            client_id: Some(client_id),
         },
-        Err(_e) => {
-            // no-op, this is probably an old plugin that does not have this interface
-            // we don't log this error because if we do the logs will be super crowded
-            let pipes_to_block_or_unblock =
-                pipes_to_block_or_unblock(running_plugin, Some(&pipe_message.source));
-            let plugin_render_asset = PluginRenderAsset::new(
-                plugin_id,
-                client_id,
-                vec![], // nothing to render
-            )
-            .with_pipes(pipes_to_block_or_unblock);
-            let _ = senders
-                .send_to_plugin(PluginInstruction::UnblockCliPipes(vec![
-                    plugin_render_asset,
-                ]))
-                .context("failed to unblock input pipe");
-        },
+    ))?;
+    if !running_plugin.lifetime.is_active() {
+        return Ok(());
+    }
+    let resized = apply_pending_popup_size(running_plugin);
+    let (rows, columns) = (running_plugin.rows, running_plugin.columns);
+    if rows > 0 && columns > 0 && (!matches!(render, RenderResponse::Nothing) || resized) {
+        let bytes = running_plugin.render(rows, columns, plugin_id, client_id)?;
+        let pipes = pipes_to_block_or_unblock(running_plugin, Some(&pipe_message.source));
+        plugin_render_assets.push(
+            PluginRenderAsset::new(plugin_id, client_id, bytes)
+                .with_pipes(pipes)
+                .rendered_at(rows, columns),
+        );
+    } else {
+        let pipes = pipes_to_block_or_unblock(running_plugin, Some(&pipe_message.source));
+        senders
+            .send_to_plugin(PluginInstruction::UnblockCliPipes(vec![
+                PluginRenderAsset::new(plugin_id, client_id, vec![]).with_pipes(pipes),
+            ]))
+            .non_fatal();
     }
     Ok(())
 }
@@ -444,16 +389,16 @@ pub fn pipes_to_block_or_unblock(
 ) -> HashMap<String, PipeStateChange> {
     let mut pipe_state_changes = HashMap::new();
     let mut input_pipes_to_unblock: HashSet<String> = running_plugin
-        .store
-        .data()
+        .context
+        .env()
         .input_pipes_to_unblock
         .lock()
         .unwrap()
         .drain()
         .collect();
     let mut input_pipes_to_block: HashSet<String> = running_plugin
-        .store
-        .data()
+        .context
+        .env()
         .input_pipes_to_block
         .lock()
         .unwrap()

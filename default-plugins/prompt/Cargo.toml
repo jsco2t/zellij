@@ -1,4 +1,6 @@
 [package]
+repository.workspace = true
+autobins = false
 name = "prompt"
 version = "0.1.0"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
@@ -10,3 +12,6 @@ zellij-tile = { path = "../../zellij-tile" }
 serde_json = { workspace = true }
 regex = { workspace = true }
 zellij-utils = { workspace = true }
+
+[lib]
+path = "src/main.rs"
